@@ -117,7 +117,7 @@ export async function POST(req: Request) {
     const perRaw = Math.floor(Number(field(fd, "per_day", 6)));
     const perDay = fd.get("limit") === "1" && perRaw > 0 ? perRaw : null;
     const r = await enrollPeople(slug, keys, { start, perDay, by });
-    const when$ = start > new Date(Date.now() + 60_000) ? `starting ${start.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/New_York" })} at 9 AM ET` : "starting now";
+    const when$ = start > new Date(Date.now() + 60_000) ? `starting ${start.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/New_York" })}` : "starting with the next 1 PM Eastern send";
     await flash(`${c.seq.name} started for ${r.started} ${r.started === 1 ? "person" : "people"}, ${when$}${perDay && r.days > 1 ? `, ${perDay} new people a day over ${r.days} days` : ""}.${r.started < keys.length ? ` ${keys.length - r.started} skipped (already in it or unsubscribed).` : ""}`);
     return go(req, page("people"));
   }

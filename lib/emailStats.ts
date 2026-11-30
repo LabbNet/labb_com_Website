@@ -52,15 +52,15 @@ export async function bounces(campaign: string) {
 
 // Guidebook email series: each step's reach.
 export async function sequenceStats(days = 90) {
-  return sql()<{ sequence: string; step: number; sent: number; delivered: number; opened: number; clicked: number; bounced: number }[]>`
-    select r.sequence, s.step, count(*)::int as sent,
+  return sql()<{ sequence: string; step: number; subject: string | null; day: number | null; sent: number; delivered: number; opened: number; clicked: number; bounced: number }[]>`
+    select r.sequence, s.step, max(t.subject) as subject, max(t.day) as day, count(*)::int as sent,
       count(*) filter (where exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'delivered'))::int as delivered,
       count(*) filter (where exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'open'))::int as opened,
       count(*) filter (where exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'click'))::int as clicked,
       count(*) filter (where exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event in ('bounce', 'dropped')))::int as bounced
-    from sequence_sends s join sequence_runs r on r.id = s.run_id
+    from sequence_sends s join sequence_runs r on r.id = s.run_id left join sequence_steps t on t.id = s.step and t.sequence = r.sequence
     where s.status = 'sent' and s.sent_at > now() - make_interval(days => ${days})
-    group by r.sequence, s.step order by r.sequence, s.step`.catch(() => []);
+    group by r.sequence, s.step order by r.sequence, max(t.day) nulls first, s.step`.catch(() => []);
 }
 
 export async function lastEventAt() {

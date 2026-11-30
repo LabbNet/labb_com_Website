@@ -7,14 +7,15 @@ import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { EMPLOYER_TYPES, GROUPS, groupLabel } from "@/lib/crm";
 import { getSetting } from "@/lib/leads";
 import { FORMAT_HELP, MERGE_HELP } from "@/lib/seqRender";
-import { CAMPAIGN, CAMPAIGN_AUTO_KEY, getCustom, recipientsFor, runsFor, sampleFooter, sampleVars } from "@/lib/sequences";
+import { CAMPAIGN, CAMPAIGN_AUTO_KEY, customStats, getCustom, recipientsFor, runsFor, sampleFooter, sampleVars, type Step } from "@/lib/sequences";
+import { lastEventAt, pct } from "@/lib/emailStats";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Edit sequence", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 type SP = { tab?: string; group?: string; industry?: string; state?: string; q?: string; source?: string; status?: string };
-const TABS = [["emails", "Emails"], ["recipients", "Choose recipients"], ["people", "People in it"], ["settings", "Settings"]] as const;
+const TABS = [["emails", "Emails"], ["recipients", "Choose recipients"], ["people", "People in it"], ["analytics", "Analytics"], ["settings", "Settings"]] as const;
 const SHOW = 300;
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
@@ -48,7 +49,7 @@ export default async function EditSequence({ params, searchParams }: { params: P
             <>
               <div className="hero-card seq-timeline">
                 <h2>Timing</h2>
-                <p className="fine" style={{ textAlign: "left", marginTop: 0 }}>Every person starts on their own day. These days count from that start. Change a day in an email below and every scheduled copy of it moves to match.</p>
+                <p className="fine" style={{ textAlign: "left", marginTop: 0 }}>Every person starts on their own day. These days count from that start. Change a day in an email below and every scheduled copy of it moves to match. Emails go out at 1 PM Eastern on weekdays only. One that lands on a Saturday or Sunday goes out Monday, and nobody gets two on the same day.</p>
                 <ol className="seq-tl">
                   {c.emails.map((e, i) => <li key={e.id}><a href={`#step-${e.id}`}><span className="seq-day">Day {e.day}</span> Email {i + 1}: {e.subject}</a></li>)}
                 </ol>
@@ -81,6 +82,7 @@ export default async function EditSequence({ params, searchParams }: { params: P
           )}
 
           {tab === "recipients" && <Recipients slug={slug} sp={sp} name={c.seq.name} firstDay={c.emails[0]?.day ?? 0} />}
+          {tab === "analytics" && <Analytics slug={slug} emails={c.emails} />}
           {tab === "people" && <People slug={slug} sp={sp} auto={slug === CAMPAIGN ? await getSetting(CAMPAIGN_AUTO_KEY) : null} />}
 
           {tab === "settings" && (
@@ -151,9 +153,9 @@ async function Recipients({ slug, sp, name, firstDay }: { slug: string; sp: SP; 
               </div>
               <fieldset className="seq-when">
                 <legend>When</legend>
-                <label><input type="radio" name="when" value="now" defaultChecked /> Start now{firstDay === 0 ? " (the first email goes out within a few minutes)" : ""}</label>
-                <label><input type="radio" name="when" value="date" /> Start on <input type="date" name="date" min={today()} defaultValue={today()} /> at 9 AM Eastern</label>
-                <label><input type="checkbox" name="limit" value="1" /> Start at most <input type="number" name="per_day" min={1} max={5000} defaultValue={25} /> new people a day <span className="fine">(the rest start on the following days; good for large groups)</span></label>
+                <label><input type="radio" name="when" value="now" defaultChecked /> Start now{firstDay === 0 ? " (the first email goes out at the next weekday 1 PM Eastern)" : ""}</label>
+                <label><input type="radio" name="when" value="date" /> Start on <input type="date" name="date" min={today()} defaultValue={today()} /> (emails go out at 1 PM Eastern)</label>
+                <label><input type="checkbox" name="limit" value="1" /> Start at most <input type="number" name="per_day" min={1} max={5000} defaultValue={25} /> new people a day <span className="fine">(the rest start on the following weekdays; good for large groups)</span></label>
               </fieldset>
               <label className="qp-check"><input type="checkbox" name="confirm" value="1" required /> Start {name} for the people chosen above.</label>
               <button className="btn btn-primary" type="submit">Start the sequence</button>
@@ -202,6 +204,76 @@ async function People({ slug, sp, auto }: { slug: string; sp: SP; auto: string |
           </table>
         </div>
       )}
+    </>
+  );
+}
+
+async function Analytics({ slug, emails }: { slug: string; emails: Step[] }) {
+  const [st, last] = await Promise.all([customStats(slug), lastEventAt()]);
+  const total = st.outcomes.reduce((a, o) => a + o.n, 0);
+  const by = (status: string) => st.outcomes.filter((o) => o.status === status).reduce((a, o) => a + o.n, 0);
+  const exits = st.outcomes.filter((o) => o.status === "converted");
+  const anySent = st.perStep.some((p) => p.sent > 0);
+  return (
+    <>
+      <div className="stats seq-stats">
+        <div><strong>{total}</strong><span>People started</span></div>
+        <div><strong>{by("active")}</strong><span>In progress</span></div>
+        <div><strong>{by("completed")}</strong><span>Got every email</span></div>
+        <div><strong>{by("converted")}</strong><span>Downloaded or asked for a quote</span></div>
+        <div><strong>{by("stopped")}</strong><span>Stopped</span></div>
+        <div><strong>{st.unsubscribed}</strong><span>Unsubscribed</span></div>
+      </div>
+      {exits.length > 0 && <p className="fine" style={{ textAlign: "left" }}>Ended early: {exits.map((x) => `${x.exit_reason || "other"} (${x.n})`).join(" · ")}</p>}
+
+      <div className="hero-card seq-an">
+        <h2>Each email</h2>
+        {!anySent ? <p className="fine">Nothing sent yet. Numbers appear after the first emails go out.</p> : (
+          <div className="bg-table-wrap">
+            <table className="bg-table">
+              <thead><tr><th>Email</th><th>Sent</th><th>Delivered</th><th>Opened</th><th>Clicked</th><th>Bounced</th><th>Spam reports</th></tr></thead>
+              <tbody>
+                {emails.map((e, i) => {
+                  const r = st.perStep.find((p) => Number(p.step) === e.id);
+                  const base = r ? r.delivered || r.sent : 0;
+                  return (
+                    <tr key={e.id}>
+                      <td><strong>Email {i + 1}</strong> <span className="fine">day {e.day}</span><span className="bg-note">{e.subject}</span></td>
+                      <td>{r?.sent ?? 0}{r?.failed ? <span className="bg-note">{r.failed} failed</span> : null}</td>
+                      <td>{r?.delivered ?? 0}</td>
+                      <td>{r?.opened ?? 0} <span className="fine">{pct(r?.opened ?? 0, base)}</span></td>
+                      <td>{r?.clicked ?? 0} <span className="fine">{pct(r?.clicked ?? 0, base)}</span></td>
+                      <td>{r?.bounced ?? 0}</td>
+                      <td>{r?.spam ?? 0}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="fine" style={{ textAlign: "left", margin: "10px 0 0" }}>Opens are a rough signal: some email apps open every message automatically and some block tracking. Clicks are the reliable number. {last ? `Last event from SendGrid: ${fmtDate(last)} ET.` : "No events have arrived from SendGrid yet."}</p>
+      </div>
+
+      <div className="seq-an-grid">
+        <div className="hero-card seq-an">
+          <h2>Links clicked</h2>
+          {!st.links.length ? <p className="fine">No clicks yet.</p> : (
+            <table className="bg-table"><thead><tr><th>Link</th><th>People</th><th>Clicks</th></tr></thead>
+              <tbody>{st.links.map((l) => <tr key={l.url}><td style={{ wordBreak: "break-all" }}>{l.url.replace(/^https?:\/\/(www\.)?/, "")}</td><td>{l.people}</td><td>{l.clicks}</td></tr>)}</tbody></table>
+          )}
+        </div>
+        <div className="hero-card seq-an">
+          <h2>Who clicked</h2>
+          <p className="fine" style={{ textAlign: "left", marginTop: 0 }}>Your warmest follow-ups.</p>
+          {!st.clickers.length ? <p className="fine">No one yet.</p> : (
+            <ul className="seq-clickers">{st.clickers.map((c) => (
+              <li key={c.email}><Link href={c.lead_id ? `/admin/leads/${c.lead_id}` : `/admin/crm/p/${encodeURIComponent(c.email)}`}>{c.company || c.name || c.email}</Link>
+                <span className="fine">{c.email} · {c.clicks} {c.clicks === 1 ? "click" : "clicks"} · {fmtDate(c.last)}</span></li>
+            ))}</ul>
+          )}
+        </div>
+      </div>
     </>
   );
 }

@@ -67,8 +67,9 @@ export async function startSequence(seq: string, lead: Omit<LeadLite, "id"> & { 
     values (${seq}, ${lead.id}, ${email}, ${name}, ${lead.company}, ${by?.id ?? null}, ${asPartner && by ? by.id : null}, ${start}) returning id`;
   const plan = custom ? custom.emails.map((x) => [x.id, x.day] as const) : STEP_DAYS.map((d, i) => [i, d] as const);
   for (const [step, days] of plan) {
-    await db`insert into sequence_sends (run_id, step, due_at) values (${run.id}, ${step}, ${start}::timestamptz + make_interval(days => ${days}))`;
+    await db`insert into sequence_sends (run_id, step, due_at) values (${run.id}, ${step}, send_slot(${start}::timestamptz + make_interval(days => ${days})))`;
   }
+  await spaceRun(run.id);
   // The first email goes out now rather than waiting for the next dispatch.
   if (opts.dispatch !== false) await dispatchSequences(true).catch((e) => console.error("[sequences] first send", e));
   return { ok: true as const, runId: run.id, name: def.name };
@@ -192,6 +193,8 @@ async function sendOne(sendId: string) {
 // Sends every sequence email whose day has come. Called alongside scheduled social posts.
 export async function dispatchSequences(force = false) {
   void force;
+  // Weekdays only. Anything due over a weekend waits for Monday.
+  if (isWeekendEt(new Date())) return 0;
   const due = await sql()<{ id: string }[]>`select id from sequence_sends where status = 'queued' and due_at <= now() order by due_at limit 50`;
   for (const d of due) {
     try {
@@ -249,7 +252,7 @@ async function industryFor(email: string, leadId?: string | null) {
   return r?.industry ?? null;
 }
 
-const seqUtm = (seq: string, step: number | string) => `utm_source=email&utm_medium=sequence&utm_campaign=${seq}&utm_content=${step}`;
+const seqUtm = (seq: string, step: number | string) => `utm_source=email&utm_medium=sequence&utm_campaign=${seq}&utm_content=email-${step}`;
 const customFooter = (unsub: string, why: string | null) => listFooter("sequences", unsub, why || undefined);
 const logo = () => `${site.url}/brand/labb-logo-white.png`;
 
@@ -312,20 +315,27 @@ async function sendCustom(sendRow: { id: string; step: number; run_id: string },
   if (!c || !step) return finish("canceled", "Step removed from the sequence");
   const reason = await customStopReason(run);
   if (reason) return stopCustom(run.id, reason, sendRow.id);
-  const ok = await sendCustomStep(run, c.seq, step, `step-${step.day}`);
+  const ok = await sendCustomStep(run, c.seq, step, String(step.id));
   await finish(ok ? "sent" : "failed", ok ? null : "Mail not sent (check the mail settings)");
 }
 
 // Changing a step's day moves every queued copy of it to the new day, counted from each person's start date.
 export async function retimeStep(stepId: number) {
-  await sql()`update sequence_sends s set due_at = greatest(now(), coalesce(r.start_at, r.created_at) + make_interval(days => t.day))
+  // Recompute from each person's start, then re-space every run that has this email queued.
+  await sql()`update sequence_sends s set due_at = send_slot(greatest(now(), coalesce(r.start_at, r.created_at) + make_interval(days => t.day)))
     from sequence_runs r, sequence_steps t where s.run_id = r.id and t.id = ${stepId} and s.step = t.id and s.status = 'queued' and r.status = 'active'`;
+  // Other queued emails in those runs go back to their own day first, so spacing starts clean.
+  await sql()`update sequence_sends s set due_at = send_slot(greatest(now(), coalesce(r.start_at, r.created_at) + make_interval(days => t.day)))
+    from sequence_runs r, sequence_steps t where s.run_id = r.id and s.step = t.id and s.status = 'queued' and r.status = 'active'
+      and r.id in (select run_id from sequence_sends where step = ${stepId} and status = 'queued')`;
+  await spaceRuns(stepId);
 }
-// A new step reaches people still in the sequence whose day for it hasn't passed yet.
+// A new email reaches people still in the sequence whose day for it hasn't passed yet.
 export async function addStepToRuns(stepId: number) {
   await sql()`insert into sequence_sends (run_id, step, due_at)
-    select r.id, t.id, coalesce(r.start_at, r.created_at) + make_interval(days => t.day) from sequence_runs r join sequence_steps t on t.sequence = r.sequence
+    select r.id, t.id, send_slot(coalesce(r.start_at, r.created_at) + make_interval(days => t.day)) from sequence_runs r join sequence_steps t on t.sequence = r.sequence
     where t.id = ${stepId} and t.kind = 'email' and r.status = 'active' and coalesce(r.start_at, r.created_at) + make_interval(days => t.day) > now()`;
+  await spaceRuns(stepId);
 }
 export async function removeStepFromRuns(stepId: number) {
   await sql()`update sequence_sends set status = 'canceled', error = 'Step removed from the sequence' where step = ${stepId} and status = 'queued'
@@ -349,7 +359,7 @@ export async function campaignOnLead(lead: { type: string; segment: string; emai
       const c = await getCustom(run.sequence);
       const thanks = c?.steps.find((x) => x.kind === (kind === "download" ? "thanks-download" : "thanks-quote"));
       const [sup] = await db`select 1 from email_suppressions where email = ${email} and audience in ('sequences', 'all')`;
-      if (c && thanks && !sup) await sendCustomStep(run, c.seq, thanks, kind === "download" ? "thanks-download" : "thanks-quote").catch((e) => console.error("[sequences] thanks", e));
+      if (c && thanks && !sup) await sendCustomStep(run, c.seq, thanks, String(thanks.id)).catch((e) => console.error("[sequences] thanks", e));
       await db`insert into lead_events (lead_id, event, detail) values (${run.lead_id ?? leadId}, 'sequence', ${`${c?.seq.name || run.sequence} ended: ${kind === "download" ? "downloaded a guidebook" : "requested a quote"}.${thanks && !sup ? " Thank-you email sent." : ""}`})`.catch(() => {});
     }
     return;
@@ -409,7 +419,7 @@ export async function recipientsFor(seq: string, f: RecipientFilters, limit = 10
   return { rows, total: rows[0]?.total ?? 0 };
 }
 
-// Starts the sequence for each person. start: when the first email goes out (now, or 9 AM Eastern on a date).
+// Starts the sequence for each person. start: when the first email goes out (now, or a date; sends go out at 1 PM Eastern on weekdays).
 // perDay: at most this many new people start each day; the rest start on the following days. Every person's
 // emails then follow the sequence's days from their own start.
 export async function enrollPeople(seq: string, keys: string[], opts: { start: Date; perDay: number | null; by: Starter }) {
@@ -418,8 +428,9 @@ export async function enrollPeople(seq: string, keys: string[], opts: { start: D
   const people = rows.filter((r) => pick.has(r.key));
   let n = 0;
   for (const [i, r] of people.entries()) {
+    // Daily batches count weekdays only, so no batch is pushed onto Monday on top of Monday's own.
     const dayOffset = opts.perDay ? Math.floor(i / opts.perDay) : 0;
-    const start = dayOffset ? nineAmEt(new Date(opts.start.getTime() + dayOffset * 86_400_000)) : opts.start;
+    const start = dayOffset ? nineAmEt(addWeekdays(opts.start, dayOffset)) : opts.start;
     const [first, ...rest] = (r.name || "").split(" ");
     const res = await startSequence(seq, { id: r.lead_id as never, email: r.email, first_name: first || null, last_name: rest.join(" ") || null, company: r.company }, opts.by, false, { dispatch: false, startAt: start });
     if (res.ok) {
@@ -431,15 +442,46 @@ export async function enrollPeople(seq: string, keys: string[], opts: { start: D
   const days = opts.perDay ? Math.ceil(people.length / opts.perDay) : 1;
   return { started: n, days };
 }
-// 9:00 AM Eastern on the given calendar day.
-export function nineAmEt(d: Date) {
-  const day = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  for (const off of ["-05:00", "-04:00"]) {
-    const t = new Date(`${day}T09:00:00${off}`);
-    if (t.toLocaleTimeString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" }) === "9") return t;
+// One email a day at most: when a weekend move stacks two emails on the same date, the later one moves to the
+// next weekday (and so on down the line). Runs after any schedule change.
+export async function spaceRun(runId: string) {
+  const db = sql();
+  const rows = await db<{ id: string; due_at: Date }[]>`select id, due_at from sequence_sends where run_id = ${runId} and status = 'queued' order by due_at, step`;
+  const [last] = await db<{ sent_at: Date | null }[]>`select max(sent_at) as sent_at from sequence_sends where run_id = ${runId} and status = 'sent'`;
+  const etDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  let prev = last?.sent_at ? etDay(new Date(last.sent_at)) : "";
+  for (const r of rows) {
+    let d = new Date(r.due_at);
+    while (isWeekendEt(d) || (prev && etDay(d) <= prev)) d = atEt(new Date(d.getTime() + 86_400_000), 13);
+    if (d.getTime() !== new Date(r.due_at).getTime()) await db`update sequence_sends set due_at = ${d} where id = ${r.id}`;
+    prev = etDay(d);
   }
-  return new Date(`${day}T14:00:00Z`);
 }
+async function spaceRuns(stepId: number) {
+  const runs = await sql()<{ id: string }[]>`select distinct run_id as id from sequence_sends where step = ${stepId} and status = 'queued'`;
+  for (const r of runs) await spaceRun(r.id);
+}
+
+// Weekdays only: Saturday and Sunday (Eastern) don't count.
+const isWeekendEt = (d: Date) => ["Sat", "Sun"].includes(d.toLocaleDateString("en-US", { weekday: "short", timeZone: "America/New_York" }));
+function addWeekdays(from: Date, n: number) {
+  let d = new Date(from);
+  while (isWeekendEt(d)) d = new Date(d.getTime() + 86_400_000);
+  for (let k = 0; k < n; ) { d = new Date(d.getTime() + 86_400_000); if (!isWeekendEt(d)) k++; }
+  return d;
+}
+// A given hour, Eastern time, on the given calendar day.
+export function atEt(d: Date, hour: number) {
+  const day = d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const hh = String(hour).padStart(2, "0");
+  for (const off of ["-05:00", "-04:00"]) {
+    const t = new Date(`${day}T${hh}:00:00${off}`);
+    if (Number(t.toLocaleTimeString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" })) === hour) return t;
+  }
+  return new Date(`${day}T${String(hour + 5).padStart(2, "0")}:00:00Z`);
+}
+// Start dates: emails go out at 1 PM Eastern.
+export const nineAmEt = (d: Date) => atEt(d, 13);
 
 export type CustomRun = { id: string; email: string; name: string | null; company: string | null; lead_id: string | null; status: string; exit_reason: string | null; start_at: Date; sent: number; next_due: Date | null; starter: string | null };
 export async function runsFor(seq: string, status: string) {
@@ -450,4 +492,32 @@ export async function runsFor(seq: string, status: string) {
     from sequence_runs r left join members m on m.id = r.started_by
     where r.sequence = ${seq} and (${status} = '' or r.status = ${status})
     order by coalesce(r.start_at, r.created_at) desc limit 500`;
+}
+
+// ---- Analytics for one editable sequence ----
+// Per email: sent, delivered, opened, clicked, bounced (SendGrid events). Per person: how their run ended.
+export async function customStats(slug: string) {
+  const db = sql();
+  const [perStep, outcomes, links, clickers, unsub] = await Promise.all([
+    db<{ step: number; sent: number; failed: number; delivered: number; opened: number; clicked: number; bounced: number; spam: number }[]>`
+      select s.step, count(*) filter (where s.status = 'sent')::int as sent, count(*) filter (where s.status = 'failed')::int as failed,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'delivered'))::int as delivered,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'open'))::int as opened,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'click'))::int as clicked,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event in ('bounce', 'dropped')))::int as bounced,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'spamreport'))::int as spam
+      from sequence_sends s join sequence_runs r on r.id = s.run_id where r.sequence = ${slug} group by s.step`.catch(() => []),
+    db<{ status: string; exit_reason: string | null; n: number }[]>`
+      select status, exit_reason, count(*)::int as n from sequence_runs where sequence = ${slug} group by status, exit_reason order by n desc`,
+    db<{ url: string; people: number; clicks: number }[]>`
+      select regexp_replace(e.url, '[?#].*$', '') as url, count(distinct lower(e.email))::int as people, count(*)::int as clicks
+      from email_events e join sequence_runs r on r.id = e.sequence_run where r.sequence = ${slug} and e.event = 'click' and e.url is not null
+      group by 1 order by people desc, clicks desc limit 12`.catch(() => []),
+    db<{ email: string; name: string | null; company: string | null; lead_id: string | null; clicks: number; last: Date }[]>`
+      select lower(e.email) as email, max(r.name) as name, max(r.company) as company, max(r.lead_id)::text as lead_id, count(*)::int as clicks, max(e.ts) as last
+      from email_events e join sequence_runs r on r.id = e.sequence_run where r.sequence = ${slug} and e.event = 'click'
+      group by lower(e.email) order by max(e.ts) desc limit 50`.catch(() => []),
+    db<{ n: number }[]>`select count(*)::int as n from sequence_runs where sequence = ${slug} and status = 'unsubscribed'`,
+  ]);
+  return { perStep, outcomes, links, clickers, unsubscribed: unsub[0]?.n ?? 0 };
 }

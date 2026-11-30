@@ -2692,3 +2692,10 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .crm-details-form > .crm-2, .crm-details-form > .crm-3, .crm-details-form > p, .crm-details-form > button { grid-column: 1 / -1; }
 .crm-details-form > button { justify-self: start; margin-top: 6px; }
 @media (max-width: 720px) { .crm-details-form { grid-template-columns: 1fr; } }
+.seq-stats { margin: 6px 0 14px; }
+.seq-an { text-align: left; margin-bottom: 18px; }
+.seq-an h2 { margin-top: 0; font-size: 1.25rem; }
+.seq-an-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.seq-clickers { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.seq-clickers li { display: grid; }
+@media (max-width: 900px) { .seq-an-grid { grid-template-columns: 1fr; } }

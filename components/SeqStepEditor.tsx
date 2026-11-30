@@ -31,7 +31,7 @@ export function SeqStepEditor({ slug, step, n, varsBy, footer, logo, canDelete }
           {email && (
             <div className="field seq-dayf"><label htmlFor={`d-${step.id}`}>Send on day</label>
               <input id={`d-${step.id}`} name="day" type="number" min={0} max={365} value={day} onChange={(e) => setDay(Math.max(0, Number(e.target.value) || 0))} />
-              <span className="fine">Days after each person starts. Day 0 sends right away.</span>
+              <span className="fine">Days after each person starts. Sent at 1 PM Eastern on weekdays; weekend days move to Monday.</span>
             </div>
           )}
           <div className="field"><label htmlFor={`s-${step.id}`}>Subject</label><input id={`s-${step.id}`} name="subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} required /></div>

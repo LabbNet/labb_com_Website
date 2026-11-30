@@ -91,17 +91,17 @@ export default async function EmailAnalytics() {
             </table>
           </div>
 
-          <h2 style={{ fontSize: "1.3rem", marginTop: 28 }}>Guidebook email series (last 90 days)</h2>
+          <h2 style={{ fontSize: "1.3rem", marginTop: 28 }}>Email sequences (last 90 days)</h2>
           <div className="hero-card" style={{ overflowX: "auto" }}>
             <table className="meet-table">
-              <thead><tr><th>Guidebook</th><th>Email</th><th>Sent</th><th>Delivered</th><th>Opened</th><th>Clicked</th><th>Bounced</th></tr></thead>
+              <thead><tr><th>Sequence</th><th>Email</th><th>Sent</th><th>Delivered</th><th>Opened</th><th>Clicked</th><th>Bounced</th></tr></thead>
               <tbody>
-                {!seq.length && <tr><td colSpan={7}>No guidebook emails sent in the last 90 days.</td></tr>}
+                {!seq.length && <tr><td colSpan={7}>No sequence emails sent in the last 90 days.</td></tr>}
                 {seq.map((r) => {
                   const base = r.delivered || r.sent;
                   return (
                     <tr key={`${r.sequence}-${r.step}`}>
-                      <td>{sequenceName(r.sequence as never)}</td><td>{r.step + 1} of 5</td><td>{r.sent}</td>
+                      <td>{sequenceName(r.sequence as never)}</td><td>{r.subject ? <>Day {r.day}: {r.subject}</> : `${r.step + 1} of 5`}</td><td>{r.sent}</td>
                       <td>{r.delivered}</td><td>{r.opened} <span className="fine">{pct(r.opened, base)}</span></td>
                       <td>{r.clicked} <span className="fine">{pct(r.clicked, base)}</span></td><td>{r.bounced}</td>
                     </tr>
