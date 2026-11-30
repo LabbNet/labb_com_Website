@@ -9,7 +9,7 @@ export function AskForm({ question = "", compact = false }: { question?: string;
     <form action="/api/ask" method="post" className={`ask-form${compact ? " compact" : ""}`} onSubmit={() => setBusy(true)} aria-busy={busy}>
       <div aria-hidden="true" style={{ position: "absolute", left: "-9999px" }}><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
       <label htmlFor="ask-q" className="ask-label">Your question</label>
-      <textarea id="ask-q" name="question" required minLength={8} maxLength={1000} rows={compact ? 3 : 4} defaultValue={question}
+      <textarea id="ask-q" name="question" required minLength={8} maxLength={1000} rows={compact ? 3 : 4} defaultValue={question} autoFocus={!!question && !compact}
         placeholder="For example: Which of your kits test for fentanyl, xylazine and buprenorphine? Or: Do I need a written policy before testing employees in Virginia?" />
       <div className="fields ask-fields">
         <div className="field"><label htmlFor="ask-name">Name</label><input id="ask-name" name="name" maxLength={120} autoComplete="name" /></div>

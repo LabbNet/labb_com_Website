@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AskBanner } from "@/components/AskBanner";
 import { Breadcrumbs } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
 import { site } from "@/lib/site";
@@ -13,6 +14,7 @@ export default function Page() {
   return (
     <>
       <Breadcrumbs items={[{ name: "Contact", href: "/contact" }]} />
+      <AskBanner />
       <section className="section" style={{ paddingTop: 40 }}>
         <div className="wrap split" style={{ alignItems: "start" }}>
           <div>

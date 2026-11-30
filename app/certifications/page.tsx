@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand, Faq } from "@/components/ui";
 import { COURSE_TYPES, listCourses, type Course } from "@/lib/courses";
@@ -56,6 +57,7 @@ export default async function Page() {
           <p>Paid online courses built on Labb&apos;s training documents. Enroll, get your login by email, and start right away.</p>
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Training", href: "/training" }, { name: "Certifications", href: "/certifications" }]} />
 
       <section className="section" style={{ paddingTop: 24 }}>

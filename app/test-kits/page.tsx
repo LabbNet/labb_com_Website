@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AskBanner } from "@/components/AskBanner";
 import { Breadcrumbs, CtaBand, JsonLd } from "@/components/ui";
 import Image from "next/image";
 import Link from "next/link";
@@ -40,6 +41,7 @@ export default function Page() {
           <Image src="/graphics/home/digital-rapid-drug-test-reader-technology.webp" alt="Labb Urine eTest cups and the Oral eTest OR:06A oral fluid test" width={1565} height={758} priority sizes="(max-width: 900px) 92vw, 640px" className="ks-hero-img" />
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Test kits", href: "/test-kits" }]} />
       <section className="wrap">
         <div className="custom-strip">

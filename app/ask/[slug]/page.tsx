@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskGuidebooks } from "@/components/AskGuidebooks";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { AnswerText } from "@/components/AnswerText";
@@ -42,6 +43,7 @@ export default async function AskAnswer({ params, searchParams }: { params: Prom
             <span className="ask-by">Answered by the Labb team{q.reviewed_at ? ` · ${new Date(q.reviewed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" })}` : ""}</span>
             <AnswerText text={q.answer!} />
           </div>
+          <AskGuidebooks sources={q.sources} />
           {q.sources?.length > 0 && (
             <p className="fine" style={{ textAlign: "left" }}>Sources: {q.sources.map((s, i) => (
               <span key={i}>{i ? " · " : ""}{s.url ? <Link href={s.url}>{s.title}</Link> : s.title}</span>

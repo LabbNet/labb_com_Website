@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskGuidebooks } from "@/components/AskGuidebooks";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { AnswerText } from "@/components/AnswerText";
@@ -33,6 +34,7 @@ export default async function AskStatus({ params }: { params: Promise<{ token: s
         {q.status !== "pending" && q.status !== "rejected" && q.answer ? (
           <>
             <div className="ask-answer"><AnswerText text={q.answer} /></div>
+            <AskGuidebooks sources={q.sources} />
             {q.sources?.length > 0 && <p className="fine" style={{ textAlign: "left", marginBottom: 0 }}>From: {q.sources.map((s, i) => <span key={i}>{i ? " · " : ""}{s.url ? <Link href={s.url}>{s.title}</Link> : s.title}</span>)}</p>}
             {q.email && q.status === "auto" && <p className="fine" style={{ textAlign: "left", marginBottom: 0 }}>We also emailed this answer to {q.email}.</p>}
             {q.unreviewed && <p className="ask-disclaimer">{AUTO_DISCLAIMER}</p>}

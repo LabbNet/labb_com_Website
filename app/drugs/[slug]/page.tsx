@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PriorityGauge } from "@/components/PriorityGauge";
@@ -60,6 +61,7 @@ export default async function DrugPage({ params }: { params: Promise<{ slug: str
           </div>
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Training", href: "/training" }, { name: "Drug profiles", href: "/drugs" }, { name: d.drug, href: `/drugs/${d.slug}` }]} />
 
       <section className="section" style={{ paddingTop: 24 }}>

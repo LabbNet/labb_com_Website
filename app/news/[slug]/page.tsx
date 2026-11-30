@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -73,6 +74,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </aside>
         </div>
       </article>
+      <AskBanner />
       <section className="section soft">
         <div className="wrap">
           <h2>More articles</h2>

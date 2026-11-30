@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, Faq } from "@/components/ui";
 import { QuickTestForm } from "@/components/QuickTestForm";
@@ -46,6 +47,7 @@ export default async function QuickTest() {
           <Image src="/img/labb-rapid-drug-test-kits-urine-oral-fluid.webp" alt="Labb rapid drug test kits: UA Series urine cups and OR Series oral fluid devices with the Labb app on a phone" width={1200} height={740} priority sizes="(max-width: 900px) 92vw, 560px" className="qt-hero-img" />
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Quick Test", href: "/quick-test" }]} />
 
       <section className="band light" id="options">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand } from "@/components/ui";
 import { GraphicSlot } from "@/components/visual/GraphicSlot";
@@ -28,6 +29,7 @@ export default function TestingProfessionals() {
           <GraphicSlot src="/graphics/pros/hero.webp" alt="Labb technology at a collection site" label="Hero: Labb at a collection site" w={1600} h={1200} priority />
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Testing professionals", href: "/testing-professionals" }]} />
       <section className="band light">
         <div className="wrap">

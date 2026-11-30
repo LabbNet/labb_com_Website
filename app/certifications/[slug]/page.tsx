@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Breadcrumbs, Faq } from "@/components/ui";
@@ -78,6 +79,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </div>
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Training", href: "/training" }, { name: "Certifications", href: "/certifications" }, { name: c.short, href: `/certifications/${c.slug}` }]} />
 
       {chapters.length > 0 && (

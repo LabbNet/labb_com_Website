@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs, Faq, JsonLd, CtaBand } from "@/components/ui";
@@ -61,6 +62,7 @@ export default function LabbStationPage() {
           <GraphicSlot src="/graphics/home/labb-app-scanning-urine-drug-test-cup.webp" alt="A hand holding a phone running Labb Station, scanning the test lines on a UA:06B eTest Cup" label="Hero" w={1600} h={1200} priority />
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Platforms", href: "/platforms" }, { name: "Labb Station", href: "/labb-station" }]} />
 
       <section className="band light" id="how">

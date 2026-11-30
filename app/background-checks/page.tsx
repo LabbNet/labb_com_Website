@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import { Breadcrumbs, JsonLd } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
@@ -51,6 +52,7 @@ export default async function BackgroundChecks() {
           </div>
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Employers", href: "/employers" }, { name: "Background checks", href: "/background-checks" }]} />
 
       <section className="section" id="services" style={{ paddingTop: 24 }}>

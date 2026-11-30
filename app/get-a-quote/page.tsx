@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, Checks } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
@@ -37,6 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
           </div>
         </div>
       </section>
+      <AskBanner />
     </>
   );
 }

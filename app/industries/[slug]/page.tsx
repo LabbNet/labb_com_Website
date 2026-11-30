@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -41,6 +42,7 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
           </div>
         </div>
       </section>
+      <AskBanner />
 
       <section className="section">
         <div className="wrap">

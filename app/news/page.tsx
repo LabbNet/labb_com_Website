@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand } from "@/components/ui";
@@ -19,6 +20,7 @@ export default async function NewsIndex() {
   return (
     <>
       <Breadcrumbs items={[{ name: "News", href: "/news" }]} />
+      <AskBanner />
       <section className="section" style={{ paddingTop: 40 }}>
         <div className="wrap">
           <span className="eyebrow">News and insights</span>

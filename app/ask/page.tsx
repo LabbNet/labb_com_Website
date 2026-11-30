@@ -43,6 +43,7 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ se
         lede="Questions about test kits, drug panels, cutoffs, policy, collection or background checks? Ask here. Answers come from the Labb guidebooks and are checked by the Labb team."
         primary={{ href: "#ask", label: "Ask a question" }}
         secondary={{ href: "#answers", label: "Browse answers" }}
+        ask={false}
       />
       <Breadcrumbs items={[{ name: "Ask an Expert", href: "/ask" }]} />
       <section className="section" style={{ paddingTop: 32 }}>

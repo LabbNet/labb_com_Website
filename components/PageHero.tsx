@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { AskBanner } from "@/components/AskBanner";
 
 type Btn = { href: string; label: string };
 
@@ -18,6 +19,7 @@ export function PageHero({
   aside,
   tone,
   art = true,
+  ask = true,
 }: {
   eyebrow: string;
   title: React.ReactNode;
@@ -28,10 +30,12 @@ export function PageHero({
   aside?: React.ReactNode;
   tone?: "po" | "md";
   art?: boolean;
+  ask?: boolean; // the Ask an Expert band under the hero (off on the Ask an Expert page itself)
 }) {
   if (!image && !aside && !tone && art) image = READER;
   const side = aside || image;
   return (
+    <>
     <section className={`page-hero${tone ? ` tone-${tone}` : ""}`}>
       <div className={`wrap${side ? " with-side" : ""}`}>
         <div>
@@ -54,12 +58,15 @@ export function PageHero({
         ) : null}
       </div>
     </section>
+    {ask && <AskBanner />}
+    </>
   );
 }
 
 // Same band with a single CTA button on the right (used on the test kits page).
 export function PageHeroBar({ eyebrow, title, lede, cta }: { eyebrow: string; title: React.ReactNode; lede?: React.ReactNode; cta?: Btn }) {
   return (
+    <>
     <section className="page-hero">
       <div className="wrap bar">
         <div>
@@ -70,5 +77,7 @@ export function PageHeroBar({ eyebrow, title, lede, cta }: { eyebrow: string; ti
         {cta && <Link href={cta.href} className="btn btn-primary btn-lg">{cta.label}</Link>}
       </div>
     </section>
+    <AskBanner />
+    </>
   );
 }

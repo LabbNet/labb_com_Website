@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AskBanner } from "@/components/AskBanner";
 import Link from "next/link";
 import { Breadcrumbs } from "@/components/ui";
 import { DrugProfileGrid } from "@/components/DrugProfileGrid";
@@ -26,6 +27,7 @@ export default function DrugsIndex() {
           </p>
         </div>
       </section>
+      <AskBanner />
       <Breadcrumbs items={[{ name: "Training", href: "/training" }, { name: "Drug profiles", href: "/drugs" }]} />
       <section className="section" style={{ paddingTop: 24 }}>
         <div className="wrap"><DrugProfileGrid /></div>

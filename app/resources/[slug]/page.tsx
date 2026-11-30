@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { Breadcrumbs, Checks, CtaBand, JsonLd } from "@/components/ui";
@@ -44,6 +45,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
           </div>
         </div>
       </section>
+      <AskBanner />
 
       <section className="section">
         <div className="wrap">

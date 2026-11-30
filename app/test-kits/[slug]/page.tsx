@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AskBanner } from "@/components/AskBanner";
 import { KitGallery } from "@/components/KitGallery";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -104,6 +105,7 @@ export default async function KitPage({ params }: { params: Promise<{ slug: stri
           </div>
         </div>
       </section>
+      <AskBanner />
 
       {kit.procedureCards && (
         <section className="section" id="how-to-use">
