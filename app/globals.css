@@ -2599,3 +2599,12 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .lp-onb h2 { margin-bottom: 8px; }
 .lp-onb-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid #e3e6ea; }
 .lp-onb-row:first-of-type { border-top: 0; }
+.camp-card { margin-bottom: 28px; }
+.camp-card h2 { margin-top: 0; }
+.camp-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid #e3e6ea; flex-wrap: wrap; }
+.camp-enroll { border-top: 1px solid #e3e6ea; padding-top: 12px; }
+.camp-enroll summary { cursor: pointer; }
+.camp-list { max-height: 320px; overflow: auto; border: 1px solid #e3e6ea; border-radius: 8px; padding: 8px 12px; margin: 8px 0 12px; display: grid; gap: 6px; }
+.camp-list label { display: flex; gap: 8px; align-items: flex-start; }
+.camp-card, .camp-card p { text-align: left; }
+.camp-card h2 { font-size: 1.35rem; }

@@ -13,6 +13,9 @@ export async function register() {
   // Lead meeting reminders (video link about an hour before each call).
   const { runMeetingJobs } = await import("@/lib/meetings");
   setInterval(() => runMeetingJobs(), 60_000);
+  // Guidebook sequence and employer campaign emails whose day has come.
+  const { dispatchSequences } = await import("@/lib/sequences");
+  setInterval(() => dispatchSequences().catch((e) => console.error("[sequences] dispatch", e)), 5 * 60_000);
   // Quotes signed but not paid: email the client a Pay now button, then one reminder.
   const { runQuotePayJobs } = await import("@/lib/salesQuotes");
   setTimeout(() => runQuotePayJobs(), 30_000);

@@ -261,6 +261,9 @@ export async function deliverLead(lead: Lead, existingId?: string) {
     }
   }
 
+  // Employer guidebook campaign: ends it on a guidebook download or quote request, or starts it for a new employer lead.
+  if (id) await import("@/lib/sequences").then((m) => m.campaignOnLead(lead, id!)).catch((e) => console.error("[campaign] lead hook", e));
+
   const name = lead.company || `${lead.firstName} ${lead.lastName}`.trim() || lead.email;
   const subject = lead.type === "quick-test"
       ? `${lead.details?.paid ? "PAID " : ""}Quick Test order: ${`${lead.firstName} ${lead.lastName}`.trim()} (${lead.details?.testType || "test"}, ${lead.details?.state || ""})`

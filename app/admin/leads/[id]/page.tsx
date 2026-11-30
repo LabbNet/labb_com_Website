@@ -514,13 +514,13 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                     </optgroup>
                   </select>
                   <button className="btn btn-primary" type="submit">Start sequence</button>
-                  <p className="fine" style={{ margin: 0 }}>{STEP_DAYS.length} emails over {STEP_DAYS[STEP_DAYS.length - 1]} days: the guidebook, three articles and a follow-up. <Link href="/admin/sequences">Preview</Link></p>
+                  <p className="fine" style={{ margin: 0 }}>{STEP_DAYS.length} emails over {STEP_DAYS[STEP_DAYS.length - 1]} days. Guidebook sequences: the guidebook, three articles and a follow-up. Employer guidebook campaign: five emails from James with the lead's industry guidebook. <Link href="/admin/sequences">Preview</Link></p>
                 </>)}
                 {runs.length > 0 && (
                   <ul className="seq-runs">
                     {runs.map((r) => (
                       <li key={r.id}>
-                        <span><strong>{sequenceName(r.sequence)}</strong> <span className={`status s-${r.status === "active" ? "contacted" : r.status === "completed" ? "won" : "lost"}`}>{r.status}</span></span>
+                        <span><strong>{sequenceName(r.sequence)}</strong> <span className={`status s-${r.status === "active" ? "contacted" : r.status === "completed" || r.status === "converted" ? "won" : "lost"}`}>{r.status}</span></span>
                         <span className="fine">{r.sent} of {STEP_DAYS.length} sent{r.next_due ? ` · next ${fmtDate(r.next_due)}` : ""} · {r.partner_id ? "by CPP member " : ""}{r.starter_name || "System"}, {fmtDate(r.created_at)}</span>
                         {r.status === "active" && post("sequence-stop", <><input type="hidden" name="run" value={r.id} /><button className="linkish" type="submit">Stop</button></>)}
                       </li>

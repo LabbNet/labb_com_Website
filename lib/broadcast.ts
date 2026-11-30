@@ -131,9 +131,9 @@ export function cleanHtml(html: string) {
     .replace(/javascript:/gi, "");
 }
 
-function footer(audience: Audience, unsub: string) {
+function footer(audience: Audience, unsub: string, why?: string) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:28px"><tr><td style="font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#5f6a74;text-align:center;padding:16px 12px;border-top:1px solid #dfe5e5">
-${AUDIENCES[audience].why}<br>
+${why ?? AUDIENCES[audience].why}<br>
 Ramsey Diagnostics Corporation d/b/a Labb, 2115 Granby Street, Norfolk, VA 23517<br>
 <a href="${unsub}" style="color:#5f6a74">Unsubscribe</a> &nbsp;|&nbsp; <a href="${site.url}" style="color:#5f6a74">labb.com</a></td></tr></table>`;
 }
