@@ -120,7 +120,7 @@ export const FORM_LABELS: Record<string, string> = {
 
 function leadWhere(f: F, offsetDays = 0) {
   const db = sql();
-  return db`created_at >= now() - make_interval(days => ${f.days + offsetDays}) and created_at < now() - make_interval(days => ${offsetDays}) and type <> 'partner-added'`;
+  return db`created_at >= now() - make_interval(days => ${f.days + offsetDays}) and created_at < now() - make_interval(days => ${offsetDays}) and type <> 'partner-added' and status <> 'not-qualified'`;
 }
 
 export async function formTotals(f: F, offsetDays = 0) {

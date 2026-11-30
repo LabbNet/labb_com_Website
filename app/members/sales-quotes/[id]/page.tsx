@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BillingRecord } from "@/components/BillingRecord";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/AdminBar";
@@ -61,6 +62,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
               <span className="tag plain">{q.open_count ? `Opened ${q.open_count}×` : "Not opened yet"}</span>
               <span className="tag plain">{PAYMENT_MODES.find((p) => p.value === q.payment_mode)?.short} collects payment</span></p>
             {locked && <p style={{ marginTop: 8 }}>Signed by <strong>{q.signed_name}</strong>{q.signed_title ? `, ${q.signed_title}` : ""}{q.signed_at ? ` on ${new Date(q.signed_at).toLocaleDateString("en-US")}` : ""}.</p>}
+            {locked && <BillingRecord b={q.billing} />}
           </div>
           <div className="qb-due">
             <span>Due at acceptance</span><strong>{money(t.dueToday)}</strong>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { QuoteFrame } from "@/components/QuoteFrame";
 import { QuoteOrder } from "@/components/QuoteOrder";
+import { QuoteBilling } from "@/components/QuoteBilling";
 import { SignaturePad } from "@/components/SignaturePad";
 import { currentMember } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
@@ -33,6 +34,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const open = preview || sp.open === "1" || sp.paid === "1" || sp.signed === "1" || q.status === "signed" || q.status === "paid";
   const editable = (preview || ["sent", "viewed"].includes(q.status)) && !expired;
   const who = lead.company || leadName(lead);
+  const det = ((lead.data as { details?: Record<string, string> } | null)?.details) || {};
+  const prev = q.billing;
+  const billDefaults = prev
+    ? { email: prev.email, phone: prev.phone, ...prev.bill }
+    : { email: lead.email, phone: lead.phone || "", address1: det.address1, address2: det.address2, city: det.city || lead.city || "", state: det.state || lead.state || "", zip: det.zip };
   // On CPP member quotes the member is the client's authorized Labb rep.
   const repLabel = q.member_id ? `${rep?.name || "your rep"}${rep?.clinic ? ` at ${rep.clinic}` : ""}` : "your Labb rep";
 
@@ -89,11 +95,13 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                 <p>Sign to accept quote {quoteNumber(q)} for {who}. {t.dueToday > 0 ? (cardPay ? <>You&apos;ll then pay <strong>{money(t.dueToday)}</strong> by card or bank on a secure checkout page to finalize your order.</> : <>{biller} will then send an invoice for <strong>{money(t.dueToday)}</strong> to finalize your order.</>) : null}</p>
                 {sp.e === "sign" && <p className="form-error">Type your full name and check both boxes to sign.</p>}
                 {sp.e === "empty" && <p className="form-error">Add at least one item before you accept.</p>}
+                {sp.e === "billing" && <p className="form-error">Complete the billing email, phone and address{" "}(and the shipping address, if different) before you sign.</p>}
                 <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="accept" />
                 <div className="qp-fields">
                   <div className="field"><label htmlFor="s-name">Full name<span className="req">*</span></label><input id="s-name" name="name" required minLength={3} maxLength={120} autoComplete="name" defaultValue={leadName(lead) !== lead.email ? leadName(lead) : ""} /></div>
                   <div className="field"><label htmlFor="s-title">Title</label><input id="s-title" name="title" maxLength={120} autoComplete="organization-title" /></div>
                 </div>
+                <QuoteBilling d={billDefaults} />
                 <div className="field"><label>Signature (draw with your mouse or finger)</label><SignaturePad /></div>
                 <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
                 <label className="qp-check"><input type="checkbox" name="esign" value="1" required /> I agree to sign electronically. My typed name and signature have the same effect as a handwritten signature.</label>

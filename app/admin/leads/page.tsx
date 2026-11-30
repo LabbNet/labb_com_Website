@@ -19,7 +19,7 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
     findLeads(f),
     partnerOptions(),
     sql()<{ segment: string; n: number; fresh: number }[]>`
-      select segment, count(*)::int as n, count(*) filter (where status = 'new')::int as fresh from leads where not archived and not existing_client group by segment`,
+      select segment, count(*)::int as n, count(*) filter (where status = 'new')::int as fresh from leads where not archived and not existing_client and status <> 'not-qualified' group by segment`,
     readFlash(),
     sql()<{ email: string; n: number }[]>`select lower(email) as email, count(*)::int as n from leads group by lower(email) having count(*) > 1`,
     openDupeCount(),
@@ -106,7 +106,7 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
               </thead>
               <tbody>
                 {rows.map((l) => (
-                  <tr key={l.id}>
+                  <tr key={l.id} className={l.status === "won" ? "lead-won" : undefined}>
                     <td className="mg-col"><input type="checkbox" name="ids" value={l.id} aria-label={`Select ${leadName(l)} to merge`} data-name={`#${l.id} ${leadName(l)}${l.email ? ` (${l.email})` : ""}`} data-created={new Date(l.created_at).getTime()} /></td>
                     <th scope="row">
                       <Link href={`/admin/leads/${l.id}`}>{leadName(l)}</Link>

@@ -90,7 +90,7 @@ export type SalesQuote = {
   open_count: number; signed_at: Date | null; signed_name: string | null; signed_title: string | null; signature_png: string | null; signed_ip: string | null;
   signed_hash: string | null; paid_at: Date | null; paid_cents: number | null; stripe_session: string | null; created_at: Date; updated_at: Date;
   member_id: string | null; payment_mode: PaymentMode; service_level: ServiceLevel; saas_term?: SaasTerm;
-  expires_manual?: boolean; countersigned_at?: Date | null; stripe_subscription?: string | null; stripe_customer?: string | null; subscription_status?: string | null; countersign_png?: string | null; countersign_name?: string | null; countersign_title?: string | null;
+  expires_manual?: boolean; countersigned_at?: Date | null; stripe_subscription?: string | null; stripe_customer?: string | null; subscription_status?: string | null; countersign_png?: string | null; countersign_name?: string | null; countersign_title?: string | null; billing?: Billing | null;
 };
 export type QuoteItem = {
   id: string; quote_id: string; price_item_id: string | null; name: string; sku: string | null; category: string | null; description: string | null; unit: string | null;
@@ -321,11 +321,43 @@ function priceTable(items: QuoteItem[], empty: string) {
   }).join("");
   return `<table class="price"><thead><tr><th style="width:40%">Item</th><th>Billing</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
+// Billing record the client completes before signing.
+export type Address = { address1: string; address2?: string; city: string; state: string; zip: string; attn?: string };
+export type Billing = { email: string; phone: string; bill: Address; ship?: Address | null };
+const STATE_RE = /^[A-Z]{2}$/;
+function addressFrom(fd: FormData, p: "b" | "s"): Address | null {
+  const g = (k: string, n = 160) => String(fd.get(`${p}_${k}`) ?? "").trim().slice(0, n);
+  const a: Address = { address1: g("address1"), address2: g("address2") || undefined, city: g("city", 100), state: g("state", 2).toUpperCase(), zip: g("zip", 10) };
+  if (p === "s") a.attn = String(fd.get("s_attn") ?? "").trim().slice(0, 120) || undefined;
+  if (a.address1.length < 3 || a.city.length < 2 || !STATE_RE.test(a.state) || !/^\d{5}(-?\d{4})?$/.test(a.zip)) return null;
+  return a;
+}
+// Returns the billing record, or null when anything required is missing or malformed.
+export function billingFrom(fd: FormData): Billing | null {
+  const email = String(fd.get("b_email") ?? "").trim().toLowerCase().slice(0, 160);
+  const phone = String(fd.get("b_phone") ?? "").trim().slice(0, 30);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || phone.replace(/\D/g, "").length < 10) return null;
+  const bill = addressFrom(fd, "b");
+  if (!bill) return null;
+  let ship: Address | null = null;
+  if (fd.get("ship_diff") === "1") { ship = addressFrom(fd, "s"); if (!ship) return null; }
+  return { email, phone, bill, ship };
+}
+export function addressLines(a: Address) {
+  return [a.attn, a.address1, a.address2, `${a.city}, ${a.state} ${a.zip}`].filter(Boolean) as string[];
+}
+export function billingHtml(b: Billing) {
+  const block = (t: string, a: Address) => `<p style="margin:6px 0"><strong>${t}</strong><br>${addressLines(a).map(esc).join("<br>")}</p>`;
+  return `<p style="margin:6px 0"><strong>Billing contact</strong><br>${esc(b.email)}<br>${esc(b.phone)}</p>${block("Bill to", b.bill)}${block("Ship to", b.ship || b.bill)}`;
+}
+
 const fmtSigned = (d: Date) => new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 function signature(q: SalesQuote, agreement: boolean) {
   if (!q.signed_at) return `<div class="esig"><div class="pending">${agreement ? "Signed electronically when the client accepts this quote on labb.com." : "Sign electronically on labb.com, below this quote, to accept."}</div></div>`;
   const img = q.signature_png && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(q.signature_png) ? `<img src="${q.signature_png}" alt="Signature">` : "";
-  return `<div class="esig">${img}<div class="who"><strong>${esc(q.signed_name || "")}</strong>${q.signed_title ? `, ${esc(q.signed_title)}` : ""}<br>Signed electronically ${fmtSigned(q.signed_at)}</div></div>`;
+  const b = q.billing;
+  const bill = b ? `<div class="who" style="margin-top:4pt;font-size:8pt">Bill to: ${addressLines(b.bill).map(esc).join(", ")}. ${esc(b.email)}, ${esc(b.phone)}${b.ship ? `<br>Ship to: ${addressLines(b.ship).map(esc).join(", ")}` : ""}</div>` : "";
+  return `<div class="esig">${img}<div class="who"><strong>${esc(q.signed_name || "")}</strong>${q.signed_title ? `, ${esc(q.signed_title)}` : ""}<br>Signed electronically ${fmtSigned(q.signed_at)}</div>${bill}</div>`;
 }
 
 // The countersignature: the rep's saved signature, printed once the client has signed.
@@ -730,7 +762,7 @@ export async function quoteCheckout(q: SalesQuote, items: QuoteItem[], lead: Lea
     price_data: { currency: "usd", unit_amount: i.unit_cents * packOf(i), product_data: { name: `${i.name}${packOf(i) > 1 ? ` (box of ${KIT_BOX})` : ""}`.slice(0, 250), ...(i.sku ? { description: i.sku } : {}) } },
   }));
   const base = {
-    customer_email: lead.email,
+    customer_email: q.billing?.email || lead.email,
     automatic_tax: { enabled: process.env.STRIPE_AUTOMATIC_TAX === "true" },
     metadata: meta,
     success_url: absoluteUrl(`/quote/${q.token}?paid=1`),
