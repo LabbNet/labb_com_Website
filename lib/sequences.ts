@@ -505,11 +505,11 @@ export async function customStats(slug: string) {
   const [perStep, outcomes, links, clickers, unsub] = await Promise.all([
     db<{ step: number; sent: number; failed: number; delivered: number; opened: number; clicked: number; bounced: number; spam: number }[]>`
       select s.step, count(*) filter (where s.status = 'sent')::int as sent, count(*) filter (where s.status = 'failed')::int as failed,
-        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'delivered'))::int as delivered,
-        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'open'))::int as opened,
-        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'click'))::int as clicked,
-        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event in ('bounce', 'dropped')))::int as bounced,
-        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and e.step = s.step and e.event = 'spamreport'))::int as spam
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and (e.step = s.step or (e.step is null and s.step = (select s2.step from sequence_sends s2 where s2.run_id = r.id and s2.status = 'sent' order by s2.sent_at limit 1))) and e.event = 'delivered'))::int as delivered,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and (e.step = s.step or (e.step is null and s.step = (select s2.step from sequence_sends s2 where s2.run_id = r.id and s2.status = 'sent' order by s2.sent_at limit 1))) and e.event = 'open'))::int as opened,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and (e.step = s.step or (e.step is null and s.step = (select s2.step from sequence_sends s2 where s2.run_id = r.id and s2.status = 'sent' order by s2.sent_at limit 1))) and e.event = 'click'))::int as clicked,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and (e.step = s.step or (e.step is null and s.step = (select s2.step from sequence_sends s2 where s2.run_id = r.id and s2.status = 'sent' order by s2.sent_at limit 1))) and e.event in ('bounce', 'dropped')))::int as bounced,
+        count(*) filter (where s.status = 'sent' and exists (select 1 from email_events e where e.sequence_run = r.id and (e.step = s.step or (e.step is null and s.step = (select s2.step from sequence_sends s2 where s2.run_id = r.id and s2.status = 'sent' order by s2.sent_at limit 1))) and e.event = 'spamreport'))::int as spam
       from sequence_sends s join sequence_runs r on r.id = s.run_id where r.sequence = ${slug} group by s.step`.catch(() => []),
     db<{ status: string; exit_reason: string | null; n: number }[]>`
       select status, exit_reason, count(*)::int as n from sequence_runs where sequence = ${slug} group by status, exit_reason order by n desc`,
