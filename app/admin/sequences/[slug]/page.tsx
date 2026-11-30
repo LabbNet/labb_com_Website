@@ -117,17 +117,17 @@ async function Recipients({ slug, sp, name, firstDay }: { slug: string; sp: SP; 
   const { rows, total } = filtered ? await recipientsFor(slug, f, SHOW) : { rows: [], total: 0 };
   return (
     <>
-      <div className="hero-card">
-        <h2 style={{ marginTop: 0 }}>Who should get {name}?</h2>
+      <div className="hero-card seq-rec">
+        <h2>Who should get {name}?</h2>
         <p className="fine" style={{ textAlign: "left", marginTop: 0 }}>Pick a group, narrow it down, or search for one person. Only people who can get it are listed: unsubscribes, people who already had this sequence, clients, CPP members and their leads, and lost or not-qualified leads are left out.</p>
-        <form method="get" className="seq-filter">
+        <form method="get" className="crm-search seq-filter">
           <input type="hidden" name="tab" value="recipients" />
           <select name="group" defaultValue={f.group} aria-label="Group"><option value="">Any group</option>{GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           <select name="industry" defaultValue={f.industry} aria-label="Employer type"><option value="">Any employer type</option><option value="unknown">Not recorded</option>{EMPLOYER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
-          <input name="state" defaultValue={f.state} maxLength={2} placeholder="State" aria-label="State" style={{ width: 80 }} />
+          <input name="state" defaultValue={f.state} maxLength={2} placeholder="State" aria-label="State" />
           <select name="source" defaultValue={f.source} aria-label="Source"><option value="">Leads and contacts</option><option value="lead">Leads only</option><option value="contact">Imported contacts only</option></select>
           <input name="q" defaultValue={f.q} placeholder="Name, email or company" aria-label="Search" />
-          <button className="btn btn-primary btn-sm" type="submit">Find people</button>
+          <button className="btn btn-primary" type="submit">Find people</button>
         </form>
       </div>
 
@@ -153,7 +153,7 @@ async function Recipients({ slug, sp, name, firstDay }: { slug: string; sp: SP; 
                 <legend>When</legend>
                 <label><input type="radio" name="when" value="now" defaultChecked /> Start now{firstDay === 0 ? " (the first email goes out within a few minutes)" : ""}</label>
                 <label><input type="radio" name="when" value="date" /> Start on <input type="date" name="date" min={today()} defaultValue={today()} /> at 9 AM Eastern</label>
-                <label><input type="checkbox" name="limit" value="1" /> Start at most <input type="number" name="per_day" min={1} max={5000} defaultValue={25} style={{ width: 80 }} /> new people a day <span className="fine">(the rest start on the following days; good for large groups)</span></label>
+                <label><input type="checkbox" name="limit" value="1" /> Start at most <input type="number" name="per_day" min={1} max={5000} defaultValue={25} /> new people a day <span className="fine">(the rest start on the following days; good for large groups)</span></label>
               </fieldset>
               <label className="qp-check"><input type="checkbox" name="confirm" value="1" required /> Start {name} for the people chosen above.</label>
               <button className="btn btn-primary" type="submit">Start the sequence</button>
