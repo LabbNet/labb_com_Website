@@ -6,7 +6,6 @@ type Item = { id: string; name: string; description: string | null; sku: string 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const BOX = 25;
 const packOf = (i: Item) => (i.category === "rapid-kits" ? BOX : 1);
-const SHIP_PER_BOX = 1476; // matches lib/salesQuotes.ts
 const per = (u: string | null) => (u ? u.replace(/^per\s+/i, "") : "");
 const unitLabel = (u: string | null) => { const x = per(u); return !x ? "" : /^each$/i.test(x) ? "each" : `per ${x}`; };
 
@@ -34,7 +33,7 @@ const TERMS = [
   { value: "yearly", label: "Yearly", months: 12, discount: 0.15, period: "year" },
 ] as const;
 
-export function QuoteOrder({ token, items, editable, preview = false, repLabel = "your Labb rep", termChoice = false, term: term0 = "monthly" }: { token: string; items: Item[]; editable: boolean; preview?: boolean; repLabel?: string; termChoice?: boolean; term?: string }) {
+export function QuoteOrder({ token, items, editable, preview = false, repLabel = "your Labb rep", termChoice = false, term: term0 = "monthly", shipPerBox = 1476 }: { token: string; items: Item[]; editable: boolean; preview?: boolean; repLabel?: string; termChoice?: boolean; term?: string; shipPerBox?: number }) {
   const router = useRouter();
   const [qty, setQty] = useState<Record<string, number>>(Object.fromEntries(items.map((i) => [i.id, i.qty])));
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -50,9 +49,9 @@ export function QuoteOrder({ token, items, editable, preview = false, repLabel =
     for (const i of items) { const n = qty[i.id] ?? 0; if (i.billing === "once") once += n * i.unit_cents * packOf(i); else if (i.billing === "monthly") monthly += n * i.unit_cents; }
     const saas = Math.round(monthly * tm.months * (1 - tm.discount));
     const boxes = items.reduce((n, i) => n + (i.category === "rapid-kits" && i.billing === "once" && i.unit_cents > 0 ? qty[i.id] ?? 0 : 0), 0);
-    const shipping = boxes * SHIP_PER_BOX;
+    const shipping = boxes * shipPerBox;
     return { once, monthly, saas, boxes, shipping, due: once + shipping + saas };
-  }, [qty, items, tm]);
+  }, [qty, items, tm, shipPerBox]);
   const set = (i: Item, v: number) => setQty((p) => ({ ...p, [i.id]: Math.max(i.min_qty, Math.min(100000, Math.floor(Number.isFinite(v) ? v : 0))) }));
   const save = async () => {
     if (preview) { setState("saved"); return; }
@@ -146,7 +145,7 @@ export function QuoteOrder({ token, items, editable, preview = false, repLabel =
       <div className="qo-summary">
         <div className="qo-lines">
           <div><span>One-time items</span><strong>{money(t.once)}</strong></div>
-          {t.boxes > 0 && <div><span>Shipping ({t.boxes} {t.boxes === 1 ? "box" : "boxes"} of test kits at {money(SHIP_PER_BOX)} each)</span><strong>{money(t.shipping)}</strong></div>}
+          {t.shipping > 0 && <div><span>Shipping ({t.boxes} {t.boxes === 1 ? "box" : "boxes"} of test kits at {money(shipPerBox)} each)</span><strong>{money(t.shipping)}</strong></div>}
           {t.monthly > 0 && <div><span>Software, first {tm.period}{tm.discount ? ` (${Math.round(tm.discount * 100)}% off)` : ""}</span><strong>{money(t.saas)}</strong></div>}
           {t.monthly > 0 && <p>Software then renews automatically at {money(t.saas)} {tm.months > 1 ? `every ${tm.period}` : "a month"}. Taxes, if any, are added at checkout.</p>}
         </div>

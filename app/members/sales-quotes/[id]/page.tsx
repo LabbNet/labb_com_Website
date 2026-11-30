@@ -10,8 +10,7 @@ import { currentMember } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
-  getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, type ServiceLevel,
-} from "@/lib/salesQuotes";
+  getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, type ServiceLevel } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Quote", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -34,7 +33,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
     sql()<{ logo_png: string | null; clinic: string | null; phone: string | null }[]>`select logo_png, clinic, phone from members where id = ${m.id}`,
   ]);
   if (!lead) notFound();
-  const t = totals(items);
+  const t = totals(items, q.saas_term, shipRate(q));
   const emailDraft = await quoteEmailDraft(id);
   const locked = ["signed", "paid"].includes(q.status);
   const expires = new Date(q.expires_on).toISOString().slice(0, 10);

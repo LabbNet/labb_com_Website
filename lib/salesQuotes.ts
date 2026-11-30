@@ -90,7 +90,7 @@ export type SalesQuote = {
   open_count: number; signed_at: Date | null; signed_name: string | null; signed_title: string | null; signature_png: string | null; signed_ip: string | null;
   signed_hash: string | null; paid_at: Date | null; paid_cents: number | null; stripe_session: string | null; created_at: Date; updated_at: Date;
   member_id: string | null; payment_mode: PaymentMode; service_level: ServiceLevel; saas_term?: SaasTerm;
-  expires_manual?: boolean; countersigned_at?: Date | null; stripe_subscription?: string | null; stripe_customer?: string | null; subscription_status?: string | null; countersign_png?: string | null; countersign_name?: string | null; countersign_title?: string | null; billing?: Billing | null;
+  expires_manual?: boolean; countersigned_at?: Date | null; stripe_subscription?: string | null; stripe_customer?: string | null; subscription_status?: string | null; countersign_png?: string | null; countersign_name?: string | null; countersign_title?: string | null; billing?: Billing | null; ship_per_box?: number;
 };
 export type QuoteItem = {
   id: string; quote_id: string; price_item_id: string | null; name: string; sku: string | null; category: string | null; description: string | null; unit: string | null;
@@ -149,7 +149,8 @@ export const termInfo = (v: string | null | undefined) => SAAS_TERMS.find((t) =>
 export const termChoice = (q: { member_id?: string | null; kind?: string }, lead?: { segment?: string | null } | null) =>
   !q.member_id && (q.kind === "clinic" || lead?.segment === "collection-site");
 
-export function totals(items: (Pick<QuoteItem, "unit_cents" | "qty" | "billing"> & { excluded?: boolean; category?: string | null })[], term: string = "monthly") {
+export const shipRate = (q?: { ship_per_box?: number | null } | null) => q?.ship_per_box ?? SHIP_PER_BOX;
+export function totals(items: (Pick<QuoteItem, "unit_cents" | "qty" | "billing"> & { excluded?: boolean; category?: string | null })[], term: string = "monthly", perBox: number = SHIP_PER_BOX) {
   let once = 0, monthly = 0;
   for (const i of items) {
     if (i.excluded) continue;
@@ -159,7 +160,7 @@ export function totals(items: (Pick<QuoteItem, "unit_cents" | "qty" | "billing">
   const t = termInfo(term);
   const saas = Math.round(monthly * t.months * (1 - t.discount)); // software due now: the first month, quarter or year
   const boxes = kitBoxes(items);
-  const shipping = boxes * SHIP_PER_BOX;
+  const shipping = boxes * perBox;
   return { once, monthly, saas, term: t, saving: monthly * t.months - saas, boxes, shipping, dueToday: once + shipping + saas };
 }
 
@@ -455,7 +456,7 @@ function termNote(q: SalesQuote, lead: LeadRow, t: ReturnType<typeof totals>) {
 // The quote as the lead sees it: the template with placeholders filled in.
 export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow, rep: Rep) {
   const items = allItems.filter((i) => !i.excluded);
-  const t = totals(items, q.saas_term);
+  const t = totals(items, q.saas_term, shipRate(q));
   const vals: Record<string, string> = {
     "{{client_name}}": esc(leadName(lead)), "{{client_company}}": esc(lead.company || leadName(lead)), "{{client_email}}": esc(lead.email),
     "{{client_location}}": esc([lead.city, lead.state].filter(Boolean).join(", ")), "{{quote_title}}": esc(q.title), "{{quote_number}}": quoteNumber(q),
@@ -464,7 +465,7 @@ export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow,
     "{{growth_note}}": growthNote(String(lead.segment || ""), q.kind),
     "{{partner_company}}": esc(q.member_id ? rep?.clinic || rep?.name || "" : ""), "{{rep_email}}": esc(rep?.email || "info@labb.com"), "{{rep_phone}}": esc(rep?.phone || "(877) 868-9967"),
     "{{items_table}}": itemsTable(items), "{{invoiced_table}}": invoicedTable(items),
-    "{{one_time_total}}": money(t.once), "{{shipping_total}}": t.boxes ? `${money(t.shipping)} <span class="desc">(${t.boxes} ${t.boxes === 1 ? "box" : "boxes"} at ${money(SHIP_PER_BOX)})</span>` : "None", "{{monthly_total}}": money(t.monthly), "{{due_today}}": money(t.dueToday),
+    "{{one_time_total}}": money(t.once), "{{shipping_total}}": t.shipping ? `${money(t.shipping)} <span class="desc">(${t.boxes} ${t.boxes === 1 ? "box" : "boxes"} at ${money(shipRate(q))})</span>` : t.boxes ? "Included" : "None", "{{monthly_total}}": money(t.monthly), "{{due_today}}": money(t.dueToday),
     "{{client_phone}}": esc(lead.phone || ""),
     "{{locations}}": String(items.filter((i) => i.billing === "monthly" && i.qty > 0).reduce((m, i) => Math.max(m, i.qty), 0) || ""),
     "{{price_table}}": priceTable(items.filter((i) => i.billing !== "invoiced"), "No items yet."),
@@ -484,9 +485,9 @@ export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow,
     || (q.kind === "employer" ? "Workplace" : q.kind === "clinic" ? "Clinic" : "");
   let out = cleanHtml(q.html);
   // Shipping on test kits: fill the template's "Added at checkout" row, or add a row after the one-time total.
-  out = out.replace(/(<td>\s*Shipping\s*<\/td>\s*<td class="num">)\s*Added at checkout\s*(<\/td>)/i, "$1{{shipping_total}}$2");
-  out = out.replace("Shipping and applicable taxes are shown separately.", "Shipping is $14.76 per box of 25 test kits and is included in the total. Applicable taxes are added at checkout.");
-  if (!out.includes("{{shipping_total}}")) out = out.replace(/(<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?\{\{\s*one_time_total\s*\}\}[\s\S]*?<\/tr>)/, `$1\n    <tr><td>Shipping</td><td class="num">{{shipping_total}}</td></tr>`);
+  if (shipRate(q)) out = out.replace(/(<td>\s*Shipping\s*<\/td>\s*<td class="num">)\s*Added at checkout\s*(<\/td>)/i, "$1{{shipping_total}}$2");
+  if (shipRate(q)) out = out.replace("Shipping and applicable taxes are shown separately.", "Shipping is $14.76 per box of 25 test kits and is included in the total. Applicable taxes are added at checkout.");
+  if (shipRate(q) && !out.includes("{{shipping_total}}")) out = out.replace(/(<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?\{\{\s*one_time_total\s*\}\}[\s\S]*?<\/tr>)/, `$1\n    <tr><td>Shipping</td><td class="num">{{shipping_total}}</td></tr>`);
   if (t.term.months > 1 && t.monthly) out = out.replace("(includes the first month of software)", `(includes the first ${t.term.period} of software, billed ${t.term.value}, ${Math.round(t.term.discount * 100)}% off)`);
   out = out.replace(/\{\{\s*[a-z_]+\s*\}\}/g, (m) => vals[m.replace(/\s/g, "")] ?? m);
   // A pricing section with nothing in it disappears entirely: its card, and the pricing note under it.
@@ -671,7 +672,7 @@ export async function quoteEmailDraft(quoteId: string) {
   const [lead] = await sql()<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
   if (!lead) return null;
   const rep = (await repFor(q)) ?? { name: "The Labb team", email: "info@labb.com", phone: null, clinic: null };
-  const t = totals(items, q.saas_term);
+  const t = totals(items, q.saas_term, shipRate(q));
   const from = q.member_id ? rep.clinic || rep.name : "Labb";
   const expires = q.status === "draft" && !q.expires_manual ? new Date(Date.now() + 30 * 86400000) : new Date(q.expires_on);
   const subject = q.member_id ? `Your quote from ${from}: ${q.title}` : `Your Labb quote: ${q.title}`;
@@ -704,7 +705,7 @@ export async function sendQuote(quoteId: string, by: { id: string; name: string 
     if (r) q.expires_on = r.expires_on;
   }
   const url = quoteUrl(q.token);
-  const t = totals(items, q.saas_term);
+  const t = totals(items, q.saas_term, shipRate(q));
   const from = draft?.from || "Labb";
   const subject = (custom?.subject || "").trim().slice(0, 200) || draft?.subject || `Your Labb quote: ${q.title}`;
   const message = (custom?.message || "").trim().slice(0, 5000) || draft?.message || "";
@@ -773,7 +774,7 @@ export async function quoteCheckout(q: SalesQuote, items: QuoteItem[], lead: Lea
     price_data: { currency: "usd", unit_amount: i.unit_cents * packOf(i), product_data: { name: `${i.name}${packOf(i) > 1 ? ` (box of ${KIT_BOX})` : ""}`.slice(0, 250), ...(i.sku ? { description: i.sku } : {}) } },
   }));
   const boxes = kitBoxes(live);
-  if (boxes) oneTime.push({ quantity: boxes, price_data: { currency: "usd", unit_amount: SHIP_PER_BOX, product_data: { name: `Shipping, per box of ${KIT_BOX} test kits` } } });
+  if (boxes && shipRate(q)) oneTime.push({ quantity: boxes, price_data: { currency: "usd", unit_amount: shipRate(q), product_data: { name: `Shipping, per box of ${KIT_BOX} test kits` } } });
   const base = {
     customer_email: q.billing?.email || lead.email,
     automatic_tax: { enabled: process.env.STRIPE_AUTOMATIC_TAX === "true" },
@@ -866,7 +867,7 @@ export async function runQuotePayJobs() {
       const data = await getQuoteByToken(d.token);
       if (!data) continue;
       const { q, items, lead } = data;
-      const t = totals(items.filter((i) => !i.excluded), q.saas_term);
+      const t = totals(items.filter((i) => !i.excluded), q.saas_term, shipRate(q));
       if (!t.dueToday) continue;
       const to = q.billing?.email || lead.email;
       const first = d.pay_reminders === 0;

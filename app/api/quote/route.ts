@@ -7,8 +7,7 @@ import { leadName, logLeadEvent } from "@/lib/leads";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import {
-  billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals,
-} from "@/lib/salesQuotes";
+  billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
 
 // A lead's actions on their quote page: open it, change quantities, sign and pay.
 export async function POST(req: Request) {
@@ -53,7 +52,7 @@ export async function POST(req: Request) {
     if (!billing) return go(req, `${page}?open=1&e=billing#accept`);
     const png = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig) && sig.length < 300_000 ? sig : null;
     const h = await headers();
-    const t = totals(items, q.saas_term);
+    const t = totals(items, q.saas_term, shipRate(q));
     if (t.dueToday === 0 && !items.some((i) => i.billing === "invoiced")) return go(req, `${page}?open=1&e=empty#accept`);
     await sql()`update sales_quotes set status = 'signed', signed_at = now(), signed_name = ${name}, signed_title = ${title || null}, signature_png = ${png}, billing = ${sql().json(JSON.parse(JSON.stringify(billing)))},
       signed_ip = ${clientIp(h)}, signed_agent = ${(h.get("user-agent") || "").slice(0, 300)}, signed_hash = ${signatureHash(q, items)}, updated_at = now()
