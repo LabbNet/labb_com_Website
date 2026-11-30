@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { budget } from "@/lib/cppBudget";
 import { Alert } from "@/components/AuthCard";
 import { currentMember } from "@/lib/auth";
 import { publishedKits } from "@/lib/kits";
@@ -41,7 +42,8 @@ export default async function MembersHome({ searchParams }: { searchParams: Prom
   const { welcome, reset } = await searchParams;
   const m = await currentMember();
   if (!m) return null; // layout redirects to sign in
-  const [[row], flash] = await Promise.all([sql()<{ marketing_contact: string | null }[]>`select marketing_contact from members where id = ${m.id}`, readFlash()]);
+  const [[row], flash, bud] = await Promise.all([sql()<{ marketing_contact: string | null }[]>`select marketing_contact from members where id = ${m.id}`, readFlash(), budget()]);
+  const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   return (
     <section className="section" style={{ paddingTop: 40 }}>
       <div className="wrap">
@@ -49,6 +51,18 @@ export default async function MembersHome({ searchParams }: { searchParams: Prom
         {reset && <Alert kind="ok">Your password has been changed.</Alert>}
         <h1 style={{ fontSize: "clamp(2rem, 4vw, 2.8rem)", marginTop: 12 }}>Welcome, {m.name.split(" ")[0]}.</h1>
         <p className="lede">The current version of every guidebook, data sheet and drug profile for Labb partners. Please don&apos;t share these files or your login outside your organization.</p>
+
+        {bud.published && bud.spend > 0 && (
+          <div className="hero-card cpp-invest">
+            <span className="cpp-invest-kicker">Labb&apos;s investment in the CPP</span>
+            <div className="cpp-invest-nums">
+              <div><strong>{usd(bud.spend)}</strong><span>Labb spends a month to run the program</span></div>
+              <div><strong>{usd(bud.income)}</strong><span>Members pay a month in total</span></div>
+              <div><strong>{usd(Math.max(0, bud.net))}</strong><span>Labb covers a month</span></div>
+            </div>
+            {bud.perMember > 0 && <p>For every ${(bud.fee / 100).toFixed(0)} you pay, Labb puts in {usd(bud.perMember)} on staff, marketing, materials and services that support CPP members.</p>}
+          </div>
+        )}
 
         <nav className="lib-jump" aria-label="Jump to a section">
           <a href="#guidebooks">Guidebooks</a>

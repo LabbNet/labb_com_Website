@@ -35,6 +35,7 @@ const SECTIONS = [
       { href: "/admin/pricing", label: "Pricing" },
       { href: "/admin/trade-shows", label: "Trade shows" },
       { href: "/admin/shelf-life", label: "Shelf-life requests" },
+      { href: "/admin/cpp-budget", label: "Budget" },
     ],
   },
   {
@@ -53,7 +54,7 @@ export async function AdminBar({ title, current }: { title: string; current: str
   const [x] = m ? await sql()<{ superadmin: boolean; reads: boolean }[]>`select superadmin, (read_role is not null or read_approver) as reads from members where id = ${m.id}` : [];
   const found = SECTIONS.find((s) => s.links.some((l) => l.href === current));
   // Admin users is the superadmin's page only.
-  const section = found && { ...found, links: found.links.filter((l) => l.href !== "/admin/access" || x?.superadmin) };
+  const section = found && { ...found, links: found.links.filter((l) => (l.href !== "/admin/access" && l.href !== "/admin/cpp-budget") || x?.superadmin) };
   return (
     <section className="member-bar admin-bar">
       <div className="wrap">
