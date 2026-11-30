@@ -7,7 +7,7 @@ import { sql } from "@/lib/db";
 import { partnerOptions } from "@/lib/leadQuery";
 import { detailRows, duplicateLeads, leadName, type LeadRow } from "@/lib/leads";
 import { leadActivity } from "@/lib/analytics";
-import { runsForLeads, SEQUENCES, sequenceName, STEP_DAYS } from "@/lib/sequences";
+import { listCustom, runsForLeads, SEQUENCES, sequenceName, STEP_DAYS } from "@/lib/sequences";
 import { EMPLOYER_TYPES } from "@/lib/crm";
 import { bookingInviteDraft, etDate, fmtWhen, kindInfo, leadMeetings, MEETING_KINDS, MEETING_STATUS, meetingHosts, nextKind, PLATFORMS, testToken } from "@/lib/meetings";
 import { dupesFor } from "@/lib/dupes";
@@ -50,6 +50,7 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
   const sp = await searchParams;
   const tab: Tab = (TABS.find(([k]) => k === sp.tab)?.[0] ?? "overview") as Tab;
   const me = await requireAdmin(`/admin/leads/${id}`);
+  const customSeqs = await listCustom();
   if (!/^\d+$/.test(id)) notFound();
   const db = sql();
   const [lead] = await db<LeadRow[]>`
@@ -507,9 +508,10 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                   </div>
                   <div className="hero-card lp-form">
                 {post("sequence", <>
-                  <h3><label htmlFor="l-seq">Guidebook emails</label></h3>
+                  <h3><label htmlFor="l-seq">Email sequences</label></h3>
                   <select id="l-seq" name="sequence" required defaultValue="">
-                    <option value="" disabled>Choose a guidebook</option>
+                    <option value="" disabled>Choose a sequence</option>
+                    {customSeqs.length > 0 && <optgroup label="Your sequences">{customSeqs.map((q) => <option key={q.slug} value={q.slug}>{q.name}</option>)}</optgroup>}
                     <optgroup label="Employers (CPP members can send these)">
                       {SEQUENCES.filter((q) => q.audience === "employer").map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
                     </optgroup>
