@@ -7,7 +7,7 @@ import { emailLayout, esc, sendMail } from "@/lib/mail";
 import { segmentLabel } from "@/lib/segments";
 import { absoluteUrl } from "@/lib/site";
 import {
-  addressLines, BILLING_LABEL, getQuoteByToken, KIT_BOX, lineCents, money, packOf, PAYMENT_MODES, quoteNumber, shipRate, termInfo, totals,
+  addressLines, BILLING_LABEL, drugsFor, getQuoteByToken, KIT_BOX, lineCents, money, packOf, PAYMENT_MODES, QUOTE_SECTIONS, quoteNumber, sectionOf, shipRate, termInfo, totals,
   type QuoteItem, type SalesQuote,
 } from "@/lib/salesQuotes";
 
@@ -121,9 +121,10 @@ export async function onboardingPdf(q: SalesQuote, allItems: QuoteItem[], lead: 
   s.heading("Products and services ordered");
   const ordered = items.filter((i) => i.billing !== "invoiced" && i.qty > 0);
   const cols = [M, M + 280, M + 350, M + 430];
+  let heads = ["Item", "Qty", "Billing", "Amount"];
   const headRow = () => {
     s.need(20);
-    ["Item", "Qty", "Billing", "Amount"].forEach((h, n) => s.page.drawText(h.toUpperCase(), { x: n === 3 ? W - M - bold.widthOfTextAtSize(h.toUpperCase(), 7.5) : cols[n], y: s.y - 8, size: 7.5, font: bold, color: MUTED }));
+    heads.forEach((h, n) => s.page.drawText(h.toUpperCase(), { x: n === 3 ? W - M - bold.widthOfTextAtSize(h.toUpperCase(), 7.5) : cols[n], y: s.y - 8, size: 7.5, font: bold, color: MUTED }));
     s.y -= 16;
   };
   headRow();
@@ -150,12 +151,33 @@ export async function onboardingPdf(q: SalesQuote, allItems: QuoteItem[], lead: 
   }
   if (t.shipping) row("Shipping", `${t.boxes} ${t.boxes === 1 ? "box" : "boxes"} of test kits at ${money(shipRate(q))} per box`, `${t.boxes} ${t.boxes === 1 ? "box" : "boxes"}`, "One time", money(t.shipping));
 
-  const lab = items.filter((i) => i.billing === "invoiced");
-  if (lab.length) {
-    s.y -= 6;
-    s.text("Laboratory and MRO services to set up (billed as used)", { font: bold, size: 9 });
-    s.text(lab.map((i) => i.name).join("; "), { size: 8.5, color: MUTED });
+  // Every product and service on the quote with the client's price, ordered or not, so any of them can be set up
+  // in Labb Station at this client's price when they need it. Lines the rep took off the quote are listed too.
+  s.heading("Client price list: every product and service quoted");
+  s.text("Set these prices up for this client in Labb Station, including items they didn't order today.", { size: 8.5, color: MUTED });
+  s.y -= 4;
+  heads = ["Item", "Status", "Billing", "Client price"];
+  headRow();
+  // Short enough for the price column; a kit's per-test price goes on the line under its name.
+  const unitPrice = (i: QuoteItem) => {
+    if (packOf(i) > 1 && i.unit_cents) return `${money(i.unit_cents * KIT_BOX)}/box`;
+    if (!i.unit_cents) return i.billing === "invoiced" ? "Ask Labb sales" : "Included";
+    return i.billing === "monthly" ? `${money(i.unit_cents)}/mo` : money(i.unit_cents);
+  };
+  const unitNote = (i: QuoteItem) => (packOf(i) > 1 && i.unit_cents ? `${money(i.unit_cents)} per test, ${KIT_BOX} per box` : i.unit && i.unit_cents && !/^(per )?each$/i.test(i.unit.trim()) ? `Price ${i.unit.toLowerCase().startsWith("per") ? i.unit : `per ${i.unit}`}` : "");
+  const status = (i: QuoteItem) => (i.excluded ? "Not on quote" : i.billing === "invoiced" ? "Billed as used" : i.qty > 0 ? "Ordered" : "Not ordered");
+  for (const sec of QUOTE_SECTIONS) {
+    const list = allItems.filter((i) => sectionOf(i) === sec.key);
+    if (!list.length) continue;
+    s.need(40);
+    s.page.drawText(clean(sec.title), { x: M, y: s.y - 10, size: 8.5, font: bold, color: ORANGE });
+    s.y -= 18;
+    for (const i of list) {
+      const drugs = drugsFor(i);
+      row(i.name, [i.sku, unitNote(i), drugs].filter(Boolean).join("  |  "), status(i), BILLING_LABEL[i.billing] || i.billing, unitPrice(i));
+    }
   }
+  if (!allItems.length) s.text("No products on this quote.", { color: MUTED });
 
   s.heading("Payment");
   s.pairs([
