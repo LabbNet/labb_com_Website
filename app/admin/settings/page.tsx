@@ -36,13 +36,27 @@ export default async function AdminSettings() {
               <input type="hidden" name="action" value="test" />
               <button className="btn btn-outline-dark" type="submit">Send a test notification</button>
             </form>
-            <form action="/api/admin/settings" method="post">
-              <input type="hidden" name="action" value="onboarding" />
-              <h3><label htmlFor="s-onb">Onboarding team address</label></h3>
-              <p className="fine" style={{ margin: 0 }}>When a client signs a quote, the onboarding and shipping PDF is emailed here. Separate more than one address with commas.</p>
-              <input id="s-onb" name="emails" defaultValue={onb.join(", ")} required maxLength={600} />
-              <button className="btn btn-primary" type="submit">Save</button>
-            </form>
+            <div>
+              <h3>Order document recipients</h3>
+              <p className="fine" style={{ margin: 0 }}>Everyone listed here gets the client onboarding and shipping PDF each time a client signs a quote.</p>
+              <ul className="onb-list">
+                {onb.map((e) => (
+                  <li key={e}>
+                    <span>{e}</span>
+                    <form action="/api/admin/settings" method="post">
+                      <input type="hidden" name="action" value="onboarding-remove" /><input type="hidden" name="email" value={e} />
+                      <button className="btn btn-outline-dark btn-sm" type="submit" disabled={onb.length === 1} title={onb.length === 1 ? "Add another address before removing the last one" : undefined}>Remove</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+              <form action="/api/admin/settings" method="post" className="onb-add">
+                <input type="hidden" name="action" value="onboarding-add" />
+                <label htmlFor="s-onb" className="sr-only">Email to add</label>
+                <input id="s-onb" name="email" type="email" required maxLength={160} placeholder="name@labb.com" />
+                <button className="btn btn-primary" type="submit">Add email</button>
+              </form>
+            </div>
             <p className="fine" style={{ margin: 0 }}>
               Email sending: {providers.length ? providers.join(", then ") : "not configured. Leads are still saved, but no notification email goes out until SENDGRID_API_KEY (or Google Workspace SMTP) is set on Render."}
             </p>

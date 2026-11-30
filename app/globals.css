@@ -2590,3 +2590,8 @@ tr.lead-won > th:first-of-type a { color: #1c7a37; }
 tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .qb-onb { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 .qb-onb form { margin: 0; }
+.onb-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.onb-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid #d5d9de; border-radius: 8px; color: #404951; }
+.onb-list form { margin: 0; }
+.onb-add { display: flex; gap: 10px; flex-wrap: wrap; }
+.onb-add input[type=email] { flex: 1 1 240px; }

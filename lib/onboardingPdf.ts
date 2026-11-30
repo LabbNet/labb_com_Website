@@ -192,7 +192,7 @@ export async function onboardingPdf(q: SalesQuote, allItems: QuoteItem[], lead: 
 
 export async function onboardingEmails() {
   const raw = (await getSetting("onboarding_emails")) || process.env.ONBOARDING_EMAIL || "info@labb.com";
-  return raw.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  return [...new Set(raw.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
 }
 
 export const onboardingFilename = (q: SalesQuote, company: string) =>
