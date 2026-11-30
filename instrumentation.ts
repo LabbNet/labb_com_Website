@@ -13,6 +13,10 @@ export async function register() {
   // Lead meeting reminders (video link about an hour before each call).
   const { runMeetingJobs } = await import("@/lib/meetings");
   setInterval(() => runMeetingJobs(), 60_000);
+  // Quotes signed but not paid: email the client a Pay now button, then one reminder.
+  const { runQuotePayJobs } = await import("@/lib/salesQuotes");
+  setTimeout(() => runQuotePayJobs(), 30_000);
+  setInterval(() => runQuotePayJobs(), 5 * 60_000);
   // Leads: fold repeat submissions from the same email into one record, and flag likely duplicates for review.
   const { runDupeJobs } = await import("@/lib/dupes");
   setTimeout(() => runDupeJobs(), 25_000);

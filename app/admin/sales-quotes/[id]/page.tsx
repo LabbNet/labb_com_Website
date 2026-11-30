@@ -71,7 +71,7 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
             </div>
             <div className="qb-due">
               <span>Due at acceptance</span><strong>{money(t.dueToday)}</strong>
-              <em>{money(t.once)} one time{t.monthly ? ` + ${money(t.saas)} first ${t.term.period} of software${t.term.discount ? ` (${Math.round(t.term.discount * 100)}% off)` : ""}` : ""}</em>
+              <em>{money(t.once)} one time{t.shipping ? ` + ${money(t.shipping)} shipping` : ""}{t.monthly ? ` + ${money(t.saas)} first ${t.term.period} of software${t.term.discount ? ` (${Math.round(t.term.discount * 100)}% off)` : ""}` : ""}</em>
               <div className="qb-acts">
                 <a href={`/quote/${q.token}?preview=1`} target="_blank" rel="noreferrer" className="btn btn-outline-light btn-sm">View quote</a>
                 {!locked && <a href="#send" className="btn btn-primary btn-sm">{q.status === "draft" ? "Review email and send" : "Send again"}</a>}
@@ -179,7 +179,7 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
                     </table>
                   </div>
                   <div className="qb-totals">
-                    <span>One time: <strong>{money(t.once)}</strong></span>
+                    <span>One time: <strong>{money(t.once)}</strong></span>{t.shipping > 0 && <span>Shipping: <strong>{money(t.shipping)}</strong></span>}
                     <span>Monthly software: <strong>{money(t.monthly)}</strong></span>
                     <span>Due at acceptance: <strong>{money(t.dueToday)}</strong></span>
                   </div>
@@ -187,7 +187,7 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
               </form>
               {!locked && (
                 <div className="qb-actionbar">
-                  <span className="qb-ab-tot"><span>Due at acceptance</span><strong>{money(t.dueToday)}</strong><em>{money(t.once)} one time{t.monthly ? ` + ${money(t.saas)} ${t.term.months > 1 ? `per ${t.term.period}` : "first month"}` : ""}</em></span>
+                  <span className="qb-ab-tot"><span>Due at acceptance</span><strong>{money(t.dueToday)}</strong><em>{money(t.once)} one time{t.shipping ? ` + ${money(t.shipping)} shipping` : ""}{t.monthly ? ` + ${money(t.saas)} ${t.term.months > 1 ? `per ${t.term.period}` : "first month"}` : ""}</em></span>
                   <span className="fine qb-ab-note">Save after changing lines or details. Totals update when you save.</span>
                   <div className="qb-acts">
                     <a href={`/quote/${q.token}?preview=1`} target="_blank" rel="noreferrer" className="btn btn-outline-dark btn-sm">View quote</a>

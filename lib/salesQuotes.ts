@@ -128,6 +128,10 @@ async function starterItems(kind: QuoteKind) {
 // Rapid tests are sold in boxes of 25: the price is per test, the quantity is boxes.
 export const KIT_BOX = 25;
 export const packOf = (i: { category?: string | null }) => (i.category === "rapid-kits" ? KIT_BOX : 1);
+// Shipping on test kits: a flat rate per box of 25, charged once with the order.
+export const SHIP_PER_BOX = 1476;
+export const kitBoxes = (items: { category?: string | null; billing: string; qty: number; unit_cents: number; excluded?: boolean }[]) =>
+  items.reduce((n, i) => n + (!i.excluded && i.category === "rapid-kits" && i.billing === "once" && i.unit_cents > 0 ? Math.max(0, i.qty) : 0), 0);
 export const lineCents = (i: { category?: string | null; unit_cents: number; qty: number }) => i.unit_cents * i.qty * packOf(i);
 
 export const leadCanEdit = (i: Pick<QuoteItem, "billing" | "unit_cents">) => i.billing === "once" && i.unit_cents > 0;
@@ -154,7 +158,9 @@ export function totals(items: (Pick<QuoteItem, "unit_cents" | "qty" | "billing">
   }
   const t = termInfo(term);
   const saas = Math.round(monthly * t.months * (1 - t.discount)); // software due now: the first month, quarter or year
-  return { once, monthly, saas, term: t, saving: monthly * t.months - saas, dueToday: once + saas };
+  const boxes = kitBoxes(items);
+  const shipping = boxes * SHIP_PER_BOX;
+  return { once, monthly, saas, term: t, saving: monthly * t.months - saas, boxes, shipping, dueToday: once + shipping + saas };
 }
 
 // ---- Templates ----
@@ -172,7 +178,7 @@ export const PLACEHOLDERS: [string, string][] = [
   ["{{lab_table}}", "Detailed table: lab and MRO services billed as used"],
   ["{{labb_signature}}", "Labb's countersignature (the rep's saved signature, once the client signs)"], ["{{signature_block}}", "The lead's e-signature, name, title and date once signed"], ["{{client_signature}}", "Same, laid out for an agreement's client signature column"],
   ["{{effective_date}}", "Date the quote was signed (blank line until then)"],
-  ["{{one_time_total}}", "One-time total"], ["{{monthly_total}}", "Monthly total"], ["{{due_today}}", "Due at acceptance"],
+  ["{{one_time_total}}", "One-time total"], ["{{shipping_total}}", "Shipping on test kits ($14.76 per box of 25)"], ["{{monthly_total}}", "Monthly total"], ["{{due_today}}", "Due at acceptance"],
 ];
 
 export const DEFAULT_TEMPLATE = `<!DOCTYPE html>
@@ -210,6 +216,7 @@ export const DEFAULT_TEMPLATE = `<!DOCTYPE html>
   {{items_table}}
   <table class="totals">
     <tr><td>One-time items</td><td class="num">{{one_time_total}}</td></tr>
+    <tr><td>Shipping</td><td class="num">{{shipping_total}}</td></tr>
     <tr><td>Software, first month</td><td class="num">{{monthly_total}}</td></tr>
     <tr class="due"><td>Due at acceptance</td><td class="num">{{due_today}}</td></tr>
   </table>
@@ -217,7 +224,7 @@ export const DEFAULT_TEMPLATE = `<!DOCTYPE html>
   <h2>Lab and MRO services (billed as used)</h2>
   {{invoiced_table}}
 
-  <div class="note">Software is billed monthly after the first month. Applicable taxes and shipping are added at checkout. Prices are valid until {{expires_on}}.</div>
+  <div class="note">Software is billed monthly after the first month. Shipping on test kits is $14.76 per box of 25. Applicable taxes are added at checkout. Prices are valid until {{expires_on}}.</div>
 
   <h2>Questions?</h2>
   <p>{{rep_name}} · {{rep_email}} · {{rep_phone}}</p>
@@ -457,7 +464,7 @@ export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow,
     "{{growth_note}}": growthNote(String(lead.segment || ""), q.kind),
     "{{partner_company}}": esc(q.member_id ? rep?.clinic || rep?.name || "" : ""), "{{rep_email}}": esc(rep?.email || "info@labb.com"), "{{rep_phone}}": esc(rep?.phone || "(877) 868-9967"),
     "{{items_table}}": itemsTable(items), "{{invoiced_table}}": invoicedTable(items),
-    "{{one_time_total}}": money(t.once), "{{monthly_total}}": money(t.monthly), "{{due_today}}": money(t.dueToday),
+    "{{one_time_total}}": money(t.once), "{{shipping_total}}": t.boxes ? `${money(t.shipping)} <span class="desc">(${t.boxes} ${t.boxes === 1 ? "box" : "boxes"} at ${money(SHIP_PER_BOX)})</span>` : "None", "{{monthly_total}}": money(t.monthly), "{{due_today}}": money(t.dueToday),
     "{{client_phone}}": esc(lead.phone || ""),
     "{{locations}}": String(items.filter((i) => i.billing === "monthly" && i.qty > 0).reduce((m, i) => Math.max(m, i.qty), 0) || ""),
     "{{price_table}}": priceTable(items.filter((i) => i.billing !== "invoiced"), "No items yet."),
@@ -476,6 +483,10 @@ export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow,
   const type = ({ employer: "Workplace", tpa: "Workplace", laboratory: "Workplace", "drug-testing-business": "Workplace", "collection-site": "Clinic", corrections: "Forensic", treatment: "Treatment" } as Record<string, string>)[seg]
     || (q.kind === "employer" ? "Workplace" : q.kind === "clinic" ? "Clinic" : "");
   let out = cleanHtml(q.html);
+  // Shipping on test kits: fill the template's "Added at checkout" row, or add a row after the one-time total.
+  out = out.replace(/(<td>\s*Shipping\s*<\/td>\s*<td class="num">)\s*Added at checkout\s*(<\/td>)/i, "$1{{shipping_total}}$2");
+  out = out.replace("Shipping and applicable taxes are shown separately.", "Shipping is $14.76 per box of 25 test kits and is included in the total. Applicable taxes are added at checkout.");
+  if (!out.includes("{{shipping_total}}")) out = out.replace(/(<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?\{\{\s*one_time_total\s*\}\}[\s\S]*?<\/tr>)/, `$1\n    <tr><td>Shipping</td><td class="num">{{shipping_total}}</td></tr>`);
   if (t.term.months > 1 && t.monthly) out = out.replace("(includes the first month of software)", `(includes the first ${t.term.period} of software, billed ${t.term.value}, ${Math.round(t.term.discount * 100)}% off)`);
   out = out.replace(/\{\{\s*[a-z_]+\s*\}\}/g, (m) => vals[m.replace(/\s/g, "")] ?? m);
   // A pricing section with nothing in it disappears entirely: its card, and the pricing note under it.
@@ -761,6 +772,8 @@ export async function quoteCheckout(q: SalesQuote, items: QuoteItem[], lead: Lea
     quantity: i.qty,
     price_data: { currency: "usd", unit_amount: i.unit_cents * packOf(i), product_data: { name: `${i.name}${packOf(i) > 1 ? ` (box of ${KIT_BOX})` : ""}`.slice(0, 250), ...(i.sku ? { description: i.sku } : {}) } },
   }));
+  const boxes = kitBoxes(live);
+  if (boxes) oneTime.push({ quantity: boxes, price_data: { currency: "usd", unit_amount: SHIP_PER_BOX, product_data: { name: `Shipping, per box of ${KIT_BOX} test kits` } } });
   const base = {
     customer_email: q.billing?.email || lead.email,
     automatic_tax: { enabled: process.env.STRIPE_AUTOMATIC_TAX === "true" },
@@ -831,4 +844,38 @@ export async function markPaid(quoteId: string, cents: number, session: string |
       emailLayout("Thank you. Your order is confirmed", `<p>Hi ${esc(lead.first_name || "there")},</p><p>We received your signed quote ${quoteNumber(q)} and your payment of <strong>${money(cents)}</strong>. Your Labb team will contact you shortly about onboarding and shipping.</p><p>Lab and MRO services are billed later, only as they are used.</p>`, { href: quoteUrl(q.token), label: "View your quote" }),
       `We received your signed quote ${quoteNumber(q)} and your payment of ${money(cents)}. Your Labb team will contact you shortly. View your quote: ${quoteUrl(q.token)}`);
   }
+}
+
+// ---- Job: signed but not paid ----
+// A client who signs a card-paid quote and leaves checkout gets an email with a Pay now button: the first
+// 30 minutes after signing, a second 2 days later. The rep is told when the first one goes out.
+export const payLink = (token: string) => absoluteUrl(`/api/quote/pay?t=${encodeURIComponent(token)}`);
+export async function runQuotePayJobs() {
+  try {
+    const { stripeEnabled } = await import("@/lib/commerce");
+    if (!stripeEnabled) return;
+    const db = sql();
+    const due = await db<{ id: string; token: string; pay_reminders: number }[]>`
+      select id, token, pay_reminders from sales_quotes
+      where status = 'signed' and paid_at is null and payment_mode = 'labb-card' and signed_at is not null and pay_reminders < 2
+        and ((pay_reminders = 0 and signed_at < now() - interval '30 minutes') or (pay_reminders = 1 and pay_reminded_at < now() - interval '2 days'))`;
+    for (const d of due) {
+      const claimed = await db`update sales_quotes set pay_reminders = pay_reminders + 1, pay_reminded_at = now()
+        where id = ${d.id} and pay_reminders = ${d.pay_reminders} and status = 'signed' and paid_at is null returning id`;
+      if (!claimed.length) continue;
+      const data = await getQuoteByToken(d.token);
+      if (!data) continue;
+      const { q, items, lead } = data;
+      const t = totals(items.filter((i) => !i.excluded), q.saas_term);
+      if (!t.dueToday) continue;
+      const to = q.billing?.email || lead.email;
+      const first = d.pay_reminders === 0;
+      const subject = first ? `Complete your Labb order: ${quoteNumber(q)}` : `Reminder: payment due for Labb order ${quoteNumber(q)}`;
+      const body = `<p>Hi ${esc(lead.first_name || "there")},</p><p>Thank you for signing quote ${quoteNumber(q)}${lead.company ? ` for ${esc(lead.company)}` : ""}. Your order is waiting on payment of <strong>${money(t.dueToday)}</strong>${t.monthly ? `, which includes the first ${t.term.period} of software` : ""}.</p><p>Select <strong>Pay now</strong> to finish on our secure checkout page. You can pay by card or bank account. We start onboarding and ship your order as soon as payment is complete.</p><p>Questions? Reply to this email or call (877) 868-9967.</p>`;
+      await sendMail(to, subject, emailLayout(first ? "Complete your order" : "Your order is waiting on payment", body, { href: payLink(q.token), label: `Pay now (${money(t.dueToday)})` }),
+        `Thank you for signing quote ${quoteNumber(q)}. Your order is waiting on payment of ${money(t.dueToday)}. Pay now: ${payLink(q.token)}`).catch((e) => console.error("[quote] pay reminder", e));
+      await logLeadEvent(q.lead_id, "quote", `Sent payment ${first ? "email" : "reminder"} for quote ${quoteNumber(q)} (${money(t.dueToday)}) to ${to}`, null);
+      if (first) await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed but not paid`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> but didn't finish paying <strong>${money(t.dueToday)}</strong>. We emailed them a Pay now button. A second reminder goes out in 2 days if it's still unpaid. A quick call usually closes this.</p>`).catch(() => {});
+    }
+  } catch (e) { console.error("[quote] pay jobs", e); }
 }

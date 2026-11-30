@@ -66,7 +66,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
           </div>
           <div className="qb-due">
             <span>Due at acceptance</span><strong>{money(t.dueToday)}</strong>
-            <em>{money(t.once)} one time{t.monthly ? ` + ${money(t.monthly)} first month of software` : ""}</em>
+            <em>{money(t.once)} one time{t.shipping ? ` + ${money(t.shipping)} shipping` : ""}{t.monthly ? ` + ${money(t.monthly)} first month of software` : ""}</em>
             <a href={`/quote/${q.token}?preview=1`} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm qb-view">View quote</a>
           </div>
         </header>

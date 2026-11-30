@@ -6,6 +6,7 @@ type Item = { id: string; name: string; description: string | null; sku: string 
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const BOX = 25;
 const packOf = (i: Item) => (i.category === "rapid-kits" ? BOX : 1);
+const SHIP_PER_BOX = 1476; // matches lib/salesQuotes.ts
 const per = (u: string | null) => (u ? u.replace(/^per\s+/i, "") : "");
 const unitLabel = (u: string | null) => { const x = per(u); return !x ? "" : /^each$/i.test(x) ? "each" : `per ${x}`; };
 
@@ -48,7 +49,9 @@ export function QuoteOrder({ token, items, editable, preview = false, repLabel =
     let once = 0, monthly = 0;
     for (const i of items) { const n = qty[i.id] ?? 0; if (i.billing === "once") once += n * i.unit_cents * packOf(i); else if (i.billing === "monthly") monthly += n * i.unit_cents; }
     const saas = Math.round(monthly * tm.months * (1 - tm.discount));
-    return { once, monthly, saas, due: once + saas };
+    const boxes = items.reduce((n, i) => n + (i.category === "rapid-kits" && i.billing === "once" && i.unit_cents > 0 ? qty[i.id] ?? 0 : 0), 0);
+    const shipping = boxes * SHIP_PER_BOX;
+    return { once, monthly, saas, boxes, shipping, due: once + shipping + saas };
   }, [qty, items, tm]);
   const set = (i: Item, v: number) => setQty((p) => ({ ...p, [i.id]: Math.max(i.min_qty, Math.min(100000, Math.floor(Number.isFinite(v) ? v : 0))) }));
   const save = async () => {
@@ -143,8 +146,9 @@ export function QuoteOrder({ token, items, editable, preview = false, repLabel =
       <div className="qo-summary">
         <div className="qo-lines">
           <div><span>One-time items</span><strong>{money(t.once)}</strong></div>
+          {t.boxes > 0 && <div><span>Shipping ({t.boxes} {t.boxes === 1 ? "box" : "boxes"} of test kits at {money(SHIP_PER_BOX)} each)</span><strong>{money(t.shipping)}</strong></div>}
           {t.monthly > 0 && <div><span>Software, first {tm.period}{tm.discount ? ` (${Math.round(tm.discount * 100)}% off)` : ""}</span><strong>{money(t.saas)}</strong></div>}
-          {t.monthly > 0 && <p>Software then renews automatically at {money(t.saas)} {tm.months > 1 ? `every ${tm.period}` : "a month"}. Taxes and shipping, if any, are added at checkout.</p>}
+          {t.monthly > 0 && <p>Software then renews automatically at {money(t.saas)} {tm.months > 1 ? `every ${tm.period}` : "a month"}. Taxes, if any, are added at checkout.</p>}
         </div>
         <div className="qo-due"><span>Due at acceptance</span><strong>{money(t.due)}</strong></div>
       </div>
