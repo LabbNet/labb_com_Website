@@ -187,6 +187,7 @@ async function People({ slug, sp, auto }: { slug: string; sp: SP; auto: string |
           <button className={`btn btn-sm ${auto === "on" ? "btn-outline-dark" : "btn-primary"}`} type="submit">{auto === "on" ? "Turn off" : "Turn on"}</button>
         </form>
       )}
+      <p className="fine" style={{ textAlign: "left", margin: "0 0 6px" }}>Export: <a href={`/api/admin/sequences/export?slug=${slug}&sent=1`}>people sent at least one email (CSV)</a> · <a href={`/api/admin/sequences/export?slug=${slug}`}>everyone (CSV)</a>. Includes delivered, bounced with the reason, opened and clicked.</p>
       <p className="lp-filter">
         {[["", "Everyone"], ...Object.entries(label)].map(([k, l]) => <Link key={k} href={`/admin/sequences/${slug}?tab=people${k ? `&status=${k}` : ""}`} aria-current={status === k ? "page" : undefined}>{l}</Link>)}
       </p>
