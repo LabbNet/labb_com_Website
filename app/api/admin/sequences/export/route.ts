@@ -23,6 +23,15 @@ export async function GET(req: Request) {
     from sequence_runs r where r.sequence = ${slug}
       and (${!onlySent} or exists (select 1 from sequence_sends s where s.run_id = r.id and s.status = 'sent'))
     order by coalesce(r.start_at, r.created_at), r.id`;
+  // ?test=100: a list-verification test file, half bounced and half delivered (opened and clicked count as delivered).
+  const test = Math.min(1000, Math.max(0, Number(u.searchParams.get("test")) || 0));
+  if (test) {
+    const bad = rows.filter((r) => r.bounce_reason).slice(0, Math.ceil(test / 2));
+    const good = rows.filter((r) => !r.bounce_reason && (r.delivered || r.opened || r.clicked)).slice(0, test - bad.length);
+    const list = [...bad, ...good];
+    const out = ["email,name,company,labb_result,bounce_reason", ...list.map((r) => [r.email, r.name, r.company, r.bounce_reason ? "bounced" : "delivered", r.bounce_reason].map(csv).join(","))].join("\n");
+    return new Response(out, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${slug}-verification-test-${list.length}.csv"`, "cache-control": "no-store" } });
+  }
   const head = ["email", "name", "company", "result", "bounce_reason", "delivered", "opened", "clicked", "spam_report", "emails_sent", "run_status", "exit_reason", "started"];
   const result = (r: Record<string, unknown>) => (r.bounce_reason ? "bounced" : r.spam ? "spam report" : r.clicked ? "clicked" : r.opened ? "opened" : r.delivered ? "delivered" : Number(r.sent) ? "sent, no report yet" : "not sent yet");
   const body = [head.join(","), ...rows.map((r) => [r.email, r.name, r.company, result(r), r.bounce_reason, r.delivered ? "yes" : "no", r.opened ? "yes" : "no", r.clicked ? "yes" : "no", r.spam ? "yes" : "no", r.sent, r.status, r.exit_reason, new Date(r.start_at as string).toISOString().slice(0, 10)].map(csv).join(","))].join("\n");
