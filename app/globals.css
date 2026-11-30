@@ -2595,3 +2595,7 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .onb-list form { margin: 0; }
 .onb-add { display: flex; gap: 10px; flex-wrap: wrap; }
 .onb-add input[type=email] { flex: 1 1 240px; }
+.lp-onb { margin-bottom: 16px; }
+.lp-onb h2 { margin-bottom: 8px; }
+.lp-onb-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid #e3e6ea; }
+.lp-onb-row:first-of-type { border-top: 0; }

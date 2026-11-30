@@ -79,8 +79,8 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
   ]);
   const opened = new Map(opens.map((o) => [o.m, o]));
   const [quotes, qItems, qTemplates] = await Promise.all([
-    db<{ id: string; title: string; status: string; kind: string; created_at: Date; member_id: string | null; saas_term: string; sent_at: Date | null; open_count: number; last_opened_at: Date | null; paid_cents: number | null; signed_name: string | null }[]>`
-      select id::text, title, status, kind, created_at, member_id::text, saas_term, sent_at, open_count, last_opened_at, paid_cents, signed_name from sales_quotes where lead_id = ${id} order by created_at desc`.catch(() => []),
+    db<{ id: string; title: string; status: string; kind: string; created_at: Date; member_id: string | null; saas_term: string; sent_at: Date | null; open_count: number; last_opened_at: Date | null; paid_cents: number | null; signed_name: string | null; signed_at: Date | null; ship_per_box: number }[]>`
+      select id::text, title, status, kind, created_at, member_id::text, saas_term, sent_at, open_count, last_opened_at, paid_cents, signed_name, signed_at, ship_per_box from sales_quotes where lead_id = ${id} order by created_at desc`.catch(() => []),
     db<(QuoteItem & { quote_id: string })[]>`select i.* from sales_quote_items i join sales_quotes q on q.id = i.quote_id where q.lead_id = ${id}`.catch(() => []),
     db<{ id: string; name: string; kind: string }[]>`select id::text, name, kind from quote_templates where active order by name`.catch(() => []),
   ]);
@@ -274,6 +274,18 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
             </ol>
           </div>
 
+          {quotes.some((qq) => qq.signed_at) && (
+            <div className="hero-card lp-onb">
+              <h2>Signed contracts</h2>
+              {quotes.filter((qq) => qq.signed_at).map((qq) => (
+                <div key={qq.id} className="lp-onb-row">
+                  <span><Link href={`/admin/sales-quotes/${qq.id}`}><strong>{quoteNumber(qq)}</strong></Link> signed {fmtDate(qq.signed_at)}{qq.signed_name ? ` by ${qq.signed_name}` : ""}</span>
+                  <OnboardingButtons id={qq.id} leadId={String(lead.id)} />
+                </div>
+              ))}
+            </div>
+          )}
+
           <nav className="lp-tabs" aria-label="Lead sections">
             {TABS.map(([k, label]) => (
               <Link key={k} href={tabHref(k)} aria-current={tab === k ? "page" : undefined}>{label}{counts[k] ? <span>{counts[k]}</span> : null}</Link>
@@ -435,13 +447,14 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                     <h2>Quotes</h2>
                     {!quotes.length ? <p className="fine" style={{ textAlign: "left", margin: 0 }}>No quotes yet. Start one below.</p> : (
                       <table className="meet-table">
-                        <thead><tr><th>Quote</th><th>Status</th><th>Due at acceptance</th><th>Opened</th></tr></thead>
+                        <thead><tr><th>Quote</th><th>Status</th><th>Due at acceptance</th><th>Opened</th><th>Onboarding</th></tr></thead>
                         <tbody>{quotes.map((qq) => (
                           <tr key={qq.id}>
                             <td><Link href={`/admin/sales-quotes/${qq.id}`}><strong>{quoteNumber(qq)}</strong></Link><br /><span className="fine">{qq.title}</span></td>
                             <td><span className={`qs qs-${qq.status}`}>{QUOTE_STATUS[qq.status]}</span>{qq.signed_name && <><br /><span className="fine">Signed by {qq.signed_name}</span></>}</td>
-                            <td>{qq.paid_cents != null ? <>{qMoney(qq.paid_cents)} <span className="fine">paid</span></> : qMoney(qTotals(qItems.filter((i) => String(i.quote_id) === qq.id), qq.saas_term).dueToday)}</td>
+                            <td>{qq.paid_cents != null ? <>{qMoney(qq.paid_cents)} <span className="fine">paid</span></> : qMoney(qTotals(qItems.filter((i) => String(i.quote_id) === qq.id), qq.saas_term, qq.ship_per_box).dueToday)}</td>
                             <td>{qq.open_count ? <>{qq.open_count}× <span className="fine">· {fmtDate(qq.last_opened_at)}</span></> : <span className="fine">{qq.sent_at ? "Not yet" : "Not sent"}</span>}</td>
+                            <td>{qq.signed_at ? <OnboardingButtons id={qq.id} leadId={String(lead.id)} /> : <span className="fine">After signing</span>}</td>
                           </tr>
                         ))}</tbody>
                       </table>
@@ -661,5 +674,15 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
         </div>
       </section>
     </>
+  );
+}
+
+// Onboarding and shipping sheet for a signed quote: view it, or email it to the order document recipients again.
+function OnboardingButtons({ id, leadId }: { id: string; leadId: string }) {
+  return (
+    <span className="qb-onb">
+      <a className="btn btn-outline-dark btn-sm" href={`/api/sales-quotes/onboarding?id=${id}`} target="_blank" rel="noreferrer">Onboarding PDF</a>
+      <form action="/api/sales-quotes/onboarding" method="post"><input type="hidden" name="id" value={id} /><input type="hidden" name="from" value={`lead:${leadId}`} /><button className="btn btn-outline-dark btn-sm" type="submit">Resend to onboarding</button></form>
+    </span>
   );
 }
