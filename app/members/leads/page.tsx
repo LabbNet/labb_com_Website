@@ -9,6 +9,7 @@ import { quotesFor } from "@/lib/quotes";
 import { PRICE_CATEGORIES } from "@/lib/cppPricing";
 import { QuoteForm, type QuoteProduct } from "@/components/QuoteForm";
 import { QuoteList } from "@/components/QuoteList";
+import { EMPLOYER_TYPES } from "@/lib/crm";
 import { CPP_SEQUENCES, runsForLeads, sequenceName, STEP_DAYS } from "@/lib/sequences";
 
 export const metadata: Metadata = { title: "My leads", robots: { index: false, follow: false } };
@@ -22,6 +23,9 @@ export default async function MemberLeads() {
     readFlash(),
   ]);
   const runs = await runsForLeads(rows.map((l) => String(l.id)));
+  const extras = rows.length ? await sql()<{ key: string; industry: string | null; title: string | null; website: string | null; employees: string | null; locations: string | null }[]>`
+    select key, industry, title, website, employees, locations from crm_people where key = any(${rows.map((l) => l.email.toLowerCase())})` : [];
+  const ex = (email: string) => extras.find((x) => x.key === email.toLowerCase());
   const quotes = rows.length ? await quotesFor({ memberId: m.id, leadIds: rows.map((l) => String(l.id)) }) : [];
   const products = (await sql()<{ id: string; name: string; sku: string | null; unit: string | null; category: string; sl1_msrp_cents: number | null }[]>`
     select id, name, sku, unit, category, sl1_msrp_cents from cpp_price_items where active order by category, sort, lower(name)`)
@@ -100,15 +104,45 @@ export default async function MemberLeads() {
                 <tbody>
                   {([
                     ["Organization", l.company],
+                    ["Contact", [leadName(l) !== l.company ? leadName(l) : "", ex(l.email)?.title].filter(Boolean).join(", ")],
+                    ["Employer type", l.segment === "employer" ? l.industry || ex(l.email)?.industry || "Not recorded" : null],
                     ["Email", l.email],
                     ["Phone", l.phone],
                     ["City / State", [l.city, l.state].filter(Boolean).join(", ")],
                     ["Interested in", l.products],
                     ["Monthly volume", l.volume],
+                    ["Website", ex(l.email)?.website],
+                    ["Employees", ex(l.email)?.employees],
+                    ["Locations", ex(l.email)?.locations],
                     ["Message", l.message],
                   ] as [string, string | null][]).filter(([, v]) => v).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}
                 </tbody>
               </table>
+              <details className="lead-pass lead-edit">
+                <summary>Edit contact details</summary>
+                <form action="/api/members/leads" method="post" className="lead-pass-form">
+                  <input type="hidden" name="action" value="details" /><input type="hidden" name="id" value={l.id} />
+                  <div className="fields">
+                    <div className="field full"><label htmlFor={`e-co-${l.id}`}>Organization</label><input id={`e-co-${l.id}`} name="company" defaultValue={l.company || ""} maxLength={160} /></div>
+                    <div className="field"><label htmlFor={`e-fn-${l.id}`}>Contact first name</label><input id={`e-fn-${l.id}`} name="first_name" defaultValue={l.first_name || ""} maxLength={80} /></div>
+                    <div className="field"><label htmlFor={`e-ln-${l.id}`}>Last name</label><input id={`e-ln-${l.id}`} name="last_name" defaultValue={l.last_name || ""} maxLength={80} /></div>
+                    <div className="field"><label htmlFor={`e-ti-${l.id}`}>Job title</label><input id={`e-ti-${l.id}`} name="title" defaultValue={ex(l.email)?.title || ""} maxLength={120} /></div>
+                    <div className="field"><label htmlFor={`e-ph-${l.id}`}>Phone</label><input id={`e-ph-${l.id}`} name="phone" defaultValue={l.phone || ""} maxLength={40} /></div>
+                    <div className="field"><label htmlFor={`e-ci-${l.id}`}>City</label><input id={`e-ci-${l.id}`} name="city" defaultValue={l.city || ""} maxLength={80} /></div>
+                    <div className="field"><label htmlFor={`e-st-${l.id}`}>State</label><input id={`e-st-${l.id}`} name="state" defaultValue={l.state || ""} maxLength={40} /></div>
+                    <div className="field"><label htmlFor={`e-sg-${l.id}`}>Type of organization</label>
+                      <select id={`e-sg-${l.id}`} name="segment" defaultValue={l.segment}>{MEMBER_LEAD_SEGMENTS.map((sg) => <option key={sg} value={sg}>{segmentLabel(sg)}</option>)}</select></div>
+                    <div className="field"><label htmlFor={`e-in-${l.id}`}>Employer type (employers)</label>
+                      <select id={`e-in-${l.id}`} name="industry" defaultValue={l.industry || ex(l.email)?.industry || ""}><option value="">Not known</option>{EMPLOYER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div className="field"><label htmlFor={`e-we-${l.id}`}>Website</label><input id={`e-we-${l.id}`} name="website" defaultValue={ex(l.email)?.website || ""} maxLength={200} placeholder="example.com" /></div>
+                    <div className="field"><label htmlFor={`e-em-${l.id}`}>Employees</label><input id={`e-em-${l.id}`} name="employees" defaultValue={ex(l.email)?.employees || ""} maxLength={30} /></div>
+                    <div className="field"><label htmlFor={`e-lo-${l.id}`}>Locations</label><input id={`e-lo-${l.id}`} name="locations" defaultValue={ex(l.email)?.locations || ""} maxLength={30} /></div>
+                    <div className="field"><label htmlFor={`e-vo-${l.id}`}>Estimated tests per month</label><input id={`e-vo-${l.id}`} name="volume" defaultValue={l.volume || ""} maxLength={60} /></div>
+                    <div className="field full"><label htmlFor={`e-pr-${l.id}`}>Interested in</label><input id={`e-pr-${l.id}`} name="products" defaultValue={l.products || ""} maxLength={300} /></div>
+                  </div>
+                  <button className="btn btn-outline-dark" type="submit" style={{ marginTop: 12 }}>Save details</button>
+                </form>
+              </details>
               <form action="/api/members/leads" method="post" className="lead-actions" style={{ marginTop: 14 }}>
                 <input type="hidden" name="id" value={l.id} />
                 <div className="fields">

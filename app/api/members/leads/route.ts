@@ -9,6 +9,7 @@ import { MEMBER_LEAD_SEGMENTS, segmentLabel } from "@/lib/segments";
 import { isStatus, statusLabel } from "@/lib/segments";
 import { emailPartnerIntro } from "@/lib/meetings";
 import { CPP_SEQUENCES, sequenceName, startSequence, stopSequence } from "@/lib/sequences";
+import { EMPLOYER_TYPES } from "@/lib/crm";
 
 // A CPP member updates a lead Labb passed to them. Logged in the lead's history with their name.
 export async function POST(req: Request) {
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
   if (field(fd, "action", 20) === "add") return addLead(req, m, fd);
   if (field(fd, "action", 20) === "sequence") return memberSequence(req, m, id, field(fd, "sequence", 80));
   if (field(fd, "action", 20) === "accept") return acceptLead(req, m, id);
+  if (field(fd, "action", 20) === "details") return memberDetails(req, m, id, fd);
   if (field(fd, "action", 20) === "sequence-stop") return memberStop(req, m, id, field(fd, "run", 20));
   const status = field(fd, "status", 20);
   const note = field(fd, "note", 2000);
@@ -175,5 +177,28 @@ async function memberStop(req: Request, m: Mem, id: string, run: string) {
     await logLeadEvent(id, "sequence", `${sequenceName(r.sequence)} sequence stopped by CPP member ${who}`, { id: m.id, name: who });
     await setFlash(`${sequenceName(r.sequence)} emails stopped.`, "ok", undefined, "/members");
   }
+  return go(req, `/members/leads#lead-${id}`);
+}
+
+// A CPP member fills in or corrects a lead's details: contact, organization type, employer type and size.
+async function memberDetails(req: Request, m: { id: string; name: string; clinic: string | null }, id: string, fd: FormData) {
+  if (!/^\d+$/.test(id)) return go(req, "/members/leads");
+  const db = sql();
+  const [lead] = await db<LeadRow[]>`select * from leads where id = ${id} and partner_id = ${m.id} and owner = 'partner'`;
+  if (!lead) return go(req, "/members/leads");
+  const v = (k: string, n = 160) => field(fd, k, n).trim();
+  const seg = MEMBER_LEAD_SEGMENTS.includes(v("segment", 40) as never) ? v("segment", 40) : lead.segment;
+  const industry = seg === "employer" && EMPLOYER_TYPES.includes(v("industry", 60)) ? v("industry", 60) : null;
+  const next = { company: v("company") || null, first_name: v("first_name", 80) || null, last_name: v("last_name", 80) || null, phone: v("phone", 40) || null,
+    city: v("city", 80) || null, state: v("state", 40) || null, segment: seg, industry, volume: v("volume", 60) || null, products: v("products", 300) || null };
+  if (!next.company && !next.first_name) { await setFlash("Enter an organization or a contact name.", "error", undefined, "/members"); return go(req, `/members/leads#lead-${id}`); }
+  const labels: Record<string, string> = { company: "Organization", first_name: "First name", last_name: "Last name", phone: "Phone", city: "City", state: "State", segment: "Type", industry: "Employer type", volume: "Tests per month", products: "Interested in" };
+  const changes = Object.entries(next).filter(([k, val]) => ((lead as Record<string, unknown>)[k] ?? null) !== val).map(([k, val]) => `${labels[k]}: ${(lead as Record<string, unknown>)[k] || "(blank)"} to ${val || "(blank)"}`);
+  await db`update leads set ${db(next)}, updated_at = now() where id = ${id}`;
+  const key = lead.email.toLowerCase();
+  await db`insert into crm_people (key) values (${key}) on conflict do nothing`;
+  await db`update crm_people set industry = ${industry}, title = ${v("title", 120) || null}, website = ${v("website", 200) || null}, employees = ${v("employees", 30) || null}, locations = ${v("locations", 30) || null}, updated_at = now() where key = ${key}`;
+  if (changes.length) await logLeadEvent(id, "note", `Details edited by the CPP member. ${changes.join("; ")}`, { id: m.id, name: m.clinic ? `${m.name} (${m.clinic})` : m.name });
+  await setFlash(`Saved the details for ${next.company || lead.email}.`, "ok", undefined, "/members");
   return go(req, `/members/leads#lead-${id}`);
 }

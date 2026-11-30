@@ -176,6 +176,44 @@ export default async function Record({ params, searchParams }: { params: Promise
 
           <div className="crm-grid">
             <div>
+              <div className="hero-card crm-details">
+                <div className="crm-details-head">
+                  <h2>Contact details</h2>
+                  <span className="fine">{groupLabel(group)}{industry ? ` · ${industry}` : group === "employer" ? " · employer type not recorded" : ""}</span>
+                </div>
+                {post("details", <>
+                    {editable ? <>
+                      <div className="crm-2">
+                        <div className="field"><label htmlFor="d-first_name">First name</label><input id="d-first_name" name="first_name" defaultValue={c?.first_name || l?.first_name || ""} maxLength={80} /></div>
+                        <div className="field"><label htmlFor="d-last_name">Last name</label><input id="d-last_name" name="last_name" defaultValue={c?.last_name || l?.last_name || ""} maxLength={80} /></div>
+                      </div>
+                      <div className="field"><label htmlFor="d-company">Company</label><input id="d-company" name="company" defaultValue={company || ""} maxLength={160} /></div>
+                    </> : <p className="fine" style={{ textAlign: "left" }}>Name and company come from the CPP member profile. Edit them there.</p>}
+                    <div className="field"><label htmlFor="d-title">Job title</label><input id="d-title" name="title" defaultValue={p.meta?.title || ""} maxLength={120} /></div>
+                    {editable && <>
+                      <div className="field"><label htmlFor="d-phone">Phone</label><input id="d-phone" name="phone" defaultValue={phone || ""} maxLength={40} /></div>
+                      <div className="field"><label htmlFor="d-address">Street address</label><input id="d-address" name="address" defaultValue={c?.address || ""} maxLength={160} /></div>
+                      <div className="field"><label htmlFor="d-address2">Suite or unit</label><input id="d-address2" name="address2" defaultValue={c?.address2 || ""} maxLength={160} /></div>
+                      <div className="crm-3">
+                        <div className="field"><label htmlFor="d-city">City</label><input id="d-city" name="city" defaultValue={c?.city || l?.city || ""} maxLength={80} /></div>
+                        <div className="field"><label htmlFor="d-state">State</label><input id="d-state" name="state" defaultValue={c?.state || l?.state || ""} maxLength={2} /></div>
+                        <div className="field"><label htmlFor="d-zip">ZIP</label><input id="d-zip" name="zip" defaultValue={c?.zip || ""} maxLength={10} /></div>
+                      </div>
+                    </>}
+                    <div className="field"><label htmlFor="d-industry">Employer type</label>
+                      <select id="d-industry" name="industry" defaultValue={industry}>
+                        <option value="">Not known</option>
+                        {EMPLOYER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </select></div>
+                    <div className="field"><label htmlFor="d-website">Website</label><input id="d-website" name="website" defaultValue={p.meta?.website || ""} maxLength={200} placeholder="example.com" /></div>
+                    <div className="crm-2">
+                      <div className="field"><label htmlFor="d-employees">Employees</label><input id="d-employees" name="employees" defaultValue={p.meta?.employees || ""} maxLength={30} placeholder="e.g. 50-100" /></div>
+                      <div className="field"><label htmlFor="d-locations">Locations</label><input id="d-locations" name="locations" defaultValue={p.meta?.locations || ""} maxLength={30} /></div>
+                    </div>
+                    <button className="btn btn-primary" type="submit">Save details</button>
+                  </>, "crm-form crm-details-form")}
+              </div>
+
               <div className="hero-card crm-log">
                 {post("log", <>
                   <div className="crm-kinds" role="radiogroup" aria-label="Type">
@@ -296,52 +334,6 @@ export default async function Record({ params, searchParams }: { params: Promise
                   </>, "crm-form")}
                 </div>
               )}
-
-              <div className="hero-card crm-side">
-                <h2>Details</h2>
-                <dl className="crm-dl">
-                  <dt>Group</dt><dd>{groupLabel(group)}</dd>
-                  {group === "employer" || industry ? <><dt>Employer type</dt><dd>{industry || <span className="fine">Not recorded</span>}</dd></> : null}
-                  {p.meta?.title && <><dt>Title</dt><dd>{p.meta.title}</dd></>}
-                  {p.meta?.website && <><dt>Website</dt><dd><a href={/^https?:/.test(p.meta.website) ? p.meta.website : `https://${p.meta.website}`} target="_blank" rel="noreferrer">{p.meta.website}</a></dd></>}
-                  {p.meta?.employees && <><dt>Employees</dt><dd>{p.meta.employees}</dd></>}
-                  {p.meta?.locations && <><dt>Locations</dt><dd>{p.meta.locations}</dd></>}
-                </dl>
-                <details className="crm-edit">
-                  <summary className="btn btn-outline-dark btn-sm">Edit details</summary>
-                  {post("details", <>
-                    {editable ? <>
-                      <div className="crm-2">
-                        <div className="field"><label htmlFor="d-first_name">First name</label><input id="d-first_name" name="first_name" defaultValue={c?.first_name || l?.first_name || ""} maxLength={80} /></div>
-                        <div className="field"><label htmlFor="d-last_name">Last name</label><input id="d-last_name" name="last_name" defaultValue={c?.last_name || l?.last_name || ""} maxLength={80} /></div>
-                      </div>
-                      <div className="field"><label htmlFor="d-company">Company</label><input id="d-company" name="company" defaultValue={company || ""} maxLength={160} /></div>
-                    </> : <p className="fine" style={{ textAlign: "left" }}>Name and company come from the CPP member profile. Edit them there.</p>}
-                    <div className="field"><label htmlFor="d-title">Job title</label><input id="d-title" name="title" defaultValue={p.meta?.title || ""} maxLength={120} /></div>
-                    {editable && <>
-                      <div className="field"><label htmlFor="d-phone">Phone</label><input id="d-phone" name="phone" defaultValue={phone || ""} maxLength={40} /></div>
-                      <div className="field"><label htmlFor="d-address">Street address</label><input id="d-address" name="address" defaultValue={c?.address || ""} maxLength={160} /></div>
-                      <div className="field"><label htmlFor="d-address">Street address</label><input id="d-address" name="address" defaultValue={c?.address || ""} maxLength={160} /></div>2
-                      <div className="crm-3">
-                        <div className="field"><label htmlFor="d-city">City</label><input id="d-city" name="city" defaultValue={c?.city || l?.city || ""} maxLength={80} /></div>
-                        <div className="field"><label htmlFor="d-state">State</label><input id="d-state" name="state" defaultValue={c?.state || l?.state || ""} maxLength={2} /></div>
-                        <div className="field"><label htmlFor="d-zip">ZIP</label><input id="d-zip" name="zip" defaultValue={c?.zip || ""} maxLength={10} /></div>
-                      </div>
-                    </>}
-                    <div className="field"><label htmlFor="d-industry">Employer type</label>
-                      <select id="d-industry" name="industry" defaultValue={industry}>
-                        <option value="">Not known</option>
-                        {EMPLOYER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                      </select></div>
-                    <div className="field"><label htmlFor="d-website">Website</label><input id="d-website" name="website" defaultValue={p.meta?.website || ""} maxLength={200} placeholder="example.com" /></div>
-                    <div className="crm-2">
-                      <div className="field"><label htmlFor="d-employees">Employees</label><input id="d-employees" name="employees" defaultValue={p.meta?.employees || ""} maxLength={30} placeholder="e.g. 50-100" /></div>
-                      <div className="field"><label htmlFor="d-locations">Locations</label><input id="d-locations" name="locations" defaultValue={p.meta?.locations || ""} maxLength={30} /></div>
-                    </div>
-                    <button className="btn btn-primary" type="submit">Save details</button>
-                  </>, "crm-form")}
-                </details>
-              </div>
 
               <div className="hero-card crm-side">
                 <h2>Record</h2>

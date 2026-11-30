@@ -2685,3 +2685,10 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .seq-rec { text-align: left; }
 .seq-rec h2 { margin-top: 0; font-size: 1.35rem; }
 .seq-rec > .fine { font-size: .9rem; margin-bottom: 14px; }
+.crm-details { text-align: left; margin-bottom: 18px; }
+.crm-details-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.crm-details-head h2 { margin: 0; font-size: 1.25rem; }
+.crm-details-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+.crm-details-form > .crm-2, .crm-details-form > .crm-3, .crm-details-form > p, .crm-details-form > button { grid-column: 1 / -1; }
+.crm-details-form > button { justify-self: start; margin-top: 6px; }
+@media (max-width: 720px) { .crm-details-form { grid-template-columns: 1fr; } }
