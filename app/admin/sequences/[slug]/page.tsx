@@ -40,6 +40,13 @@ export default async function EditSequence({ params, searchParams }: { params: P
           <p className="fine" style={{ textAlign: "left", margin: "0 0 6px" }}><Link href="/admin/sequences">← Email sequences</Link></p>
           <h1 style={{ fontSize: "1.8rem", margin: "0 0 4px" }}>{c.seq.name}</h1>
           <p style={{ margin: "0 0 14px", color: "var(--muted)" }}>From <strong>{c.seq.from_name}</strong>, replies to {c.seq.reply_to} · {c.emails.length} {c.emails.length === 1 ? "email" : "emails"} on days {c.emails.map((e) => e.day).join(", ")}</p>
+          <form action="/api/admin/sequences" method="post" className={`seq-pause${c.seq.paused ? " on" : ""}`}>
+            <input type="hidden" name="action" value={c.seq.paused ? "resume" : "pause"} /><input type="hidden" name="slug" value={slug} /><input type="hidden" name="back" value={href(tab)} />
+            {c.seq.paused
+              ? <span><strong>Paused</strong>{c.seq.paused_at ? ` since ${fmtDate(c.seq.paused_at)}` : ""}. No emails go out. People can still be added; they start when you resume.</span>
+              : <span><strong>Sending.</strong> Emails go out at 1 PM Eastern on weekdays.</span>}
+            <button className={`btn btn-sm ${c.seq.paused ? "btn-primary" : "btn-outline-dark"}`} type="submit">{c.seq.paused ? "Resume sending" : "Pause sending"}</button>
+          </form>
           <nav className="lp-tabs" aria-label="Sequence sections">
             {TABS.map(([k, label]) => <Link key={k} href={href(k)} aria-current={tab === k ? "page" : undefined}>{label}</Link>)}
           </nav>

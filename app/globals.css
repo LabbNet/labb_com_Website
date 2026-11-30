@@ -2748,3 +2748,5 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .ask-gb-kicker { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #CF743C; margin-bottom: 4px; }
 .ask-gb-card strong { display: block; color: #404951; font-size: 1.05rem; margin-bottom: 4px; }
 .ask-gb-card p { margin: 0 0 10px; color: var(--muted); font-size: .92rem; }
+.seq-pause { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid #d5d9de; border-radius: 10px; margin: 0 0 14px; color: #404951; background: #fff; }
+.seq-pause.on { background: #fdf0e6; border-color: #CF743C; }

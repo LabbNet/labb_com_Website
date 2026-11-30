@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import { setSetting } from "@/lib/leads";
 import {
-  addStepToRuns, CAMPAIGN_AUTO_KEY, enrollPeople, getCustom, nineAmEt, recipientsFor, removeStepFromRuns, retimeStep, sendTestStep, stopSequence,
+  addStepToRuns, CAMPAIGN_AUTO_KEY, setPaused, enrollPeople, getCustom, nineAmEt, recipientsFor, removeStepFromRuns, retimeStep, sendTestStep, stopSequence,
 } from "@/lib/sequences";
 
 // Sequence editor actions: content, sender, timing, test sends, and who gets the sequence.
@@ -133,6 +133,12 @@ export async function POST(req: Request) {
       }
     }
     return go(req, page("people"));
+  }
+
+  if (action === "pause" || action === "resume") {
+    await setPaused(slug, action === "pause");
+    await flash(action === "pause" ? `${c.seq.name} is paused. Nothing in it goes out until you resume it.` : `${c.seq.name} resumed. Everyone's remaining emails moved back by the time it was paused, at 1 PM Eastern on weekdays.`);
+    return go(req, field(fd, "back", 200).startsWith("/admin/sequences") ? field(fd, "back", 200) : page());
   }
 
   if (action === "archive") {

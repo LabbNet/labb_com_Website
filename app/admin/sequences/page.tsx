@@ -53,13 +53,13 @@ export default async function Sequences({ searchParams }: { searchParams: Promis
                   <tbody>
                     {custom.map((c) => (
                       <tr key={c.slug}>
-                        <td><Link href={`/admin/sequences/${c.slug}`}><strong>{c.name}</strong></Link>{c.description && <span className="bg-note">{c.description}</span>}</td>
+                        <td><Link href={`/admin/sequences/${c.slug}`}><strong>{c.name}</strong></Link>{c.paused && <span className="status s-lost" style={{ marginLeft: 8 }}>Paused</span>}{c.description && <span className="bg-note">{c.description}</span>}</td>
                         <td>{c.from_name}</td>
                         <td>{c.steps} {c.steps === 1 ? "email" : "emails"}<span className="bg-note">Days {(days.find((d) => d.sequence === c.slug)?.days || []).join(", ")}</span></td>
                         <td>{c.active}</td>
                         <td>{c.total}</td>
                         <td style={{ whiteSpace: "nowrap" }}>
-                          <Link href={`/admin/sequences/${c.slug}`}>Edit emails</Link> · <Link href={`/admin/sequences/${c.slug}?tab=recipients`}>Choose recipients</Link> · <Link href={`/admin/sequences/${c.slug}?tab=people`}>People</Link>
+                          <form action="/api/admin/sequences" method="post" style={{ display: "inline" }}><input type="hidden" name="action" value={c.paused ? "resume" : "pause"} /><input type="hidden" name="slug" value={c.slug} /><input type="hidden" name="back" value="/admin/sequences" /><button className="linkish" type="submit">{c.paused ? "Resume" : "Pause"}</button></form> · <Link href={`/admin/sequences/${c.slug}`}>Edit emails</Link> · <Link href={`/admin/sequences/${c.slug}?tab=recipients`}>Choose recipients</Link> · <Link href={`/admin/sequences/${c.slug}?tab=people`}>People</Link>
                         </td>
                       </tr>
                     ))}

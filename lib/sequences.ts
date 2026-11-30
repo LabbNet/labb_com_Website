@@ -195,7 +195,11 @@ export async function dispatchSequences(force = false) {
   void force;
   // Weekdays only. Anything due over a weekend waits for Monday.
   if (isWeekendEt(new Date())) return 0;
-  const due = await sql()<{ id: string }[]>`select id from sequence_sends where status = 'queued' and due_at <= now() order by due_at limit 50`;
+  // Paused sequences send nothing.
+  const due = await sql()<{ id: string }[]>`select s.id from sequence_sends s join sequence_runs r on r.id = s.run_id
+    where s.status = 'queued' and s.due_at <= now()
+      and not exists (select 1 from email_sequences e where e.slug = r.sequence and e.paused)
+    order by s.due_at limit 50`;
   for (const d of due) {
     try {
       await sendOne(d.id);
@@ -224,7 +228,7 @@ export async function previewSequence(seq: SequenceId, asPartner: Partner | null
 // start date. A run ends early, with a thank-you, when the person downloads a guidebook or asks for a quote, and
 // quietly when a rep moves the lead along. The employer guidebook campaign is the first of these.
 export const CAMPAIGN_AUTO_KEY = "employer_campaign_auto";
-export type CustomSeq = { slug: string; name: string; description: string | null; from_name: string; reply_to: string; footer_why: string | null; archived: boolean };
+export type CustomSeq = { slug: string; name: string; description: string | null; from_name: string; reply_to: string; footer_why: string | null; archived: boolean; paused: boolean; paused_at: Date | null };
 export type Step = { id: number; sequence: string; kind: "email" | "thanks-download" | "thanks-quote"; day: number; subject: string; preheader: string | null; body: string };
 
 export async function listCustom() {
@@ -520,4 +524,19 @@ export async function customStats(slug: string) {
     db<{ n: number }[]>`select count(*)::int as n from sequence_runs where sequence = ${slug} and status = 'unsubscribed'`,
   ]);
   return { perStep, outcomes, links, clickers, unsubscribed: unsub[0]?.n ?? 0 };
+}
+
+// Pause stops every send in the sequence. Resume pushes each person's remaining emails back by however long the
+// sequence was paused, so their spacing stays the same and nothing piles up on the first day back.
+export async function setPaused(slug: string, paused: boolean) {
+  const db = sql();
+  if (paused) { await db`update email_sequences set paused = true, paused_at = now(), updated_at = now() where slug = ${slug} and not paused`; return; }
+  const [seq] = await db<{ paused_at: Date | null }[]>`select paused_at from email_sequences where slug = ${slug} and paused`;
+  if (!seq) return;
+  await db`update sequence_sends s set due_at = send_slot(s.due_at + (now() - ${seq.paused_at ?? new Date()}::timestamptz))
+    from sequence_runs r where r.id = s.run_id and r.sequence = ${slug} and r.status = 'active' and s.status = 'queued'`;
+  await db`update sequence_runs set start_at = start_at + (now() - ${seq.paused_at ?? new Date()}::timestamptz) where sequence = ${slug} and status = 'active' and start_at > ${seq.paused_at ?? new Date()}`;
+  await db`update email_sequences set paused = false, paused_at = null, updated_at = now() where slug = ${slug}`;
+  const runs = await db<{ id: string }[]>`select id from sequence_runs where sequence = ${slug} and status = 'active'`;
+  for (const r of runs) await spaceRun(r.id);
 }
