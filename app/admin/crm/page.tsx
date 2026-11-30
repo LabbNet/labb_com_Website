@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
 import { readFlash, requireAdmin } from "@/lib/admin";
-import { admins, allTags, dueWork, keyHref, searchPeople, STAGES, stageLabel, TYPE_LABELS } from "@/lib/crm";
+import { admins, allTags, dueWork, groupLabel, GROUPS, isGroup, keyHref, searchPeople, SORTS, STAGES, stageLabel, TYPE_LABELS } from "@/lib/crm";
 
 export const metadata: Metadata = { title: "CRM", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -16,11 +16,11 @@ const ago = (d: Date | null) => {
 };
 
 // Every person Labb has on file (contacts, leads, CPP members), searchable, with owner, stage and follow-ups.
-export default async function Crm({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; owner?: string; stage?: string; tag?: string; due?: string; p?: string; mine?: string }> }) {
+export default async function Crm({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; group?: string; sort?: string; owner?: string; stage?: string; tag?: string; due?: string; p?: string; mine?: string }> }) {
   const admin = await requireAdmin("/admin/crm");
   const sp = await searchParams;
   const f = {
-    q: (sp.q || "").slice(0, 100), type: sp.type && sp.type in TYPE_LABELS ? sp.type : "", owner: sp.owner === "me" ? admin.id : (sp.owner || "").slice(0, 40),
+    q: (sp.q || "").slice(0, 100), type: sp.type && sp.type in TYPE_LABELS ? sp.type : "", group: sp.group && isGroup(sp.group) ? sp.group : "", sort: SORTS.some(([k]) => k === sp.sort) ? sp.sort : "follow", owner: sp.owner === "me" ? admin.id : (sp.owner || "").slice(0, 40),
     stage: sp.stage || "", tag: (sp.tag || "").slice(0, 30), due: sp.due === "1", page: Math.max(1, Number(sp.p) || 1),
   };
   const [rows, team, tags, tasks, flash] = await Promise.all([searchPeople(f, PER), admins(), allTags(), dueWork(sp.mine === "0" ? null : admin.id), readFlash()]);
@@ -28,7 +28,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ q?
   const pages = Math.max(1, Math.ceil(total / PER));
   const qs = (o: Record<string, string | number | undefined>) => {
     const u = new URLSearchParams();
-    for (const [k, v] of Object.entries({ q: f.q, type: f.type, owner: sp.owner, stage: f.stage, tag: f.tag, due: f.due ? "1" : undefined, ...o })) if (v !== undefined && v !== "") u.set(k, String(v));
+    for (const [k, v] of Object.entries({ q: f.q, type: f.type, group: f.group, sort: f.sort === "follow" ? undefined : f.sort, owner: sp.owner, stage: f.stage, tag: f.tag, due: f.due ? "1" : undefined, ...o })) if (v !== undefined && v !== "") u.set(k, String(v));
     return `/admin/crm?${u}`;
   };
   const today = new Date().toISOString().slice(0, 10);
@@ -42,8 +42,12 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ q?
           <div className="crm-top">
             <form className="crm-search" action="/admin/crm">
               <input name="q" defaultValue={f.q} placeholder="Search name, email, company, phone, city or tag" aria-label="Search" autoFocus />
-              <select name="type" defaultValue={f.type} aria-label="Type">
-                <option value="">Everyone</option>
+              <select name="group" defaultValue={f.group} aria-label="Group">
+                <option value="">All groups</option>
+                {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+              <select name="type" defaultValue={f.type} aria-label="Record type">
+                <option value="">Any record type</option>
                 {Object.entries(TYPE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}s</option>)}
               </select>
               <select name="stage" defaultValue={f.stage} aria-label="Stage">
@@ -62,6 +66,9 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ q?
                   {tags.map((t) => <option key={t.tag} value={t.tag}>{t.tag} ({t.n})</option>)}
                 </select>
               )}
+              <select name="sort" defaultValue={f.sort} aria-label="Sort">
+                {SORTS.map(([k, l]) => <option key={k} value={k}>Sort: {l}</option>)}
+              </select>
               <label className="crm-check"><input type="checkbox" name="due" value="1" defaultChecked={f.due} /> Follow-up due</label>
               <button className="btn btn-primary" type="submit">Search</button>
               <Link href="/admin/leads/new" className="btn btn-outline">+ Add a lead</Link>
@@ -91,7 +98,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ q?
               {!rows.length ? <p className="hero-card">No records match.</p> : (
                 <div className="bg-table-wrap">
                   <table className="bg-table crm-table">
-                    <thead><tr><th scope="col">Person</th><th scope="col">Company</th><th scope="col">Type</th><th scope="col">Stage</th><th scope="col">Owner</th><th scope="col">Follow-up</th></tr></thead>
+                    <thead><tr><th scope="col">Person</th><th scope="col">Company</th><th scope="col"><Link href={qs({ sort: f.sort === "group" ? undefined : "group", p: undefined })}>Group{f.sort === "group" ? " ▼" : ""}</Link></th><th scope="col">Type</th><th scope="col">Stage</th><th scope="col">Owner</th><th scope="col">Follow-up</th></tr></thead>
                     <tbody>
                       {rows.map((r) => (
                         <tr key={r.key}>
@@ -100,7 +107,8 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ q?
                             <span className="bg-note" style={{ color: "var(--muted)" }}>{[r.email, r.phone, [r.city, r.state].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</span>
                             {r.tags.length > 0 && <span className="crm-tags">{r.tags.map((t) => <Link key={t} href={qs({ tag: t, p: undefined })} className="crm-tag">{t}</Link>)}</span>}
                           </th>
-                          <td>{r.company}</td>
+                          <td>{r.company}{r.industry && <span className="bg-note">{r.industry}</span>}</td>
+                          <td>{r.groups.map((g) => <Link key={g} href={qs({ group: g, p: undefined })} className="crm-group">{groupLabel(g)}</Link>)}</td>
                           <td>{r.types.map((t) => <span key={t} className="crm-type">{TYPE_LABELS[t] || t}</span>)}</td>
                           <td>{stageLabel(r.stage)}</td>
                           <td>{r.owner_name || <span className="fine">None</span>}</td>

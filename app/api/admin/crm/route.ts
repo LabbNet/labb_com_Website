@@ -2,7 +2,9 @@ import { currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
-import { isKey, isKind, isStage, keyHref, upsertPerson } from "@/lib/crm";
+import { EMPLOYER_TYPES, groupSegment, isGroup, isKey, isKind, isStage, keyHref, upsertPerson } from "@/lib/crm";
+import { logLeadEvent, saveLead } from "@/lib/leads";
+import { LEAD_SOURCES } from "@/lib/segments";
 
 // Admin CRM actions on one person: log activity, complete tasks, set owner, stage, tags and follow-up.
 export async function POST(req: Request) {
@@ -51,6 +53,65 @@ export async function POST(req: Request) {
       follow_up_at: /^\d{4}-\d{2}-\d{2}$/.test(follow) ? follow : null,
     });
     await flash("Record updated.");
+  } else if (action === "details") {
+    // Edits the person everywhere they're on file: contact rows, leads, and the CRM's own fields.
+    const v = (k: string, n = 160) => field(fd, k, n).trim();
+    const has = (k: string) => fd.has(k);
+    const industry = EMPLOYER_TYPES.includes(v("industry", 60)) ? v("industry", 60) : null;
+    const state = v("state", 2).toUpperCase() || null;
+    const email = key.startsWith("loc:") ? null : key;
+    const locId = key.startsWith("loc:") ? key.slice(4) : null;
+    if (has("company")) {
+      const f = { first_name: v("first_name", 80) || null, last_name: v("last_name", 80) || null, company: v("company") || null, phone: v("phone", 40) || null,
+        address: v("address") || null, address2: v("address2") || null, city: v("city", 80) || null, state, zip: v("zip", 10) || null };
+      if (email) await db`update contact_imports set ${db(f)}, updated_at = now() where lower(email) = ${email}`;
+      else if (locId && /^\d+$/.test(locId)) await db`update contact_imports set ${db(f)}, updated_at = now() where id = ${locId}`;
+      if (email) await db`update leads set first_name = ${f.first_name}, last_name = ${f.last_name}, company = ${f.company}, phone = ${f.phone}, city = ${f.city}, state = ${f.state}, updated_at = now() where lower(email) = ${email}`;
+    }
+    if (email) await db`update leads set industry = ${industry}, updated_at = now() where lower(email) = ${email} and segment = 'employer'`;
+    await db`insert into crm_people (key) values (${key}) on conflict do nothing`;
+    await db`update crm_people set industry = ${industry}, title = ${v("title", 120) || null}, website = ${v("website", 200) || null},
+      employees = ${v("employees", 30) || null}, locations = ${v("locations", 30) || null}, updated_at = now() where key = ${key}`;
+    await db`insert into crm_activities (key, kind, body, author_id) values (${key}, 'note', ${"Edited the record details."}, ${admin.id})`;
+    await flash("Details saved.");
+  } else if (action === "convert") {
+    const group = field(fd, "group", 20);
+    const source = field(fd, "source", 40);
+    const industry = EMPLOYER_TYPES.includes(field(fd, "industry", 60)) ? field(fd, "industry", 60) : undefined;
+    const locId = key.startsWith("loc:") ? key.slice(4) : null;
+    const email = (locId ? field(fd, "email", 254) : key).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { await flash("Enter a valid email address to convert this record.", "error"); return go(req, back); }
+    if (!isGroup(group) || group === "other" || !LEAD_SOURCES.includes(source)) { await flash("Choose the type of business and the source.", "error"); return go(req, back); }
+    const [open] = await db<{ id: string }[]>`select id from leads where lower(email) = ${email} and not archived order by created_at desc limit 1`;
+    if (open) { await flash("This person already has a lead."); return go(req, `/admin/leads/${open.id}`); }
+    const [c] = locId
+      ? await db<Record<string, string | null>[]>`select * from contact_imports where id = ${/^\d+$/.test(locId) ? locId : "0"}`
+      : await db<Record<string, string | null>[]>`select * from contact_imports where lower(email) = ${email} order by updated_at desc limit 1`;
+    const [mem] = await db<{ name: string; clinic: string | null; phone: string | null; city: string | null; state: string | null }[]>`select name, clinic, phone, city, state from members where lower(email) = ${email}`;
+    const [first, ...rest] = (mem?.name || "").split(" ");
+    const id = await saveLead({
+      type: "manual", segment: groupSegment(group) as never, email,
+      firstName: c?.first_name || first || "", lastName: c?.last_name || rest.join(" ") || "",
+      company: c?.company || mem?.clinic || undefined, phone: c?.phone || mem?.phone || undefined,
+      city: c?.city || mem?.city || undefined, state: c?.state || mem?.state || undefined, industry,
+      details: { source, ...(c?.address ? { address1: c.address } : {}), ...(c?.address2 ? { address2: c.address2 } : {}), ...(c?.zip ? { zip: c.zip } : {}) },
+      submittedAt: new Date().toISOString(),
+    } as never);
+    await db`update leads set notified = true where id = ${id}`;
+    await logLeadEvent(id, "received", `Converted from the CRM by ${admin.name}. Source: ${source}`, { id: admin.id, name: admin.name });
+    // A location without an email takes the new email, and its CRM history moves with it.
+    if (locId) {
+      await db`update contact_imports set email = ${email}, updated_at = now() where id = ${locId}`;
+      await db`update crm_activities set key = ${email} where key = ${key}`;
+      const [had] = await db`select 1 from crm_people where key = ${email}`;
+      if (!had) await db`update crm_people set key = ${email} where key = ${key}`;
+    }
+    await db`insert into crm_people (key) values (${email}) on conflict do nothing`;
+    if (industry) await db`update crm_people set industry = ${industry}, updated_at = now() where key = ${email}`;
+    await db`update crm_people set stage = 'qualified', updated_at = now() where key = ${email} and stage = 'new'`;
+    await db`insert into crm_activities (key, kind, body, author_id) values (${email}, 'note', ${"Converted to a lead."}, ${admin.id})`;
+    await flash("Converted to a lead.");
+    return go(req, `/admin/leads/${id}`);
   }
   return go(req, back);
 }

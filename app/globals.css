@@ -2608,3 +2608,14 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .camp-list label { display: flex; gap: 8px; align-items: flex-start; }
 .camp-card, .camp-card p { text-align: left; }
 .camp-card h2 { font-size: 1.35rem; }
+.crm-group { display: inline-block; font-size: .78rem; padding: 2px 8px; border-radius: 999px; background: #eef0f2; color: #404951; margin: 0 4px 4px 0; text-decoration: none; white-space: nowrap; }
+.crm-group:hover { background: #fbeee5; color: #CF743C; }
+.crm-dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; text-align: left; font-size: .92rem; }
+.crm-dl dt { color: var(--muted); }
+.crm-dl dd { margin: 0; color: #404951; overflow-wrap: anywhere; }
+.crm-edit summary { list-style: none; display: inline-block; cursor: pointer; }
+.crm-edit summary::-webkit-details-marker { display: none; }
+.crm-edit[open] summary { margin-bottom: 12px; }
+.crm-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.crm-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+.crm-convert { border-left: 4px solid #CF743C; }

@@ -19,6 +19,16 @@ export const kindLabel = (k: string) => KINDS.find(([v]) => v === k)?.[1] ?? k;
 
 export const TYPE_LABELS: Record<string, string> = { contact: "Contact", location: "Location", lead: "Lead", member: "CPP member", prospect: "CPP prospect", admin: "Labb admin" };
 
+// Groups: what kind of organization a record is, from its contact list, lead segment or CPP account.
+export const GROUPS = [["employer", "Employers"], ["clinic", "Clinics and testing pros"], ["corrections", "Corrections"], ["treatment", "Treatment"], ["other", "Other or unknown"]] as const;
+export const groupLabel = (g: string) => GROUPS.find(([k]) => k === g)?.[1] ?? "Other or unknown";
+export const isGroup = (g: string) => GROUPS.some(([k]) => k === g);
+// Employer type, for employers: the same choices as the website forms (they route the industry guidebook).
+export const EMPLOYER_TYPES = ["Construction", "Manufacturing", "Logistics and warehousing", "Transportation and trucking", "Staffing", "Healthcare", "Hospitality", "Retail", "Energy and utilities", "Government", "Education", "Other"];
+export const SORTS = [["follow", "Follow-up first"], ["group", "Group"], ["company", "Company A to Z"], ["recent", "Newest first"]] as const;
+export const segmentGroup = (seg: string) => (seg === "employer" ? "employer" : ["collection-site", "tpa", "laboratory", "drug-testing-business"].includes(seg) ? "clinic" : seg === "corrections" ? "corrections" : seg === "treatment" ? "treatment" : "other");
+export const groupSegment = (g: string) => (g === "employer" ? "employer" : g === "clinic" ? "collection-site" : g === "corrections" ? "corrections" : g === "treatment" ? "treatment" : "other");
+
 export const keyHref = (key: string) => `/admin/crm/p/${encodeURIComponent(key)}`;
 export const isKey = (k: string) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(k) || /^loc:\d+$/.test(k);
 
@@ -26,29 +36,32 @@ export const isKey = (k: string) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(k) || /^
 function people() {
   return sql()`
     select lower(c.email) as key, c.email, nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') as name,
-      c.company, c.phone, c.city, upper(c.state) as state, 'contact' as src, c.list as detail, c.created_at
+      c.company, c.phone, c.city, upper(c.state) as state, 'contact' as src, c.list as detail, c.created_at,
+      case c.list when 'employers' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'clinic-locations' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' else 'other' end as grp
     from contact_imports c where c.email is not null
     union all
-    select 'loc:' || c.id, null, null, c.company, c.phone, c.city, upper(c.state), 'location', c.list, c.created_at
+    select 'loc:' || c.id, null, null, c.company, c.phone, c.city, upper(c.state), 'location', c.list, c.created_at, 'clinic'
     from contact_imports c where c.email is null
     union all
     select lower(l.email), l.email, nullif(trim(coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')), ''),
-      l.company, l.phone, l.city, upper(l.state), 'lead', l.status, l.created_at
+      l.company, l.phone, l.city, upper(l.state), 'lead', l.status, l.created_at,
+      case when l.segment = 'employer' then 'employer' when l.segment in ('collection-site', 'tpa', 'laboratory', 'drug-testing-business') then 'clinic'
+        when l.segment in ('corrections', 'treatment') then l.segment else 'other' end
     from leads l where l.email like '%@%'
     union all
     select lower(m.email), m.email, m.name, m.clinic, m.phone, m.city, upper(m.state),
       case when m.role = 'admin' then 'admin' when m.cpp_status = 'prospect' then 'prospect' else 'member' end,
-      m.cpp_status, m.created_at
+      m.cpp_status, m.created_at, case when m.role = 'admin' then 'other' else 'clinic' end
     from members m where m.role <> 'reader'`;
 }
 
 export type PersonRow = {
   key: string; email: string | null; name: string | null; company: string | null; phone: string | null; city: string | null; state: string | null;
-  types: string[]; stage: string; owner_id: string | null; owner_name: string | null; tags: string[]; follow_up_at: Date | null;
+  types: string[]; groups: string[]; industry: string | null; stage: string; owner_id: string | null; owner_name: string | null; tags: string[]; follow_up_at: Date | null;
   last_activity: Date | null; open_tasks: number; total: number;
 };
 
-export type Filters = { q?: string; type?: string; owner?: string; stage?: string; tag?: string; due?: boolean; page?: number };
+export type Filters = { q?: string; type?: string; group?: string; owner?: string; stage?: string; tag?: string; due?: boolean; sort?: string; page?: number };
 
 export async function searchPeople(f: Filters, per = 50) {
   const db = sql();
@@ -59,10 +72,12 @@ export async function searchPeople(f: Filters, per = 50) {
     with p as (${people()}),
     g as (
       select key, max(email) as email, max(name) as name, max(company) as company, max(phone) as phone, max(city) as city, max(state) as state,
-        array_agg(distinct src) as types
+        array_agg(distinct src) as types, max(created_at) as added_at,
+        -- A known group beats "other" (a lead marked other on a contact from the employer list is still an employer).
+        coalesce(array_agg(distinct grp) filter (where grp <> 'other'), array['other']) as groups
       from p group by key
     )
-    select g.*, coalesce(cp.stage, 'new') as stage, cp.owner_id, o.name as owner_name, coalesce(cp.tags, '{}') as tags, cp.follow_up_at,
+    select g.*, coalesce(cp.industry, (select l.industry from leads l where lower(l.email) = g.key and l.industry is not null order by l.created_at desc limit 1)) as industry, coalesce(cp.stage, 'new') as stage, cp.owner_id, o.name as owner_name, coalesce(cp.tags, '{}') as tags, cp.follow_up_at,
       (select max(a.created_at) from crm_activities a where a.key = g.key) as last_activity,
       (select count(*)::int from crm_activities a where a.key = g.key and a.kind = 'task' and a.done_at is null) as open_tasks,
       count(*) over ()::int as total
@@ -72,12 +87,17 @@ export async function searchPeople(f: Filters, per = 50) {
         or (${digits.length >= 4} and regexp_replace(coalesce(g.phone, ''), '\\D', '', 'g') like ${`%${digits}%`})
         or ${q} = any(cp.tags))
       and (${f.type || ""} = '' or ${f.type || ""} = any(g.types))
+      and (${f.group || ""} = '' or ${f.group || ""} = any(g.groups))
       and (${f.owner || ""} = '' or (${f.owner || ""} = 'none' and cp.owner_id is null) or cp.owner_id::text = ${f.owner || ""})
       and (${f.stage || ""} = '' or coalesce(cp.stage, 'new') = ${f.stage || ""})
       and (${f.tag || ""} = '' or ${f.tag || ""} = any(cp.tags))
       and (${!f.due} or cp.follow_up_at <= current_date
         or exists (select 1 from crm_activities a where a.key = g.key and a.kind = 'task' and a.done_at is null and a.due_at <= current_date))
-    order by (cp.follow_up_at is null), cp.follow_up_at, last_activity desc nulls last, lower(coalesce(g.company, g.name, g.key))
+    order by
+      case when ${f.sort === "group"} then array_position(array['employer', 'clinic', 'corrections', 'treatment', 'other'], g.groups[1]) end nulls last,
+      case when ${f.sort === "company"} then lower(coalesce(nullif(g.company, ''), g.name, g.key)) end,
+      case when ${f.sort === "recent"} then g.added_at end desc nulls last,
+      (cp.follow_up_at is null), cp.follow_up_at, last_activity desc nulls last, lower(coalesce(g.company, g.name, g.key))
     limit ${per} offset ${((f.page || 1) - 1) * per}`;
 }
 
@@ -110,14 +130,14 @@ export async function getPerson(key: string) {
           select * from contact_imports where lower(email) = ${email}`
       : db`select * from contact_imports where id = ${locId}`,
     email
-      ? db<{ id: string; type: string; status: string; company: string | null; first_name: string | null; last_name: string | null; phone: string | null; city: string | null; state: string | null; segment: string; owner: string; partner_id: string | null; archived: boolean; created_at: Date }[]>`
-          select id, type, status, company, first_name, last_name, phone, city, state, segment, owner, partner_id, archived, created_at from leads where lower(email) = ${email} order by created_at desc`
+      ? db<{ id: string; type: string; status: string; company: string | null; first_name: string | null; last_name: string | null; phone: string | null; city: string | null; state: string | null; segment: string; owner: string; partner_id: string | null; archived: boolean; created_at: Date; industry: string | null }[]>`
+          select id, type, status, company, first_name, last_name, phone, city, state, segment, owner, partner_id, archived, created_at, industry from leads where lower(email) = ${email} order by created_at desc`
       : [],
     email
       ? db<{ id: string; name: string; clinic: string | null; role: string; status: string; cpp_status: string; phone: string | null; city: string | null; state: string | null; created_at: Date; last_login_at: Date | null }[]>`
           select id, name, clinic, role, status, cpp_status, phone, city, state, created_at, last_login_at from members where lower(email) = ${email}`
       : [],
-    db<{ owner_id: string | null; stage: string; tags: string[]; follow_up_at: Date | null }[]>`select owner_id, stage, tags, follow_up_at from crm_people where key = ${key}`,
+    db<{ owner_id: string | null; stage: string; tags: string[]; follow_up_at: Date | null; industry: string | null; title: string | null; website: string | null; employees: string | null; locations: string | null }[]>`select owner_id, stage, tags, follow_up_at, industry, title, website, employees, locations from crm_people where key = ${key}`,
     db<{ id: string; kind: string; body: string; due_at: Date | null; done_at: Date | null; author: string | null; author_id: string | null; created_at: Date }[]>`
       select a.id, a.kind, a.body, a.due_at, a.done_at, m.name as author, a.author_id, a.created_at
       from crm_activities a left join members m on m.id = a.author_id where a.key = ${key} order by a.created_at desc limit 300`,

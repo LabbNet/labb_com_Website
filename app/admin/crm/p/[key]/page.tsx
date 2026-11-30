@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
 import { readFlash, requireAdmin } from "@/lib/admin";
-import { admins, getPerson, isKey, KINDS, kindLabel, STAGES, TYPE_LABELS } from "@/lib/crm";
+import { admins, EMPLOYER_TYPES, getPerson, GROUPS, groupLabel, isKey, KINDS, kindLabel, segmentGroup, STAGES, TYPE_LABELS } from "@/lib/crm";
+import { LEAD_SOURCES } from "@/lib/segments";
 import { LIST_LABELS } from "@/lib/contacts";
 import { leadActivity } from "@/lib/analytics";
 import { sequenceName } from "@/lib/sequences";
@@ -105,6 +106,14 @@ export default async function Record({ params, searchParams }: { params: Promise
   const phone = m?.phone || c?.phone || l?.phone || "";
   const place = [c?.address, c?.address2, [c?.city || l?.city || m?.city, c?.state || l?.state || m?.state].filter(Boolean).join(", "), c?.zip].filter(Boolean).join(", ");
   const types = [...new Set([...p.contacts.map((x) => (x.email ? "contact" : "location")), ...(p.leads.length ? ["lead"] : []), ...p.members.map((x) => (x.role === "admin" ? "admin" : x.cpp_status === "prospect" ? "prospect" : "member"))])];
+  // Group: the lead's segment if there is one, else the contact list, else CPP account.
+  const LIST_G: Record<string, string> = { employers: "employer", clinics: "clinic", "fastest-labs": "clinic", "clinic-locations": "clinic", corrections: "corrections", treatment: "treatment" };
+  const group = (l && segmentGroup(l.segment) !== "other" ? segmentGroup(l.segment) : null)
+    || p.contacts.map((x) => LIST_G[String(x.list || "")]).find(Boolean)
+    || (m && m.role !== "admin" ? "clinic" : null) || "other";
+  const industry = p.meta?.industry || p.leads.find((x) => x.industry)?.industry || "";
+  const openLead = p.leads.find((x) => !x.archived);
+  const editable = p.contacts.length > 0 || p.leads.length > 0;
   const blocked = p.sup.some((s) => s.audience === "all" || s.audience === "newsletter");
 
   // Timeline: CRM activity, lead history, guidebook emails and website visits, newest first.
@@ -158,6 +167,7 @@ export default async function Record({ params, searchParams }: { params: Promise
                 {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}{phone && <> · <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}>{phone}</a></>}
               </p>
               <p style={{ margin: "8px 0 0" }}>
+                <Link href={`/admin/crm?group=${group}`} className="crm-group">{groupLabel(group)}</Link>{industry && <span className="crm-group">{industry}</span>}
                 {types.map((t) => <span key={t} className="crm-type">{TYPE_LABELS[t] || t}</span>)}
                 {blocked && <span className="status s-lost" style={{ marginLeft: 6 }}>Do not send</span>}
               </p>
@@ -263,6 +273,76 @@ export default async function Record({ params, searchParams }: { params: Promise
             </div>
 
             <aside className="crm-side-col">
+              {!openLead && (
+                <div className="hero-card crm-side crm-convert">
+                  <h2>Convert to a lead</h2>
+                  <p className="fine" style={{ textAlign: "left", margin: "0 0 8px" }}>Creates a Labb lead from this record so it can get quotes, meetings and the lead pipeline. No emails go out.</p>
+                  {post("convert", <>
+                    {!p.email && <div className="field"><label htmlFor="cv-email">Email<span className="req">*</span></label><input id="cv-email" name="email" type="email" required maxLength={254} /></div>}
+                    <div className="field"><label htmlFor="cv-group">Type of business</label>
+                      <select id="cv-group" name="group" defaultValue={group === "other" ? "employer" : group}>
+                        {GROUPS.filter(([k]) => k !== "other").map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+                      </select></div>
+                    <div className="field"><label htmlFor="cv-ind">Employer type (employers only)</label>
+                      <select id="cv-ind" name="industry" defaultValue={industry}>
+                        <option value="">Not known</option>
+                        {EMPLOYER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </select></div>
+                    <div className="field"><label htmlFor="cv-src">Source</label>
+                      <select id="cv-src" name="source" defaultValue={p.contacts.length ? "Cold outreach" : "Other"}>
+                        {LEAD_SOURCES.map((x) => <option key={x} value={x}>{x}</option>)}
+                      </select></div>
+                    <button className="btn btn-primary" type="submit">Convert to lead</button>
+                  </>, "crm-form")}
+                </div>
+              )}
+
+              <div className="hero-card crm-side">
+                <h2>Details</h2>
+                <dl className="crm-dl">
+                  <dt>Group</dt><dd>{groupLabel(group)}</dd>
+                  {group === "employer" || industry ? <><dt>Employer type</dt><dd>{industry || <span className="fine">Not recorded</span>}</dd></> : null}
+                  {p.meta?.title && <><dt>Title</dt><dd>{p.meta.title}</dd></>}
+                  {p.meta?.website && <><dt>Website</dt><dd><a href={/^https?:/.test(p.meta.website) ? p.meta.website : `https://${p.meta.website}`} target="_blank" rel="noreferrer">{p.meta.website}</a></dd></>}
+                  {p.meta?.employees && <><dt>Employees</dt><dd>{p.meta.employees}</dd></>}
+                  {p.meta?.locations && <><dt>Locations</dt><dd>{p.meta.locations}</dd></>}
+                </dl>
+                <details className="crm-edit">
+                  <summary className="btn btn-outline-dark btn-sm">Edit details</summary>
+                  {post("details", <>
+                    {editable ? <>
+                      <div className="crm-2">
+                        <div className="field"><label htmlFor="d-first_name">First name</label><input id="d-first_name" name="first_name" defaultValue={c?.first_name || l?.first_name || ""} maxLength={80} /></div>
+                        <div className="field"><label htmlFor="d-last_name">Last name</label><input id="d-last_name" name="last_name" defaultValue={c?.last_name || l?.last_name || ""} maxLength={80} /></div>
+                      </div>
+                      <div className="field"><label htmlFor="d-company">Company</label><input id="d-company" name="company" defaultValue={company || ""} maxLength={160} /></div>
+                    </> : <p className="fine" style={{ textAlign: "left" }}>Name and company come from the CPP member profile. Edit them there.</p>}
+                    <div className="field"><label htmlFor="d-title">Job title</label><input id="d-title" name="title" defaultValue={p.meta?.title || ""} maxLength={120} /></div>
+                    {editable && <>
+                      <div className="field"><label htmlFor="d-phone">Phone</label><input id="d-phone" name="phone" defaultValue={phone || ""} maxLength={40} /></div>
+                      <div className="field"><label htmlFor="d-address">Street address</label><input id="d-address" name="address" defaultValue={c?.address || ""} maxLength={160} /></div>
+                      <div className="field"><label htmlFor="d-address">Street address</label><input id="d-address" name="address" defaultValue={c?.address || ""} maxLength={160} /></div>2
+                      <div className="crm-3">
+                        <div className="field"><label htmlFor="d-city">City</label><input id="d-city" name="city" defaultValue={c?.city || l?.city || ""} maxLength={80} /></div>
+                        <div className="field"><label htmlFor="d-state">State</label><input id="d-state" name="state" defaultValue={c?.state || l?.state || ""} maxLength={2} /></div>
+                        <div className="field"><label htmlFor="d-zip">ZIP</label><input id="d-zip" name="zip" defaultValue={c?.zip || ""} maxLength={10} /></div>
+                      </div>
+                    </>}
+                    <div className="field"><label htmlFor="d-industry">Employer type</label>
+                      <select id="d-industry" name="industry" defaultValue={industry}>
+                        <option value="">Not known</option>
+                        {EMPLOYER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </select></div>
+                    <div className="field"><label htmlFor="d-website">Website</label><input id="d-website" name="website" defaultValue={p.meta?.website || ""} maxLength={200} placeholder="example.com" /></div>
+                    <div className="crm-2">
+                      <div className="field"><label htmlFor="d-employees">Employees</label><input id="d-employees" name="employees" defaultValue={p.meta?.employees || ""} maxLength={30} placeholder="e.g. 50-100" /></div>
+                      <div className="field"><label htmlFor="d-locations">Locations</label><input id="d-locations" name="locations" defaultValue={p.meta?.locations || ""} maxLength={30} /></div>
+                    </div>
+                    <button className="btn btn-primary" type="submit">Save details</button>
+                  </>, "crm-form")}
+                </details>
+              </div>
+
               <div className="hero-card crm-side">
                 <h2>Record</h2>
                 {post("update", <>

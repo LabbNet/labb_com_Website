@@ -8,6 +8,7 @@ import { partnerOptions } from "@/lib/leadQuery";
 import { detailRows, duplicateLeads, leadName, type LeadRow } from "@/lib/leads";
 import { leadActivity } from "@/lib/analytics";
 import { runsForLeads, SEQUENCES, sequenceName, STEP_DAYS } from "@/lib/sequences";
+import { EMPLOYER_TYPES } from "@/lib/crm";
 import { bookingInviteDraft, etDate, fmtWhen, kindInfo, leadMeetings, MEETING_KINDS, MEETING_STATUS, meetingHosts, nextKind, PLATFORMS, testToken } from "@/lib/meetings";
 import { dupesFor } from "@/lib/dupes";
 import { money as qMoney, QUOTE_KINDS, QUOTE_STATUS, quoteNumber, totals as qTotals, type QuoteItem } from "@/lib/salesQuotes";
@@ -185,6 +186,9 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                   <div className="field"><label htmlFor="e-ph">Phone</label><input id="e-ph" name="phone" defaultValue={lead.phone || ""} maxLength={40} /></div>
                   <div className="field"><label htmlFor="e-ci">City</label><input id="e-ci" name="city" defaultValue={lead.city || ""} maxLength={80} /></div>
                   <div className="field"><label htmlFor="e-st">State</label><input id="e-st" name="state" defaultValue={lead.state || ""} maxLength={80} /></div>
+                  {lead.segment === "employer" && <div className="field"><label htmlFor="e-ind">Employer type</label>
+                    <select id="e-ind" name="industry" defaultValue={lead.industry || ""}><option value="">Not known</option>
+                      {[...new Set([...EMPLOYER_TYPES, ...(lead.industry && !EMPLOYER_TYPES.includes(lead.industry) ? [lead.industry] : [])])].map((t) => <option key={t} value={t}>{t}</option>)}</select></div>}
                   <div className="lp-wide"><button className="btn btn-primary btn-sm" type="submit">Save</button> <span className="fine">Open quotes pick up the new company name.</span></div>
                 </div>)}
               </details>

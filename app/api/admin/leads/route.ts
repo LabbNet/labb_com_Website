@@ -39,11 +39,13 @@ export async function POST(req: Request) {
   } else if (action === "contact") {
     const company = field(fd, "company", 160), first = field(fd, "first_name", 80), last = field(fd, "last_name", 80);
     const phone = field(fd, "phone", 40), city = field(fd, "city", 80), state = field(fd, "state", 80);
+    const industry = fd.has("industry") ? field(fd, "industry", 60) : lead.industry || "";
     if (!first && !company) { await flash("Enter a contact name or a company.", "error"); return go(req, back); }
-    const changes = ([["Company", lead.company, company], ["First name", lead.first_name, first], ["Last name", lead.last_name, last], ["Phone", lead.phone, phone], ["City", lead.city, city], ["State", lead.state, state]] as const)
+    const changes = ([["Company", lead.company, company], ["First name", lead.first_name, first], ["Last name", lead.last_name, last], ["Phone", lead.phone, phone], ["City", lead.city, city], ["State", lead.state, state], ["Employer type", lead.industry, industry]] as const)
       .filter(([, a, b]) => (a || "") !== b).map(([k, a, b]) => `${k}: ${a || "(blank)"} to ${b || "(blank)"}`);
     if (changes.length) {
-      await db`update leads set company = ${company || null}, first_name = ${first || null}, last_name = ${last || null}, phone = ${phone || null}, city = ${city || null}, state = ${state || null}, updated_at = now() where id = ${id}`;
+      await db`update leads set company = ${company || null}, first_name = ${first || null}, last_name = ${last || null}, phone = ${phone || null}, city = ${city || null}, state = ${state || null}, industry = ${industry || null}, updated_at = now() where id = ${id}`;
+      await db`insert into crm_people (key, industry) values (${lead.email.toLowerCase()}, ${industry || null}) on conflict (key) do update set industry = excluded.industry, updated_at = now()`;
       await logLeadEvent(id, "note", `Contact details edited. ${changes.join("; ")}`, actor);
     }
     await flash(changes.length ? "Saved." : "Nothing changed.");
