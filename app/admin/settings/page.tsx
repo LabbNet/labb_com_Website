@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
 import { readFlash, requireAdmin } from "@/lib/admin";
 import { notifyAddresses } from "@/lib/leads";
+import { onboardingEmails } from "@/lib/onboardingPdf";
 import { mailProviders } from "@/lib/mail";
 import { getQtPricing } from "@/lib/qtPricing";
 import { FALLBACK_KIT_CENTS, lowestKitCents } from "@/lib/quickTest";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminSettings() {
   await requireAdmin("/admin/settings");
-  const [emails, flash, pr] = await Promise.all([notifyAddresses(), readFlash(), getQtPricing()]);
+  const [emails, flash, pr, onb] = await Promise.all([notifyAddresses(), readFlash(), getQtPricing(), onboardingEmails()]);
   const missing = publishedKits.filter((k) => !pr.kitCents[k.slug]).map((k) => k.code);
   const d = (c: number) => (c / 100).toFixed(2);
   const providers = mailProviders();
@@ -34,6 +35,13 @@ export default async function AdminSettings() {
             <form action="/api/admin/settings" method="post">
               <input type="hidden" name="action" value="test" />
               <button className="btn btn-outline-dark" type="submit">Send a test notification</button>
+            </form>
+            <form action="/api/admin/settings" method="post">
+              <input type="hidden" name="action" value="onboarding" />
+              <h3><label htmlFor="s-onb">Onboarding team address</label></h3>
+              <p className="fine" style={{ margin: 0 }}>When a client signs a quote, the onboarding and shipping PDF is emailed here. Separate more than one address with commas.</p>
+              <input id="s-onb" name="emails" defaultValue={onb.join(", ")} required maxLength={600} />
+              <button className="btn btn-primary" type="submit">Save</button>
             </form>
             <p className="fine" style={{ margin: 0 }}>
               Email sending: {providers.length ? providers.join(", then ") : "not configured. Leads are still saved, but no notification email goes out until SENDGRID_API_KEY (or Google Workspace SMTP) is set on Render."}

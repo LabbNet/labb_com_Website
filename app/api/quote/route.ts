@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
 import { leadName, logLeadEvent } from "@/lib/leads";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
+import { sendOnboarding } from "@/lib/onboardingPdf";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import {
   billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
@@ -58,6 +59,7 @@ export async function POST(req: Request) {
       signed_ip = ${clientIp(h)}, signed_agent = ${(h.get("user-agent") || "").slice(0, 300)}, signed_hash = ${signatureHash(q, items)}, updated_at = now()
       where id = ${q.id} and status in ('sent', 'viewed')`;
     await countersign(String(q.id)).catch((e) => console.error("[quote] countersign", e));
+    await sendOnboarding(token).catch((e) => console.error("[quote] onboarding sheet", e));
     await logLeadEvent(q.lead_id, "quote", `Signed quote ${quoteNumber(q)} as ${name}${title ? `, ${title}` : ""} (due at acceptance ${money(t.dueToday)})`, null);
     await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> as ${esc(name)}${title ? `, ${esc(title)}` : ""}.</p><p>Due at acceptance: <strong>${money(t.dueToday)}</strong>. ${!t.dueToday ? "Nothing is due today." : cardPay ? "They're being sent to checkout now." : q.payment_mode === "partner" ? "You invoice the client for this amount." : "Labb will invoice the client for this amount."}</p>${billingHtml(billing)}`);
     if (q.member_id) await sendMail(cppEmail, `CPP quote ${quoteNumber(q)} signed`, emailLayout(`CPP quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> from ${esc(rep?.clinic || rep?.name || "a CPP member")}.</p><p>Due at acceptance: <strong>${money(t.dueToday)}</strong>. Payment: ${esc(PAYMENT_MODES.find((m) => m.value === q.payment_mode)?.label || "")}.</p>${billingHtml(billing)}`, { href: absoluteUrl(`/admin/sales-quotes/${q.id}`), label: "Open the quote" }), `CPP quote ${quoteNumber(q)} signed by ${leadName(lead)}. Due ${money(t.dueToday)}.`).catch(() => {});

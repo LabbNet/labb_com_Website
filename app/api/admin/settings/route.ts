@@ -22,6 +22,11 @@ export async function POST(req: Request) {
       await setSetting("lead_notify_emails", [...new Set(list)].join(", "), admin.id);
       await flash(`New leads will be emailed to ${list.join(", ")}.`);
     }
+  } else if (action === "onboarding") {
+    const list = field(fd, "emails", 600).split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const bad = list.filter((e) => !EMAIL_RE.test(e));
+    if (!list.length || bad.length) await flash(bad.length ? `Not a valid email: ${bad.join(", ")}` : "Enter at least one email address.", "error");
+    else { await setSetting("onboarding_emails", [...new Set(list)].join(", "), admin.id); await flash(`Onboarding sheets will be emailed to ${list.join(", ")}.`); }
   } else if (action === "pricing") {
     const dollars = (k: string) => Math.round(Number(field(fd, k, 12).replace(/[$,\s]/g, "")) * 100);
     const p = {

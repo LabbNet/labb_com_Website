@@ -62,6 +62,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
               <span className="tag plain">{PAYMENT_MODES.find((p) => p.value === q.payment_mode)?.short} collects payment</span></p>
             {locked && <p style={{ marginTop: 8 }}>Signed by <strong>{q.signed_name}</strong>{q.signed_title ? `, ${q.signed_title}` : ""}{q.signed_at ? ` on ${new Date(q.signed_at).toLocaleDateString("en-US")}` : ""}.</p>}
             {locked && <BillingRecord b={q.billing} />}
+            {locked && <p><a className="btn btn-outline-dark btn-sm" href={`/api/sales-quotes/onboarding?id=${q.id}`} target="_blank" rel="noreferrer">Onboarding and shipping PDF</a></p>}
           </div>
           <div className="qb-due">
             <span>Due at acceptance</span><strong>{money(t.dueToday)}</strong>

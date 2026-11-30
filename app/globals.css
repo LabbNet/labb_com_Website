@@ -2588,3 +2588,5 @@ details.sm-pick input, details.sm-pick textarea, details.sm-pick select { width:
 tr.lead-won > th, tr.lead-won > td { background: #e3f4e8; }
 tr.lead-won > th:first-of-type a { color: #1c7a37; }
 tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
+.qb-onb { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.qb-onb form { margin: 0; }
