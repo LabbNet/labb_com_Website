@@ -34,7 +34,7 @@ export default async function Sequences({ searchParams }: { searchParams: Promis
   const camp = stats.find((x) => x.sequence === CAMPAIGN);
   const open = sp.s && isSequence(sp.s) ? (sp.s as SequenceId) : null;
   const preview = open
-    ? await previewSequence(open, sp.as === "cpp" ? { name: "Pat Partner", email: "partner@example.com", clinic: "Sample Clinic", phone: "(555) 555-0100" } : null, sp.ind ?? "Construction")
+    ? await previewSequence(open, sp.as === "cpp" ? { name: "Pat Partner", email: "partner@example.com", clinic: "Sample Clinic", phone: "(555) 555-0100" } : null, sp.ind ?? "")
     : [];
 
   return (
@@ -102,9 +102,9 @@ export default async function Sequences({ searchParams }: { searchParams: Promis
             <div id="preview" style={{ marginTop: 40 }}>
               <h2 style={{ fontSize: "1.3rem" }}>{sequenceName(open)} {open === CAMPAIGN ? "(sent by James)" : sp.as === "cpp" ? "(sent by a CPP member)" : "(sent by Labb)"}</h2>
               {open === CAMPAIGN && (
-                <p className="fine">Preview as a lead in: {["Construction", "Manufacturing", "Logistics and warehousing", "Healthcare", "Hospitality", "Staffing"].map((i, n) => (
-                  <span key={i}>{n ? " · " : ""}{(sp.ind ?? "Construction") === i ? <strong>{i}</strong> : <Link href={`/admin/sequences?s=${CAMPAIGN}&ind=${encodeURIComponent(i)}#preview`}>{i}</Link>}</span>
-                ))} <span>(links to the {campaignRoute(sp.ind ?? "Construction").slug.replace(/-/g, " ")})</span></p>
+                <p className="fine">Preview as a lead in: {["", "Construction", "Manufacturing", "Logistics and warehousing", "Healthcare", "Hospitality"].map((i, n) => (
+                  <span key={i || "none"}>{n ? " · " : ""}{(sp.ind ?? "") === i ? <strong>{i || "Industry not known (default)"}</strong> : <Link href={`/admin/sequences?s=${CAMPAIGN}${i ? `&ind=${encodeURIComponent(i)}` : ""}#preview`}>{i || "Industry not known (default)"}</Link>}</span>
+                ))} <span>(links to the {campaignRoute(sp.ind ?? "").slug.replace(/-/g, " ")})</span></p>
               )}
               <div className="seq-preview">
                 {preview.map((p) => (

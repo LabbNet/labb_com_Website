@@ -207,7 +207,7 @@ export async function dispatchSequences(force = false) {
 
 // Preview of every email in a sequence, for admins.
 export async function previewSequence(seq: SequenceId, asPartner: Partner | null, industry?: string) {
-  const run: Run = { id: "0", sequence: seq, email: "preview@example.com", name: "Alex Sample", company: "Sample Co", partner_id: null, industry: industry ?? "Construction" };
+  const run: Run = { id: "0", sequence: seq, email: "preview@example.com", name: "Alex Sample", company: "Sample Co", partner_id: null, industry: industry ?? "" };
   const out: { step: number; day: number; subject: string; preheader?: string; html: string }[] = [];
   for (const [step, day] of STEP_DAYS.entries()) {
     const m = await compose(run, step, asPartner);
