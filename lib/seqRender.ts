@@ -86,7 +86,7 @@ export function guideRoute(industry: string | null | undefined) {
   const i = String(industry || "").toLowerCase();
   if (/construct/.test(i)) return { slug: "construction-screening-guidebook", label: "construction" };
   if (/manufactur/.test(i)) return { slug: "manufacturing-screening-guidebook", label: "manufacturing" };
-  if (/logistic|warehous|supply|freight|transport|trucking|distribution/.test(i)) return { slug: "logistics-screening-guidebook", label: "logistics and warehousing" };
+  if (/logistic|warehous|supply|freight|transport|trucking|distribution|deliver|dsp|afp/.test(i)) return { slug: "logistics-screening-guidebook", label: "logistics and warehousing" };
   if (/health|medical|hospital|nursing/.test(i)) return { slug: "healthcare-screening-guidebook", label: "healthcare" };
   if (/hospitality|hotel|restaurant|food service/.test(i)) return { slug: "hospitality-screening-guidebook", label: "hospitality" };
   return { slug: "employers-guidebook", label: null as string | null };

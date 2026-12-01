@@ -107,7 +107,7 @@ export default async function Record({ params, searchParams }: { params: Promise
   const place = [c?.address, c?.address2, [c?.city || l?.city || m?.city, c?.state || l?.state || m?.state].filter(Boolean).join(", "), c?.zip].filter(Boolean).join(", ");
   const types = [...new Set([...p.contacts.map((x) => (x.email ? "contact" : "location")), ...(p.leads.length ? ["lead"] : []), ...p.members.map((x) => (x.role === "admin" ? "admin" : x.cpp_status === "prospect" ? "prospect" : "member"))])];
   // Group: the lead's segment if there is one, else the contact list, else CPP account.
-  const LIST_G: Record<string, string> = { employers: "employer", clinics: "clinic", "fastest-labs": "clinic", "clinic-locations": "clinic", corrections: "corrections", treatment: "treatment" };
+  const LIST_G: Record<string, string> = { employers: "employer", delivery: "employer", clinics: "clinic", "fastest-labs": "clinic", "clinic-locations": "clinic", corrections: "corrections", treatment: "treatment" };
   const group = (l && segmentGroup(l.segment) !== "other" ? segmentGroup(l.segment) : null)
     || p.contacts.map((x) => LIST_G[String(x.list || "")]).find(Boolean)
     || (m && m.role !== "admin" ? "clinic" : null) || "other";

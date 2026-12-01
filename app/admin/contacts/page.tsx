@@ -137,7 +137,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             // Two levels: the group first, then the lists inside it.
             const groups: { key: string; label: string; tabs: [string, string][] }[] = [
               { key: "sort", label: "To sort", tabs: [["pending", "Pending"], ["ignored", "Not added"]] },
-              { key: "lists", label: "Newsletter lists", tabs: (["employers", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
+              { key: "lists", label: "Newsletter lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
               { key: "locations", label: "No marketing", tabs: [["clinic-locations", "Clinic locations"]] },
               { key: "block", label: "Do not send", tabs: [["donotsend", "Do not send"]] },
             ];

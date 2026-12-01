@@ -24,7 +24,7 @@ export const GROUPS = [["employer", "Employers"], ["clinic", "Clinics and testin
 export const groupLabel = (g: string) => GROUPS.find(([k]) => k === g)?.[1] ?? "Other or unknown";
 export const isGroup = (g: string) => GROUPS.some(([k]) => k === g);
 // Employer type, for employers: the same choices as the website forms (they route the industry guidebook).
-export const EMPLOYER_TYPES = ["Construction", "Manufacturing", "Logistics and warehousing", "Transportation and trucking", "Staffing", "Healthcare", "Hospitality", "Retail", "Energy and utilities", "Government", "Education", "Other"];
+export const EMPLOYER_TYPES = ["Construction", "Manufacturing", "Logistics and warehousing", "Delivery (DSP and AFP)", "Transportation and trucking", "Staffing", "Healthcare", "Hospitality", "Retail", "Energy and utilities", "Government", "Education", "Other"];
 export const SORTS = [["follow", "Follow-up first"], ["group", "Group"], ["company", "Company A to Z"], ["recent", "Newest first"]] as const;
 export const segmentGroup = (seg: string) => (seg === "employer" ? "employer" : ["collection-site", "tpa", "laboratory", "drug-testing-business"].includes(seg) ? "clinic" : seg === "corrections" ? "corrections" : seg === "treatment" ? "treatment" : "other");
 export const groupSegment = (g: string) => (g === "employer" ? "employer" : g === "clinic" ? "collection-site" : g === "corrections" ? "corrections" : g === "treatment" ? "treatment" : "other");
@@ -37,7 +37,7 @@ function people() {
   return sql()`
     select lower(c.email) as key, c.email, nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') as name,
       c.company, c.phone, c.city, upper(c.state) as state, 'contact' as src, c.list as detail, c.created_at,
-      case c.list when 'employers' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'clinic-locations' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' else 'other' end as grp
+      case c.list when 'employers' then 'employer' when 'delivery' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'clinic-locations' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' else 'other' end as grp
     from contact_imports c where c.email is not null
     union all
     select 'loc:' || c.id, null, null, c.company, c.phone, c.city, upper(c.state), 'location', c.list, c.created_at, 'clinic'

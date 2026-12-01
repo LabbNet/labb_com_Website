@@ -2,7 +2,7 @@ import { currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go, safePath } from "@/lib/http";
-import { importContacts, isList, isSource, LIST_LABELS, sourceLabel } from "@/lib/contacts";
+import { importContacts, isList, isSource, LIST_LABELS, sourceLabel, tagDelivery } from "@/lib/contacts";
 
 // Admin: upload opt-in contacts and sort them onto newsletter lists.
 export async function POST(req: Request) {
@@ -66,6 +66,7 @@ export async function POST(req: Request) {
     }
     const t = await target();
     if (t.length) await db`update contact_imports set status = 'assigned', list = ${list}, assigned_by = ${admin.id}, assigned_at = now(), updated_at = now() where id = any(${t})`;
+    if (t.length && list === "delivery") await tagDelivery((await db<{ email: string }[]>`select lower(email) as email from contact_imports where id = any(${t}) and email is not null`).map((x) => x.email));
     await flash(`${t.length} ${t.length === 1 ? "contact" : "contacts"} added to ${LIST_LABELS[list]}.`);
   } else if (action === "ignore") {
     const t = await target();

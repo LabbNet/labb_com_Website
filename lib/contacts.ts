@@ -15,7 +15,7 @@ export const sourceLabel = (v: string) => SOURCES.find((s) => s.value === v)?.la
 // lab network locations such as Quest and LabCorp patient service centers, which may have no email at all).
 export type ContactList = ListAudience | "clinic-locations";
 export const LIST_LABELS: Record<ContactList, string> = {
-  employers: "Employers", clinics: "Clinics", "fastest-labs": "Fastest Labs", treatment: "Treatment centers", corrections: "Corrections",
+  employers: "Employers", delivery: "Delivery companies", clinics: "Clinics", "fastest-labs": "Fastest Labs", treatment: "Treatment centers", corrections: "Corrections",
   "clinic-locations": "Clinic locations (no marketing)",
 };
 export const ALL_LISTS = Object.keys(LIST_LABELS) as ContactList[];
@@ -65,6 +65,13 @@ const HEADERS: Record<string, string[]> = {
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9/ ]/g, "").trim();
 
 const EMAIL = /^[^\s@,;]{1,64}@[^\s@,;]{1,190}\.[a-z]{2,}$/i;
+
+// Delivery companies are employers with employer type "Delivery (DSP and AFP)" in the CRM (kept if already set).
+export async function tagDelivery(emails: string[]) {
+  if (!emails.length) return;
+  await sql()`insert into crm_people (key, industry) select lower(e), 'Delivery (DSP and AFP)' from unnest(${emails}::text[]) e
+    on conflict (key) do update set industry = coalesce(crm_people.industry, excluded.industry), updated_at = now()`;
+}
 
 export async function importContacts(text: string, source: string, batch: string, list: ContactList | null = null, adminId: string | null = null) {
   const rows = parseCsv(text);
@@ -133,6 +140,7 @@ export async function importContacts(text: string, source: string, batch: string
     const r = await db`update contact_imports set status = 'assigned', list = ${list}, assigned_by = ${adminId}, assigned_at = now(), updated_at = now()
       where lower(email) = any(${emails}) and status = 'pending'`;
     listed = r.count;
+    if (list === "delivery") await tagDelivery((await db<{ email: string }[]>`select lower(email) as email from contact_imports where lower(email) = any(${emails}) and list = 'delivery'`).map((x) => x.email));
   }
   // Locations without email, matched on name, street address and ZIP code.
   let placesAdded = 0;

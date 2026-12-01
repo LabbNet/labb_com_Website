@@ -6,11 +6,12 @@ import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
 
 // HTML email broadcasts to CPP members or newsletter subscribers, sent through SendGrid in batches.
-export type Audience = "cpp" | "employers" | "clinics" | "fastest-labs" | "clinics-all" | "treatment" | "corrections" | "newsletter" | "sequences";
-export type ListAudience = "employers" | "clinics" | "fastest-labs" | "treatment" | "corrections";
+export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-labs" | "clinics-all" | "treatment" | "corrections" | "newsletter" | "sequences";
+export type ListAudience = "employers" | "delivery" | "clinics" | "fastest-labs" | "treatment" | "corrections";
 export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   cpp: { label: "CPP members", why: "You're receiving this because you're a member of the Labb Channel Partner Program." },
-  employers: { label: "Employer newsletter", why: "You're receiving this because you joined the Labb newsletter for employers at labb.com." },
+  employers: { label: "Employer newsletter (includes delivery companies)", why: "You're receiving this because you're on the Labb newsletter list for employers." },
+  delivery: { label: "Delivery companies only (DSPs and freight partners)", why: "You're receiving this because your company is on the Labb list for delivery and freight companies." },
   clinics: { label: "Clinic newsletter (without Fastest Labs)", why: "You're receiving this because you joined the Labb newsletter for clinics and collection sites at labb.com." },
   "fastest-labs": { label: "Fastest Labs locations", why: "You're receiving this because your location is a Labb clinic contact." },
   "clinics-all": { label: "Clinics and Fastest Labs", why: "You're receiving this because you're on the Labb list for clinics and collection sites." },
@@ -20,13 +21,13 @@ export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   sequences: { label: "Guidebook emails", why: "You're receiving this because a Labb guidebook was shared with you." },
 };
 // The lists offered when composing an email. "newsletter" is kept only for older campaigns.
-export const SEND_AUDIENCES: Audience[] = ["cpp", "employers", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections"];
-export const LISTS: ListAudience[] = ["employers", "clinics", "fastest-labs", "treatment", "corrections"];
+export const SEND_AUDIENCES: Audience[] = ["cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections"];
+export const LISTS: ListAudience[] = ["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"];
 export const isAudience = (a: string): a is Audience => a in AUDIENCES;
 
 // Which form segments feed each newsletter list.
 // Earlier footer sign-ups had no type ("other"); they stay on the employer list.
-const LIST_SEGMENTS: Record<ListAudience, string[]> = { employers: ["employer", "other", "general"], clinics: ["collection-site"], "fastest-labs": [], treatment: ["treatment"], corrections: ["corrections"] };
+const LIST_SEGMENTS: Record<ListAudience, string[]> = { employers: ["employer", "other", "general"], delivery: [], clinics: ["collection-site"], "fastest-labs": [], treatment: ["treatment"], corrections: ["corrections"] };
 // Fastest Labs people are on their own list: any newsletter sign-up from a fastestlabs.com address goes there, not to Clinics.
 const FL_DOMAIN = "%@fastestlabs.com";
 
@@ -71,20 +72,23 @@ export async function recipients(audience: Audience): Promise<{ email: string; n
       select lower(l.email) as email, nullif(trim(coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')), '') as name, l.created_at
       from leads l
       where ((l.type = 'newsletter' or l.data->>'newsletter' = 'true') or (${audience === "clinics"} and l.type = 'cpp-application'))
+        and ${audience !== "delivery"}
         and (${segs === null} or l.segment = any(${segs ?? []}) or (${audience === "clinics"} and l.type = 'cpp-application') or ${audience === "fastest-labs"})
         and (${audience !== "fastest-labs"} or lower(l.email) like ${FL_DOMAIN})
         and (${audience !== "clinics"} or lower(l.email) not like ${FL_DOMAIN})
         and l.email like '%@%'
       union all
       select lower(c.email), nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), ''), c.created_at
-      from contact_imports c where c.status = 'assigned' and (c.list = ${audience} or (${segs === null} and c.list <> 'clinic-locations')) and c.email like '%@%'
+      from contact_imports c where c.status = 'assigned' and (c.list = ${audience} or (${audience === "employers"} and c.list = 'delivery') or (${segs === null} and c.list <> 'clinic-locations')) and c.email like '%@%'
     ) x
     where not exists (select 1 from email_suppressions s where s.email = x.email and s.audience in (${audience}, 'newsletter', 'all'))
+      -- Delivery companies are also employers: leaving one of those two lists leaves both.
+      and not (${audience === "employers" || audience === "delivery"} and exists (select 1 from email_suppressions s where s.email = x.email and s.audience in ('employers', 'delivery')))
     order by email, created_at desc`;
 }
 
 export async function audienceCounts(): Promise<Record<Audience, number>> {
-  const list = ["cpp", "employers", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "newsletter"] as Audience[];
+  const list = ["cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "newsletter"] as Audience[];
   const counts = await Promise.all(list.map((a) => recipients(a)));
   return { ...Object.fromEntries(list.map((a, i) => [a, counts[i].length])), sequences: 0 } as Record<Audience, number>;
 }
