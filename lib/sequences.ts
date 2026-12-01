@@ -429,7 +429,9 @@ export async function recipientsFor(seq: string, f: RecipientFilters, limit = 10
 export async function enrollPeople(seq: string, keys: string[], opts: { start: Date; perDay: number | null; by: Starter }) {
   const { rows } = await recipientsFor(seq, {}, 50000);
   const pick = new Set(keys.map((k) => k.toLowerCase()));
+  // Random order, so batches mix companies instead of going down the alphabet.
   const people = rows.filter((r) => pick.has(r.key));
+  for (let i = people.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [people[i], people[j]] = [people[j], people[i]]; }
   let n = 0;
   for (const [i, r] of people.entries()) {
     // Daily batches count weekdays only, so no batch is pushed onto Monday on top of Monday's own.
@@ -539,4 +541,28 @@ export async function setPaused(slug: string, paused: boolean) {
   await db`update email_sequences set paused = false, paused_at = null, updated_at = now() where slug = ${slug}`;
   const runs = await db<{ id: string }[]>`select id from sequence_runs where sequence = ${slug} and status = 'active'`;
   for (const r of runs) await spaceRun(r.id);
+}
+
+// One-time restart (2026-12-01): after the ZeroBounce cleanup, everyone eligible who hasn't received an email yet
+// is enrolled in random order, starting 1 PM Eastern today. People already mid-sequence keep their schedule.
+// Migration 095 sets the flag; the first instance to claim it does the work.
+export async function runSequenceRestart() {
+  const db = sql();
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = 'sequence_restart_2026_12_01' and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const [by] = await db<Starter[]>`select id, name, email, null::text as clinic, role from members where superadmin order by created_at limit 1`;
+    const start = nineAmEt(new Date());
+    const out: string[] = [];
+    for (const [seq, group, perDay] of [["employer-campaign", "employer", 250], ["clinic-guidebook-campaign", "clinic", 150]] as const) {
+      const { rows } = await recipientsFor(seq, { group }, 50000);
+      const r = await enrollPeople(seq, rows.map((x) => x.key), { start, perDay, by });
+      out.push(`${seq}: ${r.started} enrolled over ${r.days} weekdays`);
+    }
+    await db`update site_settings set value = ${"done: " + out.join("; ")}, updated_at = now() where key = 'sequence_restart_2026_12_01'`;
+    console.log("[sequence restart]", out.join("; "));
+  } catch (e) {
+    console.error("[sequence restart] failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = 'sequence_restart_2026_12_01'`;
+  }
 }
