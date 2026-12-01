@@ -379,39 +379,52 @@ export async function removeStepFromRuns(stepId: number) {
     and run_id in (select r.id from sequence_runs r join sequence_steps t on t.sequence = r.sequence where t.id = ${stepId})`;
 }
 
-const QUOTE_TYPES = ["quote", "software-quote", "sample"];
-const NO_ENROLL_TYPES = ["handbook", "newsletter", "quick-test", "certification-waitlist", "cpp-application", ...QUOTE_TYPES];
 
-// Called for every website form submission once the lead is saved.
+// Called for every website form submission once the lead is saved. Everyone who fills in a form is added to the
+// current campaign for their group: employers (delivery companies included) to the employer campaign, clinics, TPAs,
+// labs and testing businesses to the clinic campaign. Guidebook downloads and quote requests are added too and no
+// longer end a run; a run ends when a rep moves the lead along (customStopReason). Not added: Quick Test orders
+// (individuals), CPP members' leads, existing clients, closed leads, anyone unsubscribed, and anyone who has
+// already been through that campaign.
+export const CLINIC_CAMPAIGN = "clinic-guidebook-campaign";
+const CLINIC_SEGMENTS = ["collection-site", "tpa", "laboratory", "drug-testing-business"];
+export const campaignForSegment = (segment: string) => (segment === "employer" ? CAMPAIGN : CLINIC_SEGMENTS.includes(segment) ? CLINIC_CAMPAIGN : null);
 export async function campaignOnLead(lead: { type: string; segment: string; email: string; resource?: string }, leadId: string) {
-  const email = lead.email.toLowerCase();
+  if (lead.type === "quick-test") return;
+  const seq = campaignForSegment(lead.segment);
+  if (!seq) return;
   const db = sql();
-  const kind = lead.type === "handbook" && !String(lead.resource || "").startsWith("Drug Profile") ? "download" : QUOTE_TYPES.includes(lead.type) ? "quote" : null;
-  if (kind) {
-    const runs = await db<(Run & { status: string })[]>`
-      select r.id, r.sequence, r.email, r.name, r.company, r.partner_id, r.status, r.lead_id from sequence_runs r join email_sequences s on s.slug = r.sequence
-      where lower(r.email) = ${email} and r.status = 'active'`;
-    for (const run of runs) {
-      await stopCustom(run.id, kind === "download" ? "Downloaded a guidebook" : "Requested a quote");
-      const c = await getCustom(run.sequence);
-      const thanks = c?.steps.find((x) => x.kind === (kind === "download" ? "thanks-download" : "thanks-quote"));
-      const [sup] = await db`select 1 from email_suppressions where email = ${email} and audience in ('sequences', 'all')`;
-      if (c && thanks && !sup) await sendCustomStep(run, c.seq, thanks, String(thanks.id)).catch((e) => console.error("[sequences] thanks", e));
-      await db`insert into lead_events (lead_id, event, detail) values (${run.lead_id ?? leadId}, 'sequence', ${`${c?.seq.name || run.sequence} ended: ${kind === "download" ? "downloaded a guidebook" : "requested a quote"}.${thanks && !sup ? " Thank-you email sent." : ""}`})`.catch(() => {});
-    }
-    return;
-  }
-  // Automatic start for new employer leads, when switched on (employer guidebook campaign only).
-  if (lead.segment !== "employer" || NO_ENROLL_TYPES.includes(lead.type)) return;
-  const { getSetting } = await import("@/lib/leads");
-  if ((await getSetting(CAMPAIGN_AUTO_KEY)) !== "on") return;
   const [l] = await db<{ id: string; email: string; first_name: string | null; last_name: string | null; company: string | null; owner: string; status: string; existing_client: boolean }[]>`
     select id, email, first_name, last_name, company, owner, status, existing_client from leads where id = ${leadId}`;
-  if (!l || l.owner !== "labb" || l.existing_client || !["new", "contacted", "qualified"].includes(l.status)) return;
-  const [before] = await db`select 1 from sequence_runs where lower(email) = ${email} and sequence = ${CAMPAIGN}`;
+  if (!l || l.owner === "partner" || l.existing_client || ["won", "lost", "not-qualified", "existing-client"].includes(l.status)) return;
+  const [before] = await db`select 1 from sequence_runs where lower(email) = ${l.email.toLowerCase()} and sequence = ${seq}`;
   if (before) return;
-  const r = await startSequence(CAMPAIGN, l, null, false);
-  if (r.ok) await db`insert into lead_events (lead_id, event, detail) values (${l.id}, 'sequence', 'Employer guidebook campaign started automatically')`.catch(() => {});
+  const [member] = await db`select 1 from members where lower(email) = ${l.email.toLowerCase()}`;
+  if (member) return;
+  const r = await startSequence(seq, l, null, false);
+  if (r.ok) await db`insert into lead_events (lead_id, event, detail) values (${l.id}, 'sequence', ${`${r.name} started from a website form`})`.catch(() => {});
+}
+
+// One-time catch-up (2026-12-01): website leads who aren't in their group's campaign yet are added now.
+export async function runLeadCatchUp() {
+  const db = sql();
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = 'lead_catchup_2026_12_01' and value = 'pending' returning key`;
+  if (!claim) return;
+  const leads = await db<{ id: string; type: string; segment: string; email: string }[]>`
+    select distinct on (lower(email)) id, type, segment, email from leads
+    where email like '%@%' and type <> 'quick-test' and type <> 'manual' order by lower(email), created_at desc`;
+  let n = 0;
+  for (const l of leads) {
+    const seq = campaignForSegment(l.segment);
+    if (!seq) continue;
+    const [before] = await db`select 1 from sequence_runs where lower(email) = ${l.email.toLowerCase()} and sequence = ${seq}`;
+    if (before) continue;
+    await campaignOnLead(l, l.id).catch((e) => console.error("[lead catch-up]", e));
+    const [now] = await db`select 1 from sequence_runs where lower(email) = ${l.email.toLowerCase()} and sequence = ${seq}`;
+    if (now) n++;
+  }
+  await db`update site_settings set value = ${`done: ${n} added`}, updated_at = now() where key = 'lead_catchup_2026_12_01'`;
+  console.log(`[lead catch-up] ${n} website leads added to their campaign`);
 }
 
 // ---- Choosing who gets a sequence ----

@@ -14,7 +14,8 @@ export async function register() {
   const { runMeetingJobs } = await import("@/lib/meetings");
   setInterval(() => runMeetingJobs(), 60_000);
   // Guidebook sequence and employer campaign emails whose day has come.
-  const { dispatchSequences, runSequenceRestart } = await import("@/lib/sequences");
+  const { dispatchSequences, runSequenceRestart, runLeadCatchUp } = await import("@/lib/sequences");
+  setTimeout(() => runLeadCatchUp().catch((e) => console.error("[lead catch-up]", e)), 40_000);
   setTimeout(() => runSequenceRestart().catch((e) => console.error("[sequence restart]", e)), 10_000);
   setInterval(() => dispatchSequences().catch((e) => console.error("[sequences] dispatch", e)), 5 * 60_000);
   // Quotes signed but not paid: email the client a Pay now button, then one reminder.

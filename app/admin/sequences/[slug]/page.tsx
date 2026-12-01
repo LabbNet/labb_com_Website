@@ -7,7 +7,7 @@ import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { EMPLOYER_TYPES, GROUPS, groupLabel } from "@/lib/crm";
 import { getSetting } from "@/lib/leads";
 import { FORMAT_HELP, MERGE_HELP } from "@/lib/seqRender";
-import { CAMPAIGN, CAMPAIGN_AUTO_KEY, customStats, getCustom, recipientsFor, runsFor, sampleFooter, sampleVars, type Step } from "@/lib/sequences";
+import { CAMPAIGN, CLINIC_CAMPAIGN, CAMPAIGN_AUTO_KEY, customStats, getCustom, recipientsFor, runsFor, sampleFooter, sampleVars, type Step } from "@/lib/sequences";
 import { lastEventAt, pct } from "@/lib/emailStats";
 import { site } from "@/lib/site";
 
@@ -180,12 +180,8 @@ async function People({ slug, sp, auto }: { slug: string; sp: SP; auto: string |
   const label: Record<string, string> = { active: "In progress", completed: "Got every email", converted: "Ended early", stopped: "Stopped", unsubscribed: "Unsubscribed" };
   return (
     <>
-      {auto !== null && (
-        <form action="/api/admin/sequences" method="post" className="hero-card camp-row">
-          <input type="hidden" name="action" value="auto" /><input type="hidden" name="slug" value={slug} /><input type="hidden" name="on" value={auto === "on" ? "off" : "on"} />
-          <span><strong>Start automatically for new employer leads:</strong> {auto === "on" ? "On" : "Off"}<br /><span className="fine">New Labb-owned employer leads from contact and consultation forms. Not guidebook downloads or quote requests, and not CPP members&apos; leads.</span></span>
-          <button className={`btn btn-sm ${auto === "on" ? "btn-outline-dark" : "btn-primary"}`} type="submit">{auto === "on" ? "Turn off" : "Turn on"}</button>
-        </form>
+      {(slug === CAMPAIGN || slug === CLINIC_CAMPAIGN) && (
+        <p className="hero-card fine" style={{ textAlign: "left" }}><strong>Website forms:</strong> everyone who fills in a form on labb.com is added automatically: {slug === CAMPAIGN ? "employers, delivery companies included" : "clinics, TPAs, labs and testing businesses"}. Guidebook downloads and quote requests too. Not Quick Test orders, CPP members&apos; leads, clients or closed leads.</p>
       )}
       <p className="fine" style={{ textAlign: "left", margin: "0 0 6px" }}>Export: <a href={`/api/admin/sequences/export?slug=${slug}&sent=1`}>people sent at least one email (CSV)</a> · <a href={`/api/admin/sequences/export?slug=${slug}`}>everyone (CSV)</a> · <a href={`/api/admin/sequences/export?slug=${slug}&sent=1&test=100`}>100-record verification test (50 bounced, 50 delivered)</a>. Includes delivered, bounced with the reason, opened and clicked.</p>
       <p className="lp-filter">
