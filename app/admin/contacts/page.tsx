@@ -171,6 +171,10 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             <select name="state" defaultValue={st} aria-label="State"><option value="">All states</option>{states.map((s) => <option key={s.state} value={s.state}>{s.state}</option>)}</select>
             <button className="btn btn-outline-dark" type="submit">Filter</button>
             <span className="fine">{total} {view === "pending" ? "companies" : "contacts"}</span>
+            <span className="ct-export">
+              <a className="btn btn-outline btn-sm" href={`/api/admin/contacts/export?${new URLSearchParams({ view, ...(q ? { q } : {}), ...(st ? { state: st } : {}) })}`}>Export this view</a>
+              <a className="linkish" href="/api/admin/contacts/export?view=all">Export all contacts</a>
+            </span>
           </form>
 
           {view === "pending" && (

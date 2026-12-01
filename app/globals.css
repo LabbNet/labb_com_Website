@@ -1599,6 +1599,7 @@ td.acts { white-space: nowrap; }
 .ct-group { text-align: left; }
 .ct-group h3 { margin: 0; font-size: 1.05rem; }
 .ct-filter input, .ct-filter select { padding: 8px 10px; border: 1px solid #c9d1d3; border-radius: 8px; font: inherit; }
+.ct-export { margin-left: auto; display: inline-flex; gap: 12px; align-items: center; }
 .ct-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
 .ct-assign { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ct-assign form { display: contents; }
