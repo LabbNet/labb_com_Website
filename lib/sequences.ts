@@ -191,15 +191,48 @@ async function sendOne(sendId: string) {
 }
 
 // Sends every sequence email whose day has come. Called alongside scheduled social posts.
+// Daily send cap, to warm up the sending reputation: from the start date, 800 a weekday for 30 days, 1,600 to day 60,
+// 2,400 to day 120, then no cap. Follow-ups (people who already got an email) go first; first emails fill what's left.
+// When the day is full, anything still due moves to the next weekday with the rest of that person's schedule, so
+// their spacing stays the same.
+export const SEND_CAP_START = "2026-12-01";
+export function sendCapFor(now = new Date()) {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const day = Math.floor((Date.parse(today) - Date.parse(SEND_CAP_START)) / 86_400_000);
+  return day < 30 ? 800 : day < 60 ? 1600 : day < 120 ? 2400 : null;
+}
+async function sentToday() {
+  const [r] = await sql()<{ n: number }[]>`select count(*)::int as n from sequence_sends
+    where status in ('sent', 'sending') and sent_at >= (date_trunc('day', now() at time zone 'America/New_York') at time zone 'America/New_York')`;
+  return r?.n ?? 0;
+}
+async function deferDue() {
+  const db = sql();
+  const runs = await db<{ run_id: string }[]>`
+    with d as (select s.run_id, min(s.due_at) as first_due from sequence_sends s join sequence_runs r on r.id = s.run_id
+      where s.status = 'queued' and s.due_at <= now() and not exists (select 1 from email_sequences e where e.slug = r.sequence and e.paused)
+      group by s.run_id)
+    update sequence_sends s set due_at = send_slot(s.due_at + (send_slot(now() + interval '1 day') - d.first_due))
+    from d where s.run_id = d.run_id and s.status = 'queued' returning s.run_id`;
+  const ids = [...new Set(runs.map((r) => r.run_id))];
+  for (const id of ids) await spaceRun(id);
+  if (ids.length) console.log(`[sequences] daily cap reached; ${ids.length} people moved to the next weekday`);
+}
 export async function dispatchSequences(force = false) {
   void force;
   // Weekdays only. Anything due over a weekend waits for Monday.
   if (isWeekendEt(new Date())) return 0;
-  // Paused sequences send nothing.
+  const cap = sendCapFor();
+  let room = 50;
+  if (cap !== null) {
+    room = Math.min(50, cap - (await sentToday()));
+    if (room <= 0) { await deferDue(); return 0; }
+  }
+  // Paused sequences send nothing. Follow-ups first, then first emails, oldest first.
   const due = await sql()<{ id: string }[]>`select s.id from sequence_sends s join sequence_runs r on r.id = s.run_id
     where s.status = 'queued' and s.due_at <= now()
       and not exists (select 1 from email_sequences e where e.slug = r.sequence and e.paused)
-    order by s.due_at limit 50`;
+    order by exists (select 1 from sequence_sends p where p.run_id = s.run_id and p.status = 'sent') desc, s.due_at limit ${room}`;
   for (const d of due) {
     try {
       await sendOne(d.id);
