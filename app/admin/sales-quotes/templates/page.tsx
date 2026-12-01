@@ -24,7 +24,7 @@ export default async function QuoteTemplates({ searchParams }: { searchParams: P
   const KIND: Record<string, string> = { any: "Any quote", clinic: "Clinic quotes", employer: "Employer quotes", custom: "Custom quotes" };
   return (
     <>
-      <AdminBar title="Quote templates" current="/admin/sales-quotes" />
+      <AdminBar title="Quote templates" current="/admin/sales-quotes/templates" />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <p style={{ marginTop: 0 }}><Link href="/admin/sales-quotes">← Quotes</Link></p>

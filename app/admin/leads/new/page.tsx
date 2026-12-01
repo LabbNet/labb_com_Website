@@ -14,7 +14,7 @@ export default async function NewLead() {
   const [team, flash] = await Promise.all([admins(), readFlash()]);
   return (
     <>
-      <AdminBar title="Add a lead" current="/admin/crm" />
+      <AdminBar title="Add a lead" current="/admin/leads/new" />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap" style={{ maxWidth: 820 }}>
           <p><Link href="/admin/crm">← CRM</Link></p>

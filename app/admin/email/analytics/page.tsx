@@ -29,7 +29,7 @@ export default async function EmailAnalytics() {
 
   return (
     <>
-      <AdminBar title="Email analytics" current="/admin/email" />
+      <AdminBar title="Email analytics" current="/admin/email/analytics" />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <p><Link href="/admin/email">← Email</Link></p>

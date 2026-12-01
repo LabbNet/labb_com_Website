@@ -16,7 +16,7 @@ export default async function AdminSignature() {
   ]);
   return (
     <>
-      <AdminBar title="My signature" current="/admin/sales-quotes" />
+      <AdminBar title="My signature" current="/admin/signature" />
       <section className="section" style={{ paddingTop: 28 }}>
         <div className="wrap" style={{ maxWidth: 760 }}>
           <Flash flash={flash} />

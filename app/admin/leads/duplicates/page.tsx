@@ -14,7 +14,7 @@ export default async function Duplicates() {
   const [groups, flash] = await Promise.all([openDupes(60), readFlash()]);
   return (
     <>
-      <AdminBar title="Possible duplicates" current="/admin/leads" />
+      <AdminBar title="Possible duplicates" current="/admin/leads/duplicates" />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <p style={{ marginTop: 0 }}><Link href="/admin/leads">← All leads</Link></p>

@@ -20,7 +20,7 @@ export default async function QuotePrices() {
   ]);
   return (
     <>
-      <AdminBar title="Quote prices" current="/admin/sales-quotes" />
+      <AdminBar title="Quote prices" current="/admin/sales-quotes/prices" />
       <section className="section qb" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <p style={{ marginTop: 0 }}><Link href="/admin/sales-quotes">← Quotes</Link></p>
