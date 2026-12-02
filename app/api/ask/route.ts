@@ -9,7 +9,7 @@ import { linkVisitor } from "@/lib/visitors";
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
 
-// A question from the Ask an Expert page.
+// A question from the Ask Labb page.
 export async function POST(req: Request) {
   const fd = await req.formData();
   if (!(await sameOrigin())) return go(req, "/ask");

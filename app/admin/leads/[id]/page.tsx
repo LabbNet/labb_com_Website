@@ -134,7 +134,7 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
       ["Submitted from", lead.page],
       ["Referrer", lead.referrer],
       ["Campaign", lead.utm ? Object.entries(lead.utm).map(([k, v]) => `${k}=${v}`).join(" ") : ""],
-      ["Newsletter", d.newsletter ? "Yes" : "No"],
+      ["The Labb Report", d.newsletter ? "Yes" : "No"],
       ["Received", fmtDate(lead.created_at) + " ET"],
     ] },
   ];

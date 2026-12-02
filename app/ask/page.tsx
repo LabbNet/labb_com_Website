@@ -8,7 +8,7 @@ import { resources } from "@/lib/resources";
 import { absoluteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Ask an Expert: Drug Testing and Background Screening Answers",
+  title: "Ask Labb: Drug Testing and Background Screening Answers",
   description: "Ask Labb's drug testing experts about test kits, drug panels, cutoffs, policies, collection, background checks and running a testing program. Answers come from the Labb guidebooks.",
   alternates: { canonical: "/ask" },
 };
@@ -38,14 +38,14 @@ export default async function Ask({ searchParams }: { searchParams: Promise<{ se
   return (
     <>
       <PageHero
-        eyebrow="Ask an Expert"
+        eyebrow="Ask Labb"
         title="Ask Labb's drug testing experts"
         lede="Questions about test kits, drug panels, cutoffs, policy, collection or background checks? Ask here. Answers come from the Labb guidebooks and are checked by the Labb team."
         primary={{ href: "#ask", label: "Ask a question" }}
         secondary={{ href: "#answers", label: "Browse answers" }}
         ask={false}
       />
-      <Breadcrumbs items={[{ name: "Ask an Expert", href: "/ask" }]} />
+      <Breadcrumbs items={[{ name: "Ask Labb", href: "/ask" }]} />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap ask-layout">
           <div id="ask">

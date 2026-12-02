@@ -27,7 +27,7 @@ export default async function AskStatus({ params }: { params: Promise<{ token: s
   }
   return (
     <section className="section"><div className="wrap" style={{ maxWidth: 760 }}>
-      <span className="eyebrow">Ask an Expert</span>
+      <span className="eyebrow">Ask Labb</span>
       <h1 style={{ fontSize: "1.8rem", margin: "8px 0 16px" }}>{q.answer && q.status !== "pending" && q.status !== "rejected" ? "Here's your answer" : "Thanks, we've got your question"}</h1>
       <div className="hero-card" style={{ textAlign: "left" }}>
         <p style={{ marginTop: 0 }}><strong>{q.question}</strong></p>

@@ -7,7 +7,7 @@ import { badgeLabel, publishedKits } from "@/lib/kits";
 import { emailLayout, esc, sendMail } from "@/lib/mail";
 import { absoluteUrl } from "@/lib/site";
 
-// Ask an Expert. A question is answered on the spot only when it matches an answer a Labb admin already approved.
+// Ask Labb. A question is answered on the spot only when it matches an answer a Labb admin already approved.
 // Everything else gets a draft (AI when ANTHROPIC_API_KEY is set, otherwise kit data or guidebook passages),
 // waits for a Labb admin, and is emailed to the person once approved.
 
@@ -65,7 +65,7 @@ function kitAnswer(codes: string[], question: string): string | null {
   return parts.join("\n\n");
 }
 
-const RULES = `You answer questions for Labb (Ramsey Diagnostics Corporation d/b/a Labb), a US drug testing company, on its "Ask an Expert" page.
+const RULES = `You answer questions for Labb (Ramsey Diagnostics Corporation d/b/a Labb), a US drug testing company, on its "Ask Labb" page.
 Use only the reference material provided. If it does not answer the question, reply with exactly UNKNOWN.
 Write plain, friendly, accurate text for employers, clinics and testing professionals. Keep it under 220 words unless a list of kits or steps is needed.
 Never use em dashes. Do not name laboratories, lab partners or background check providers (citing a published industry statistic by its source is fine).
@@ -158,9 +158,9 @@ export const AUTO_DISCLAIMER = "This answer was generated automatically from inf
 export async function emailTeamNewQuestion(q: { id: string; question: string; name: string | null; email: string | null; company: string | null }) {
   const to = ASK_NOTIFY();
   const link = absoluteUrl("/admin/ask");
-  await sendMail(to, `Ask an Expert: question needs an answer`,
+  await sendMail(to, `Ask Labb: question needs an answer`,
     emailLayout("A question needs an answer", `<p><strong>${esc(q.question)}</strong></p><p>${esc([q.name, q.company, q.email].filter(Boolean).join(" · "))}</p><p>Labb.com and the guidebooks don't answer this one. Write the answer and approve it; it goes to the person and is used for anyone who asks the same thing.</p>`, { href: link, label: "Answer the question" }),
-    `New Ask an Expert question:\n\n${q.question}\n\n${[q.name, q.company, q.email].filter(Boolean).join(" · ")}\n\nReview: ${link}`, { replyTo: q.email || undefined });
+    `New Ask Labb question:\n\n${q.question}\n\n${[q.name, q.company, q.email].filter(Boolean).join(" · ")}\n\nReview: ${link}`, { replyTo: q.email || undefined });
 }
 
 // Turns an answer into clean email HTML: paragraphs, bulleted lists, and short link labels instead of raw URLs.

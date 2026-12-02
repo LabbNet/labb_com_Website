@@ -12,9 +12,9 @@ export const CHANNELS = [
   { id: "facebook", label: "Facebook" },
   { id: "x", label: "X" },
   { id: "instagram", label: "Instagram" },
-  { id: "nl-employers", label: "Newsletter: employers" },
-  { id: "nl-clinics", label: "Newsletter: clinics" },
-  { id: "nl-cpp", label: "Newsletter: CPP members" },
+  { id: "nl-employers", label: "The Labb Report: employers" },
+  { id: "nl-clinics", label: "The Labb Report: clinics" },
+  { id: "nl-cpp", label: "The Labb Report: CPP members" },
 ] as const;
 const NEWSLETTERS: Record<string, "employers" | "clinics" | "cpp"> = { "nl-employers": "employers", "nl-clinics": "clinics", "nl-cpp": "cpp" };
 export type Channel = (typeof CHANNELS)[number]["id"];
@@ -90,7 +90,7 @@ async function postNewsletter(a: ArticleRow, adminId: string | null, audience: "
   const link = absoluteUrl(`/news/${a.slug}?utm_source=newsletter&utm_medium=email&utm_campaign=article`);
   const cover = a.cover_type ? `<p><a href="${link}"><img src="${absoluteUrl(`/api/articles/${a.id}/cover`)}" alt="" width="560" style="width:100%;max-width:560px;height:auto;border-radius:8px"></a></p>` : "";
   const intro = renderBody(a.body).split("\n").slice(0, 3).join("\n");
-  const html = `${cover}<h1 style="font-size:24px;line-height:30px;margin:0 0 12px">${a.title.replace(/</g, "&lt;")}</h1>${intro}
+  const html = `<p style="font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#CF743C;font-weight:bold;margin:0 0 14px">The Labb Report</p>${cover}<h1 style="font-size:24px;line-height:30px;margin:0 0 12px">${a.title.replace(/</g, "&lt;")}</h1>${intro}
     <p style="margin:24px 0"><a href="${link}" style="background:#CF743C;color:#fff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px;display:inline-block">Read the full article</a></p>`;
   const db = sql();
   const [c] = await db<Campaign[]>`

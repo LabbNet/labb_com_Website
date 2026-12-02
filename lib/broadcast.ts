@@ -10,14 +10,14 @@ export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-l
 export type ListAudience = "employers" | "delivery" | "clinics" | "fastest-labs" | "treatment" | "corrections";
 export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   cpp: { label: "CPP members", why: "You're receiving this because you're a member of the Labb Channel Partner Program." },
-  employers: { label: "Employer newsletter (includes delivery companies)", why: "You're receiving this because you're on the Labb newsletter list for employers." },
+  employers: { label: "The Labb Report: employers (includes delivery companies)", why: "You're receiving this because you subscribed to The Labb Report for employers." },
   delivery: { label: "Delivery companies only (DSPs and freight partners)", why: "You're receiving this because your company is on the Labb list for delivery and freight companies." },
-  clinics: { label: "Clinic newsletter (without Fastest Labs)", why: "You're receiving this because you joined the Labb newsletter for clinics and collection sites at labb.com." },
+  clinics: { label: "The Labb Report: clinics (without Fastest Labs)", why: "You're receiving this because you subscribed to The Labb Report for clinics and collection sites at labb.com." },
   "fastest-labs": { label: "Fastest Labs locations", why: "You're receiving this because your location is a Labb clinic contact." },
   "clinics-all": { label: "Clinics and Fastest Labs", why: "You're receiving this because you're on the Labb list for clinics and collection sites." },
-  treatment: { label: "Treatment center newsletter", why: "You're receiving this because you joined the Labb newsletter for treatment and recovery programs." },
-  corrections: { label: "Corrections newsletter", why: "You're receiving this because you joined the Labb newsletter for corrections agencies." },
-  newsletter: { label: "All newsletter subscribers (old list)", why: "You're receiving this because you subscribed to Labb updates at labb.com." },
+  treatment: { label: "The Labb Report: treatment centers", why: "You're receiving this because you subscribed to The Labb Report for treatment and recovery programs." },
+  corrections: { label: "The Labb Report: corrections", why: "You're receiving this because you subscribed to The Labb Report for corrections agencies." },
+  newsletter: { label: "All Labb Report subscribers (old list)", why: "You're receiving this because you subscribed to The Labb Report at labb.com." },
   sequences: { label: "Guidebook emails", why: "You're receiving this because a Labb guidebook was shared with you." },
 };
 // The lists offered when composing an email. "newsletter" is kept only for older campaigns.

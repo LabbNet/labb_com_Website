@@ -30,7 +30,7 @@ export function PageHero({
   aside?: React.ReactNode;
   tone?: "po" | "md";
   art?: boolean;
-  ask?: boolean; // the Ask an Expert band under the hero (off on the Ask an Expert page itself)
+  ask?: boolean; // the Ask Labb band under the hero (off on the Ask Labb page itself)
 }) {
   if (!image && !aside && !tone && art) image = READER;
   const side = aside || image;

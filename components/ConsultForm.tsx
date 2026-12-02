@@ -188,7 +188,7 @@ export function ConsultForm({ variant, title, subtitle, submitLabel, industry, s
                 {errors.segment && <span className="err">{errors.segment}</span>}
               </div>
             )}
-            <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me the Labb newsletter</label>
+            <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me The Labb Report</label>
             <div className="hp" aria-hidden="true"><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
           </div>
           <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: 20 }} disabled={sending}>{sending ? "Saving..." : "Continue"}</button>

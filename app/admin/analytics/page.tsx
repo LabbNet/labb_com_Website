@@ -203,7 +203,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
                 <Delta now={fNow.forms} before={fPrev.forms} />
               </div>
               <div className="an-kpi">
-                <span className="an-kpi-label">Leads (not newsletter)</span>
+                <span className="an-kpi-label">Leads (not Labb Report sign-ups)</span>
                 <strong>{num(fNow.leads)}</strong>
                 <Delta now={fNow.leads} before={fPrev.leads} />
               </div>

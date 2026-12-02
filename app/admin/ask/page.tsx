@@ -5,7 +5,7 @@ import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import type { AskRow } from "@/lib/ask";
 import { sql } from "@/lib/db";
 
-export const metadata: Metadata = { title: "Ask an Expert", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Ask Labb", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 const TABS: [string, string][] = [["review", "To review"], ["auto", "Answered from guidebooks"], ["approved", "Approved"], ["matched", "Repeat questions"], ["rejected", "Not answered"]];
@@ -32,12 +32,12 @@ export default async function AdminAsk({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <AdminBar title="Ask an Expert" current="/admin/ask" />
+      <AdminBar title="Ask Labb" current="/admin/ask" />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <Flash flash={flash} />
           <div className="ask-admin-head">
-            <h1 style={{ fontSize: "1.8rem", margin: 0 }}>Ask an Expert</h1>
+            <h1 style={{ fontSize: "1.8rem", margin: 0 }}>Ask Labb</h1>
             <Link href="/ask" target="_blank">View the public page</Link>
           </div>
           <p style={{ marginTop: 6 }}>Questions the guidebooks, labb.com or the kit data answer go out right away and land in Answered from guidebooks, where you can spot-check them and publish the good ones on labb.com. Only questions the system can&apos;t answer wait in To review: write or edit the answer and approve it. Every answer, automatic or approved, is reused right away for anyone who asks the same thing.{!process.env.ANTHROPIC_API_KEY && <strong> AI drafting is off until ANTHROPIC_API_KEY is set in Render; until then drafts come from kit data or the closest guidebook passages.</strong>}</p>
@@ -123,7 +123,7 @@ export default async function AdminAsk({ searchParams }: { searchParams: Promise
               <input name="question" required minLength={8} maxLength={1000} placeholder="Question" className="ask-q-input" aria-label="Question" />
               <textarea name="answer" required rows={7} maxLength={8000} placeholder="Answer" aria-label="Answer" />
               <label className="ask-pub"><input type="checkbox" name="publish" value="1" defaultChecked /> Publish on labb.com</label>
-              <button className="btn btn-primary" type="submit" style={{ justifySelf: "start" }}>Add to Ask an Expert</button>
+              <button className="btn btn-primary" type="submit" style={{ justifySelf: "start" }}>Add to Ask Labb</button>
             </form>
           </details>
         </div>

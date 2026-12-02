@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { guidebooksFor, type Source } from "@/lib/ask";
 
-// After an Ask an Expert answer that came from a guidebook: recommend that guidebook.
+// After an Ask Labb answer that came from a guidebook: recommend that guidebook.
 export function AskGuidebooks({ sources }: { sources: Source[] | null | undefined }) {
   const books = guidebooksFor(sources);
   if (!books.length) return null;

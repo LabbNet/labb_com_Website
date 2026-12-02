@@ -31,7 +31,7 @@ export function SendPanel({ id, channels, defaultMessage, live, socialReady, has
           ))}
         </div>
       </fieldset>
-      {!socialReady && <p className="fine" style={{ textAlign: "left", color: "#9a4f1f" }}>Social posting isn&apos;t connected yet (SOCIAL_WEBHOOK_URL). The newsletter works now.</p>}
+      {!socialReady && <p className="fine" style={{ textAlign: "left", color: "#9a4f1f" }}>Social posting isn&apos;t connected yet (SOCIAL_WEBHOOK_URL). The Labb Report works now.</p>}
       <div className="field">
         <label htmlFor="sp-msg">Post text</label>
         <textarea id="sp-msg" name="message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={3000} rows={5} />

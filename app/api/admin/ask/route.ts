@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import { logLeadEvent } from "@/lib/leads";
 
-// Review actions for Ask an Expert (Labb admins).
+// Review actions for Ask Labb (Labb admins).
 export async function POST(req: Request) {
   const me = await currentMember();
   if (!me || me.role !== "admin") return go(req, "/admin-login");
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     if (action === "approve" && row.email && !row.emailed_at) {
       sent = await emailAnswer(row);
       if (sent) await db`update ask_questions set emailed_at = now() where id = ${id}`;
-      if (row.lead_id) await logLeadEvent(row.lead_id, "emailed", `To ${row.email}. Subject: Ask an Expert answer\n\n${row.question}\n\n${answer}`.slice(0, 4000), { id: me.id, name: me.name });
+      if (row.lead_id) await logLeadEvent(row.lead_id, "emailed", `To ${row.email}. Subject: Ask Labb answer\n\n${row.question}\n\n${answer}`.slice(0, 4000), { id: me.id, name: me.name });
     }
     await flash(action === "update" ? "Answer updated." : q.status === "auto" ? `Approved${publish ? " and published on labb.com" : ""}.` : `Approved${publish ? " and published" : " (kept private)"}.${row.email ? (sent ? ` Emailed to ${row.email}.` : row.emailed_at ? "" : " The email didn't send; check the email settings.") : ""} Future matching questions get this answer right away.`, action === "approve" && row.email && !sent && !row.emailed_at ? "error" : "ok");
     return go(req, `${back}#q-${id}`);

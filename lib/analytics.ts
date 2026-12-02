@@ -112,7 +112,7 @@ export const FORM_LABELS: Record<string, string> = {
   handbook: "Guidebook and drug profile downloads",
   sample: "Sample request",
   "certification-waitlist": "Certification waitlist",
-  newsletter: "Newsletter",
+  newsletter: "The Labb Report",
   "quick-test": "Quick Test order",
   "cpp-application": "CPP application",
   "partner-added": "Added by a CPP member",

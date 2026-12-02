@@ -109,7 +109,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
         <div className="wrap">
           <Flash flash={flash} />
           <div className="leads-head">
-            <p className="lede" style={{ margin: 0, maxWidth: 760 }}>Opt-in contacts from HubSpot and the Labb Station platform. Uploads land in Pending, or straight on a list you choose; put each company on the right newsletter list. Unsubscribes always apply.</p>
+            <p className="lede" style={{ margin: 0, maxWidth: 760 }}>Opt-in contacts from HubSpot and the Labb Station platform. Uploads land in Pending, or straight on a list you choose; put each company on the right Labb Report list. Unsubscribes always apply.</p>
           </div>
 
           <details className="hero-card" open={!n("pending") && !LISTS.some((l) => n(l))} style={{ marginBottom: 24 }}>
@@ -130,14 +130,14 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               </div>
               <button className="btn btn-primary" type="submit">Upload</button>
             </form>
-            <p className="fine" style={{ margin: "10px 0 0" }}><strong>Clinic locations (no marketing)</strong> never receive newsletters. Use it for clinics that haven&apos;t opted in and for lab sites such as Quest and LabCorp; rows there may have no email if they include Company and Address. Only upload people who opted in to Labb email. Every upload is checked against existing contacts by email, so nobody is added twice; contacts already sorted onto a list keep their list.</p>
+            <p className="fine" style={{ margin: "10px 0 0" }}><strong>Clinic locations (no marketing)</strong> never receive The Labb Report. Use it for clinics that haven&apos;t opted in and for lab sites such as Quest and LabCorp; rows there may have no email if they include Company and Address. Only upload people who opted in to Labb email. Every upload is checked against existing contacts by email, so nobody is added twice; contacts already sorted onto a list keep their list.</p>
           </details>
 
           {(() => {
             // Two levels: the group first, then the lists inside it.
             const groups: { key: string; label: string; tabs: [string, string][] }[] = [
               { key: "sort", label: "To sort", tabs: [["pending", "Pending"], ["ignored", "Not added"]] },
-              { key: "lists", label: "Newsletter lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
+              { key: "lists", label: "The Labb Report lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
               { key: "locations", label: "No marketing", tabs: [["clinic-locations", "Clinic locations"]] },
               { key: "block", label: "Do not send", tabs: [["donotsend", "Do not send"]] },
             ];
@@ -158,8 +158,8 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                     </Link>
                   ))}
                 </nav>
-                {cur.key === "block" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Addresses that get no Labb marketing email at all: no newsletters, CPP mailings or guidebook series. Includes people who unsubscribed.</p>}
-                {cur.key === "locations" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Clinics that never receive newsletters, including lab sites such as Quest and LabCorp.</p>}
+                {cur.key === "block" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Addresses that get no Labb marketing email at all: no Labb Report, CPP mailings or guidebook series. Includes people who unsubscribed.</p>}
+                {cur.key === "locations" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Clinics that never receive The Labb Report, including lab sites such as Quest and LabCorp.</p>}
                 {(view === "clinics" || view === "clinic-locations") && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Locations here with a company name and street address appear in the Quick Test collection site finder, by name and address only. Use Hide from Quick Test for any that shouldn&apos;t.</p>}
               </div>
             );

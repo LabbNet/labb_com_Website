@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t"><title id="t">Ask Labb</title>
+<!-- backdrop -->
+<circle cx="250" cy="282" r="188" fill="#F8DCC8"/>
+<circle cx="250" cy="282" r="188" fill="none" stroke="#CF743C" stroke-width="16"/>
+<!-- sparkle and dots -->
+<path d="M120 208l6 16 16 6-16 6-6 16-6-16-16-6 16-6z" fill="#CF743C"/>
+<circle cx="140" cy="275" r="7" fill="#CF743C" opacity=".75"/>
+<circle cx="163" cy="248" r="4" fill="#CF743C" opacity=".75"/>
+<circle cx="392" cy="318" r="8" fill="#CF743C" opacity=".75"/>
+<!-- flask: white gap, outline, liquid -->
+<defs>
+  <path id="flask" d="M196 118h80M210 118v118L102 418a30 30 0 0 0 26 44h228a30 30 0 0 0 26-44L262 236V118"/>
+  <clipPath id="inside"><path d="M210 118v118L102 418a30 30 0 0 0 26 44h228a30 30 0 0 0 26-44L262 236V118z"/></clipPath>
+</defs>
+<use href="#flask" fill="#fff" stroke="#fff" stroke-width="40" stroke-linejoin="round" stroke-linecap="round"/>
+<g clip-path="url(#inside)">
+  <rect x="80" y="100" width="340" height="380" fill="#fff"/>
+  <path d="M60 300c40-22 80-14 118-6s86 14 124-4 80-14 120 6V480H60z" fill="#E0874B"/>
+  <path d="M60 320c40-16 84-10 122-2s84 10 120-6 78-10 120 8V480H60z" fill="#CF743C"/>
+</g>
+<use href="#flask" fill="none" stroke="#404951" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+<!-- rising bubbles inside neck -->
+<circle cx="232" cy="196" r="5" fill="#CF743C"/>
+<circle cx="242" cy="250" r="6" fill="#CF743C"/>
+
+<!-- people, white line art -->
+<g fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(242 452) scale(.74) translate(-242 -456)">
+  <!-- worker with hard hat -->
+  <path d="M140 330a32 32 0 0 1 64 0z"/><path d="M134 330h76"/><path d="M172 298v-6M160 300l-2-6M184 300l2-6"/>
+  <path d="M146 332c0 22 12 38 26 38s26-16 26-38"/>
+  <path d="M120 418v-12c0-16 12-26 30-30l22 10 22-10c18 4 30 14 30 30v12"/>
+  <!-- nurse -->
+  <path d="M286 318l-6-22c22-10 48-10 70 0l-6 22c-18-8-40-8-58 0z"/><path d="M315 300v10M310 305h10"/>
+  <path d="M290 322c-4 30 2 48 25 50s30-20 25-50"/>
+  <path d="M286 340c-2 16-6 28-12 34M344 340c2 16 6 28 12 34"/>
+  <path d="M276 418v-12c0-16 12-26 30-30l9 12 9-12c18 4 30 14 30 30v12"/>
+  <!-- center person -->
+  <path d="M220 372c0-24 14-38 30-38s30 14 30 38c0 22-14 38-30 38s-30-16-30-38z"/>
+  <path d="M222 366c10 2 26-4 34-14 4 8 14 14 24 14"/>
+  <path d="M190 456v-10c0-18 14-30 34-34l26 14 26-14c20 4 34 16 34 34v10"/>
+</g>
+<!-- bubble above flask -->
+<circle cx="226" cy="74" r="24" fill="#CF743C" stroke="#fff" stroke-width="8"/>
+<circle cx="218" cy="66" r="6" fill="#fff" opacity=".85"/>
+<circle cx="266" cy="40" r="7" fill="#F2B48C"/>
+<circle cx="250" cy="108" r="6" fill="#CF743C"/>
+<!-- speech bubble -->
+<path d="M392 58a94 94 0 1 1-42 178l-46 22 18-44A94 94 0 0 1 392 58z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/>
+<path d="M392 58a94 94 0 1 1-42 178l-46 22 18-44A94 94 0 0 1 392 58z" fill="#fff" stroke="#404951" stroke-width="14" stroke-linejoin="round"/>
+<path d="M362 124a31 31 0 1 1 46 27c-11 7-16 13-16 26v7" fill="none" stroke="#CF743C" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="392" cy="214" r="13" fill="#CF743C"/>
+</svg>

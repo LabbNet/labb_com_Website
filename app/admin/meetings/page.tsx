@@ -134,7 +134,7 @@ export default async function Meetings({ searchParams }: { searchParams: Promise
           )}
 
           <h2 style={{ fontSize: "1.3rem", marginTop: 32 }}>Leads to assign ({toAssign.length})</h2>
-          <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Labb leads from the last 120 days that haven&apos;t been accepted or passed to a CPP member. Newsletter sign-ups and Quick Test orders aren&apos;t listed.</p>
+          <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Labb leads from the last 120 days that haven&apos;t been accepted or passed to a CPP member. The Labb Report sign-ups and Quick Test orders aren&apos;t listed.</p>
           {!toAssign.length ? <p className="fine" style={{ textAlign: "left" }}>Every Labb lead has been accepted or passed to a CPP member.</p> : (
             <div className="hero-card" style={{ overflowX: "auto" }}>
               <table className="meet-table">

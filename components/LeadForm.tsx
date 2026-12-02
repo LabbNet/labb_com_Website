@@ -280,7 +280,7 @@ function SingleStepForm({ variant, title, subtitle, submitLabel, resource, indus
         )}
           </>
         )}
-        <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me the Labb newsletter</label>
+        <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me The Labb Report</label>
         <div className="hp" aria-hidden="true">
           <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
         </div>

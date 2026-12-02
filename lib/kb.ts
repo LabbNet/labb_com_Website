@@ -6,7 +6,7 @@ import { listArticles } from "@/lib/articles";
 import { drugProfiles } from "@/lib/drugProfiles";
 import { badgeLabel, publishedKits, type Kit } from "@/lib/kits";
 
-// Knowledge base for Ask an Expert: guidebook and booklet passages (content/kb/chunks.json, built from the PDFs),
+// Knowledge base for Ask Labb: guidebook and booklet passages (content/kb/chunks.json, built from the PDFs),
 // plus every published kit and drug profile, kept in kb_chunks for full-text search.
 
 type Chunk = { id: string; source: string; source_title: string; url: string | null; page: number | null; heading: string | null; body: string };

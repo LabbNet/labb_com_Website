@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 
-// Floating "Ask an Expert" button, bottom right on public pages. Opens a small panel that posts to /api/ask
-// (the same flow as the Ask an Expert page: instant answer when Labb's content covers it, otherwise reviewed).
+// Floating "Ask Labb" button, bottom right on public pages. Opens a small panel that posts to /api/ask
+// (the same flow as the Ask Labb page: instant answer when Labb's content covers it, otherwise reviewed).
 const HIDE = ["/admin", "/members", "/reads", "/learn", "/ask", "/meet", "/schedule", "/login", "/admin-login", "/forgot-password", "/reset-password", "/contract", "/account"];
 
 export function AskWidget() {
@@ -29,8 +29,9 @@ export function AskWidget() {
       {open && (
         <div className="askw-panel" ref={panel} role="dialog" aria-modal="false" aria-labelledby="askw-title">
           <div className="askw-head">
-            <div>
-              <strong id="askw-title">Ask an Expert</strong>
+            <img src="/img/ask-labb-icon.svg" alt="" width={40} height={40} className="askw-head-ico" />
+            <div style={{ flex: 1 }}>
+              <strong id="askw-title">Ask Labb</strong>
               <span>Drug testing questions, answered from the Labb guidebooks</span>
             </div>
             <button type="button" className="askw-x" onClick={() => setOpen(false)} aria-label="Close">×</button>
@@ -46,13 +47,13 @@ export function AskWidget() {
           </form>
         </div>
       )}
-      <button ref={button} type="button" className="askw-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? "Close Ask an Expert" : "Ask an Expert"}>
+      <button ref={button} type="button" className="askw-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? "Close Ask Labb" : "Ask Labb"}>
         {open ? (
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
         ) : (
           <>
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z" /><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.4M12 16.6h.01" /></svg>
-            <span>Ask an Expert</span>
+            <span className="askw-ico"><img src="/img/ask-labb-icon.svg" alt="" width={34} height={34} /></span>
+            <span>Ask Labb</span>
           </>
         )}
       </button>

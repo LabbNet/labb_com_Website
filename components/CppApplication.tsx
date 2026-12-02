@@ -136,7 +136,7 @@ export function CppApplication() {
           <input type="checkbox" name="wantsAgreement" defaultChecked style={{ marginTop: 3 }} />
           <span>Send me the Channel Partner Program Agreement to review and sign.</span>
         </label>
-        <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me the Labb newsletter</label>
+        <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me The Labb Report</label>
         <div className="hp" aria-hidden="true">
           <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
         </div>

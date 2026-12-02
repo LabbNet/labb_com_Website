@@ -164,7 +164,7 @@ function rows(lead: Lead): [string, string | undefined][] {
     ["Business type", lead.clinicType],
     ...detailRows(lead.details),
     ["Send CPP agreement", lead.type === "cpp-application" ? (lead.wantsAgreement ? "YES, send the agreement" : "No, wants a call first") : undefined],
-    ["Newsletter", lead.newsletter ? "Yes" : "No"],
+    ["The Labb Report", lead.newsletter ? "Yes" : "No"],
     ["Message", lead.message],
     ["Page", lead.page],
     ["Referrer", lead.referrer],

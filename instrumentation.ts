@@ -3,7 +3,7 @@
 // can't send duplicates.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || !process.env.DATABASE_URL) return;
-  // Ask an Expert knowledge base: load guidebook passages, kits and drug profiles when they change.
+  // Ask Labb knowledge base: load guidebook passages, kits and drug profiles when they change.
   const { syncKb } = await import("@/lib/kb");
   setTimeout(() => syncKb(), 5_000);
   setInterval(() => syncKb(), 60 * 60_000); // picks up new and edited articles

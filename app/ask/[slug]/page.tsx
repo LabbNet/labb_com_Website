@@ -19,7 +19,7 @@ async function load(slug: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const q = await load((await params).slug);
-  if (!q) return { title: "Ask an Expert" };
+  if (!q) return { title: "Ask Labb" };
   const desc = q.answer!.replace(/\s+/g, " ").slice(0, 155);
   return { title: q.question.slice(0, 90), description: desc, alternates: { canonical: `/ask/${q.slug}` }, openGraph: { title: q.question, description: desc, type: "article" } };
 }
@@ -35,9 +35,9 @@ export default async function AskAnswer({ params, searchParams }: { params: Prom
     <>
       <section className="section" style={{ paddingTop: 28 }}>
         <div className="wrap" style={{ maxWidth: 860 }}>
-          <Breadcrumbs items={[{ name: "Ask an Expert", href: "/ask" }, { name: q.question.slice(0, 60), href: `/ask/${q.slug}` }]} />
+          <Breadcrumbs items={[{ name: "Ask Labb", href: "/ask" }, { name: q.question.slice(0, 60), href: `/ask/${q.slug}` }]} />
           {asked && <p className="form-ok" role="status">We&apos;ve answered a question like yours before. Here&apos;s the answer from the Labb team.</p>}
-          <span className="eyebrow">Ask an Expert</span>
+          <span className="eyebrow">Ask Labb</span>
           <h1 style={{ fontSize: "clamp(1.7rem, 3.4vw, 2.4rem)", margin: "8px 0 18px" }}>{q.question}</h1>
           <div className="ask-answer">
             <span className="ask-by">Answered by the Labb team{q.reviewed_at ? ` · ${new Date(q.reviewed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" })}` : ""}</span>

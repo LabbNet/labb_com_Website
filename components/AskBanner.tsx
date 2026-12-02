@@ -1,10 +1,11 @@
-// Slim Ask an Expert band under the hero on inner pages: a question box that opens Ask an Expert with the question filled in.
+// Slim Ask Labb band under the hero on inner pages: a question box that opens Ask Labb with the question filled in.
 export function AskBanner() {
   return (
-    <section className="ask-band" aria-label="Ask an Expert">
+    <section className="ask-band" aria-label="Ask Labb">
       <div className="wrap ask-band-in">
         <div className="ask-band-text">
-          <span className="ask-band-kicker">Ask an Expert</span>
+          <img src="/img/ask-labb-icon.svg" alt="" width={52} height={52} className="ask-band-ico" />
+          <span className="ask-band-kicker">Ask Labb</span>
           <p><strong>Got a day-to-day drug testing or screening question?</strong> Ask it on labb.com. Free answers from the Labb guidebooks, any time, for employers, clinics, TPAs and everyone in between.</p>
         </div>
         <form action="/ask" method="get" className="ask-band-form">
