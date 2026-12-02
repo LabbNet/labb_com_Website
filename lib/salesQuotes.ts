@@ -457,29 +457,34 @@ function termNote(q: SalesQuote, lead: LeadRow, t: ReturnType<typeof totals>) {
 
 
 // ---- Product modules ----
-// One section per kit series on the quote (UA cups, OR swabs, OraFlo): each kit with its drugs and this quote's
-// price, then that series' procedure card. Filled into {{product_modules}}; nothing shows when the quote has no kits.
-const SERIES_INFO: Record<Kit["series"], { title: string; intro: string; card: { title: string; images: { src: string; alt: string }[] } }> = {
+// One compact page per kit series on the quote (UA cups, OR swabs, OraFlo): a one line intro, a table of the kits
+// with this quote's prices, how the test runs in three steps, and the procedure card as a thumbnail.
+// Filled into {{product_modules}}; nothing shows when the quote has no kits.
+type SeriesInfo = { title: string; intro: string; includes: string; steps: string[]; cards: { src: string; alt: string }[] };
+const SERIES_INFO: Record<Kit["series"], SeriesInfo> = {
   "UA Series": {
-    title: "UA Series eTest Cups, urine",
-    intro: "UA Series eTest Cups are rapid urine test cups read by Labb Station. Every non-negative result goes to the laboratory from the app with Send to Lab.",
-    card: { title: "How to run a UA Series eTest Cup", images: [{ src: "/quote-assets/69a15387104efe7d1d8e.png", alt: "UA Series eTest Cup procedure card (UA:06B shown)" }] },
+    title: "UA Series eTest Cups",
+    intro: "Rapid urine test cups read by Labb Station.",
+    includes: "Rapid test, lab confirmation and MRO review. Sold 25 per box.",
+    steps: ["Collect the specimen in the cup and cap it.", "Read the cup with Labb Station.", "Send any non-negative result to the lab from the app with Send to Lab."],
+    cards: [{ src: "/quote-assets/69a15387104efe7d1d8e.png", alt: "UA Series eTest Cup procedure card" }],
   },
   "OR Series": {
-    title: "OR Series eTest Swabs, oral fluid",
-    intro: "OR Series eTest Swabs are rapid oral fluid tests with observed collection, read by Labb Station. Every non-negative result goes to the laboratory from the app with Send to Lab.",
-    card: { title: "How to run an OR Series eTest Swab", images: [{ src: "/kits/or-06a/or-06a-etest-swab-oral-fluid-drug-test-procedure-card.webp", alt: "OR Series eTest Swab procedure card" }] },
+    title: "OR Series eTest Swabs",
+    intro: "Rapid oral fluid tests with observed collection, read by Labb Station.",
+    includes: "Rapid test, lab confirmation and MRO review. Sold 25 per box.",
+    steps: ["Swab the mouth for 2 to 3 minutes until the sponge is saturated.", "Cap the collector and read it with Labb Station at 3 to 10 minutes.", "Send any non-negative result to the lab from the app with Send to Lab."],
+    cards: [{ src: "/kits/or-06a/or-06a-etest-swab-oral-fluid-drug-test-procedure-card.webp", alt: "OR Series eTest Swab procedure card" }],
   },
   "ORF Series": {
-    title: "OraFlo ORF:31C, oral fluid with True Privacy",
-    intro: "OraFlo is an oral fluid test with True Privacy technology: drug names are masked on the device and decoded privately by Labb Station. Non-negative results are confirmed with a Quantisal sample sent to the laboratory.",
-    card: {
-      title: "How to run OraFlo: screen, then confirm",
-      images: [
-        { src: "/kits/orf-31c/oraflo-orf-31c-procedure-card-screen.webp", alt: "OraFlo procedure card, side 1: screen" },
-        { src: "/kits/orf-31c/oraflo-orf-31c-procedure-card-confirm.webp", alt: "OraFlo procedure card, side 2: confirm with Quantisal" },
-      ],
-    },
+    title: "OraFlo with True Privacy",
+    intro: "Oral fluid test with drug names masked on the device and decoded privately by Labb Station.",
+    includes: "Rapid test, lab confirmation and MRO review. Alcohol is tested separately. Sold 25 per box.",
+    steps: ["Label the kit, swab, check the volume, then insert, press and slide.", "Read and scan with Labb Station.", "For a non-negative screen, collect a Quantisal sample, seal the vial and send it to the lab."],
+    cards: [
+      { src: "/kits/orf-31c/oraflo-orf-31c-procedure-card-screen.webp", alt: "OraFlo procedure card, side 1: screen" },
+      { src: "/kits/orf-31c/oraflo-orf-31c-procedure-card-confirm.webp", alt: "OraFlo procedure card, side 2: confirm" },
+    ],
   },
 };
 const SERIES_ORDER: Kit["series"][] = ["UA Series", "OR Series", "ORF Series"];
@@ -498,26 +503,24 @@ export function productModules(items: QuoteItem[]) {
     const g = groups.get(series);
     if (!g?.length) continue;
     const info = SERIES_INFO[series];
-    const kitCards = g.map(({ kit, item }) => `<div class="card">
-  <div class="micro">${esc(kit.series)} · ${esc(kit.specimen)} · ${kit.drugCount} drugs</div>
-  <h2>${esc(kit.code)} ${esc(kit.name.replace(kit.code, "").trim())}</h2>
-  <p style="margin:2pt 0 0;font-size:8.4pt">${esc(kit.drugs.map((d) => d.code).join(", "))}</p>
-  <div class="feat">
-    <div><span class="k">Price per test</span><span class="v">${item.unit_cents > 0 ? money(item.unit_cents) : "See pricing"}</span></div>
-    <div><span class="k">Box price</span><span class="v">${item.unit_cents > 0 ? money(item.unit_cents * KIT_BOX) : "See pricing"}</span></div>
-    <div><span class="k">Packaging</span><span class="v">Sold ${KIT_BOX}/bx</span></div>
-    <div><span class="k">Includes</span><span class="v sm">Rapid test, lab confirmation and MRO review${series === "ORF Series" ? ". Alcohol is tested separately" : ""}</span></div>
+    const rows = g.map(({ kit, item }) => `<tr><td><span class="sku">${esc(kit.code)}</span> ${kit.drugCount} panel ${esc(kit.specimen.toLowerCase())}<div class="desc">${esc(kit.drugs.map((d) => d.code).join(", "))}</div></td><td class="num">${item.unit_cents > 0 ? money(item.unit_cents) : "Contact Labb"}</td><td class="num">${item.unit_cents > 0 ? money(item.unit_cents * KIT_BOX) : ""}</td></tr>`).join("");
+    const cards = info.cards.map((c) => `<img src="${c.src}" alt="${esc(c.alt)}" style="width:100%;display:block;border:0.5pt solid #e2e7e7;border-radius:3pt;margin-bottom:5pt">`).join("");
+    pages.push(`<section class="page">
+<div class="card">
+  <div class="micro">Products in this quote</div>
+  <h2>${esc(info.title)}</h2>
+  <p style="margin:0 0 8pt">${esc(info.intro)}</p>
+  <table class="price"><thead><tr><th>Kit and drugs</th><th class="num">Per test</th><th class="num">Per box</th></tr></thead><tbody>${rows}</tbody></table>
+  <p style="margin:6pt 0 0;font-size:7.6pt;color:#6a747c">Includes: ${esc(info.includes)}</p>
+</div>
+<div class="card plain" style="display:grid;grid-template-columns:1fr 42%;gap:14pt;align-items:start">
+  <div>
+    <div class="micro">How it runs</div>
+    <ol style="margin:4pt 0 0;padding-left:14pt;font-size:8.6pt;line-height:1.45">${info.steps.map((t) => `<li style="margin-bottom:4pt">${esc(t)}</li>`).join("")}</ol>
   </div>
-</div>`).join("\n");
-    const imgs = info.card.images.map((im) => `<img src="${im.src}" style="width:100%;display:block;border:0.5pt solid #e2e7e7;border-radius:4pt;margin-top:6pt" alt="${esc(im.alt)}">`).join("");
-    const card = `<div class="card plain">
-  <div class="micro">Procedure card</div>
-  <h2>${esc(info.card.title)}</h2>
-  ${imgs}
-</div>`;
-    const head = `<div class="card plain" style="border-left:3pt solid #CF743C"><div class="micro">Products in this quote</div><h2>${esc(info.title)}</h2><p style="margin:0">${esc(info.intro)}</p></div>`;
-    // Up to two kits share the page with the procedure card; more kits push the card to its own page.
-    pages.push(g.length <= 2 && info.card.images.length === 1 ? `<section class="page">\n${head}\n${kitCards}\n${card}\n</section>` : `<section class="page">\n${head}\n${kitCards}\n</section>\n<section class="page">\n${card}\n</section>`);
+  <div><div class="micro">Procedure card</div>${cards}</div>
+</div>
+</section>`);
   }
   return pages.join("\n");
 }
