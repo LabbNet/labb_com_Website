@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="t"><title id="t">Oral fluid drug test lab confirmation, per drug</title>
+<rect width="240" height="240" rx="36" fill="#F4F5F6"/>
+<!-- collection tube with collector -->
+<rect x="58" y="44" width="40" height="22" rx="6" fill="#CF743C"/>
+<rect x="60" y="64" width="36" height="118" rx="10" fill="#fff" stroke="#404951" stroke-width="7"/>
+<path d="M66 140h24v30a6 6 0 0 1-6 6h-12a6 6 0 0 1-6-6z" fill="#E9B48F"/>
+<path d="M78 74v58" stroke="#404951" stroke-width="5" stroke-linecap="round"/>
+<rect x="70" y="122" width="16" height="22" rx="4" fill="#404951"/>
+<!-- lab flask -->
+<path d="M150 58h36M158 58v40l-30 58a14 14 0 0 0 12 20h56a14 14 0 0 0 12-20l-30-58V58" fill="#fff" stroke="#404951" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M140 142h72l10 20a8 8 0 0 1-7 11h-78a8 8 0 0 1-7-11z" fill="#CF743C"/>
+<!-- check -->
+<circle cx="190" cy="186" r="26" fill="#CF743C" stroke="#F4F5F6" stroke-width="6"/>
+<path d="M178 186l9 9 16-18" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

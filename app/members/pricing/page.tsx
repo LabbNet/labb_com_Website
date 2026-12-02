@@ -1,4 +1,5 @@
 import { sql } from "@/lib/db";
+import { itemImage } from "@/lib/supplies";
 import { currentMember } from "@/lib/auth";
 import { fmtDate } from "@/lib/admin";
 import { money, PRICE_CATEGORIES, productImage, productKit, productLink, WALK_IN_SHARE, type PriceItem } from "@/lib/cppPricing";
@@ -95,11 +96,13 @@ async function DrugPricing() {
                     const none = [i.sl1_cents, i.sl1_msrp_cents, i.sl3_cents, i.sl3_msrp_cents, i.online_cents].every((c) => c == null);
                     const link = productLink(i);
                     const kit = productKit(link);
-                    const img = productImage(link);
+                    // Kits show their product photo; software shows its logo; supplies and lab services their photo or icon.
+                    const own = productKit(link) ? null : itemImage(i);
+                    const img = own?.image ?? productImage(link);
                     return (
                       <div key={i.id} className="price-card">
                         <div className="pc-media">
-                          {img ? <img src={img} alt="" loading="lazy" /> : <span className="pc-media-ph" aria-hidden="true">{c.label.split(" ")[0]}</span>}
+                          {img ? <img src={img} alt={own?.alt ?? ""} loading="lazy" /> : <span className="pc-media-ph" aria-hidden="true">{c.label.split(" ")[0]}</span>}
                         </div>
                         <div className="pc-info">
                           <div className="pc-title">

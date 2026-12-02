@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SUPPLIES } from "@/lib/supplies";
 import { AskBanner } from "@/components/AskBanner";
 import { Breadcrumbs, CtaBand, JsonLd } from "@/components/ui";
 import Image from "next/image";
@@ -68,6 +69,24 @@ export default function Page() {
               test. Oral fluid cutoffs are much lower than urine because drug levels in saliva are lower.
             </p>
             <KitMatrix kits={[...publishedKits].sort((a, b) => ["UA Series", "OR Series", "ORF Series"].indexOf(a.series) - ["UA Series", "OR Series", "ORF Series"].indexOf(b.series))} />
+          </div>
+          <div id="supplies" style={{ marginTop: 72, scrollMarginTop: 120 }}>
+            <span className="eyebrow">Testing supplies</span>
+            <h2>Alcohol screens and confirmation collection</h2>
+            <p className="intro">Supplies that complete a testing program: a saliva alcohol screen, and the collection device that sends an oral fluid confirmation sample to the lab.</p>
+            <div className="supply-grid">
+              {SUPPLIES.map((s) => (
+                <div key={s.slug} id={s.slug} className="card supply-card">
+                  <div className="supply-media"><Image src={s.image} alt={s.alt} width={s.w} height={s.h} sizes="(max-width: 800px) 40vw, 200px" /></div>
+                  <div>
+                    <h3>{s.name}</h3>
+                    <p className="fine" style={{ margin: "0 0 8px", textAlign: "left" }}>{s.sku === "QUANTISAL" ? "" : `${s.sku} · `}{s.pack}</p>
+                    <p>{s.summary}</p>
+                    <ul>{s.facts.map((f) => <li key={f}>{f}</li>)}</ul>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
           <div className="note" style={{ marginTop: 32 }}>
             <strong style={{ flex: "none" }}>Which kit can I use?</strong>

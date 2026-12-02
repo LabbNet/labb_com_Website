@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="t"><title id="t">Urine drug test lab confirmation, per drug</title>
+<rect width="240" height="240" rx="36" fill="#F4F5F6"/>
+<!-- specimen cup -->
+<rect x="38" y="62" width="78" height="20" rx="6" fill="#404951"/>
+<path d="M44 86h66l-7 92a10 10 0 0 1-10 9H61a10 10 0 0 1-10-9z" fill="#fff" stroke="#404951" stroke-width="7" stroke-linejoin="round"/>
+<path d="M50 132h54l-4 46a6 6 0 0 1-6 5H60a6 6 0 0 1-6-5z" fill="#E9B48F"/>
+<path d="M58 104h22M58 118h14" stroke="#404951" stroke-width="5" stroke-linecap="round"/>
+<!-- lab flask -->
+<path d="M150 58h36M158 58v40l-30 58a14 14 0 0 0 12 20h56a14 14 0 0 0 12-20l-30-58V58" fill="#fff" stroke="#404951" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M140 142h72l10 20a8 8 0 0 1-7 11h-78a8 8 0 0 1-7-11z" fill="#CF743C"/>
+<!-- check -->
+<circle cx="190" cy="186" r="26" fill="#CF743C" stroke="#F4F5F6" stroke-width="6"/>
+<path d="M178 186l9 9 16-18" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
