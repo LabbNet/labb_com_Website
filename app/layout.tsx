@@ -25,6 +25,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#cf743c", width: "device-width", initialScale: 1 };
 
 const gtm = process.env.NEXT_PUBLIC_GTM_ID;
+// Google Analytics 4 / Google Ads tag (gtag.js).
+const GA_ID = "G-JQLC0MHC0R";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -35,6 +37,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             {`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${gtm}');`}
           </Script>
         )}
+        <Script id="gtag-src" src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="afterInteractive" />
+        <Script id="gtag" strategy="afterInteractive">
+          {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());gtag('config','${GA_ID}');${gtm ? "" : `
+(function(){var p=dataLayer.push;dataLayer.push=function(){for(var i=0;i<arguments.length;i++){var o=arguments[i];if(o&&typeof o==='object'&&!('length' in o)&&typeof o.event==='string'&&o.event.indexOf('gtm.')!==0){var e={};for(var k in o){if(k!=='event')e[k]=o[k];}gtag('event',o.event,e);}}return p.apply(dataLayer,arguments);};})();`}`}
+        </Script>
         <a href="#main" className="skip">Skip to content</a>
         <Header />
         <main id="main">{children}</main>
