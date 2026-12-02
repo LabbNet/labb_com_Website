@@ -26,7 +26,7 @@ export default function TestingProfessionals() {
             <h1>Run your entire drug testing business.</h1>
             <p className="lede">Labb technology offers complete testing management along with contracting, invoicing, accounting, point of sale, eCommerce, web development, CRM and more.</p>
           </div>
-          <GraphicSlot src="/graphics/pros/hero.webp" alt="Labb technology at a collection site" label="Hero: Labb at a collection site" w={1600} h={1200} priority />
+          <GraphicSlot src="/graphics/pros/labb-station-tablet-etest-cups-oral-swabs-drug-testing.webp" alt="Labb Station tablet reading a UA:13A eTest Cup, with Labb UA Series urine cups and OR Series oral fluid swabs" label="Hero: Labb Station and test kits" w={1879} h={1304} priority />
         </div>
       </section>
       <AskBanner />
