@@ -76,7 +76,7 @@ export function productImage(path: string | null): string | null {
 // Codes compare on letters and digits only, so "UA:23A", "UA-23A-SVT", "ua23a" and "UA:23" all find UA:23A.
 // Leading zeros are ignored too, so "OR:6A" finds OR:06A.
 const norm = (v: string | null | undefined) => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/(^|[A-Z])0+(\d)/g, "$1$2");
-function kitFor(text: string | null | undefined) {
+export function kitFor(text: string | null | undefined) {
   const t = norm(text);
   if (t.length < 3) return null;
   const exact = publishedKits.find((k) => t.includes(norm(k.code)));

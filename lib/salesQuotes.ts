@@ -4,7 +4,8 @@ import { sql } from "@/lib/db";
 import { emailLayout, esc, sendMail } from "@/lib/mail";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { absoluteUrl } from "@/lib/site";
-import { kits } from "@/lib/kits";
+import { kits, type Kit } from "@/lib/kits";
+import { kitFor } from "@/lib/cppPricing";
 
 // ---- Labb sales quotes ----
 // A rep builds a quote for a lead (clinic, employer or custom) from an HTML template and the price list,
@@ -177,6 +178,7 @@ export const PLACEHOLDERS: [string, string][] = [
   ["{{price_table_mrc}}", "Detailed table: Set-up and MRC (monthly recurring fees)"], ["{{price_table_nrc}}", "Detailed table: Hardware and NRC"],
   ["{{price_table_urine}}", "Detailed table: rapid urine tests"], ["{{price_table_oral}}", "Detailed table: rapid oral fluid tests"],
   ["{{lab_table}}", "Detailed table: lab and MRO services billed as used"],
+  ["{{product_modules}}", "Product pages for the test kits on the quote: one per series (UA cups, OR swabs, OraFlo), with each kit, its price and the procedure card"],
   ["{{labb_signature}}", "Labb's countersignature (the rep's saved signature, once the client signs)"], ["{{signature_block}}", "The lead's e-signature, name, title and date once signed"], ["{{client_signature}}", "Same, laid out for an agreement's client signature column"],
   ["{{effective_date}}", "Date the quote was signed (blank line until then)"],
   ["{{one_time_total}}", "One-time total"], ["{{shipping_total}}", "Shipping on test kits ($14.76 per box of 25)"], ["{{monthly_total}}", "Monthly total"], ["{{due_today}}", "Due at acceptance"],
@@ -453,6 +455,73 @@ function termNote(q: SalesQuote, lead: LeadRow, t: ReturnType<typeof totals>) {
   return termChoice(q, lead) ? `<p class="note" style="margin-top:5pt">Software bills monthly. Choose quarterly billing for 5% off or yearly billing for 15% off when you accept this quote.</p>` : "";
 }
 
+
+// ---- Product modules ----
+// One section per kit series on the quote (UA cups, OR swabs, OraFlo): each kit with its drugs and this quote's
+// price, then that series' procedure card. Filled into {{product_modules}}; nothing shows when the quote has no kits.
+const SERIES_INFO: Record<Kit["series"], { title: string; intro: string; card: { title: string; images: { src: string; alt: string }[] } }> = {
+  "UA Series": {
+    title: "UA Series eTest Cups, urine",
+    intro: "UA Series eTest Cups are rapid urine test cups read by Labb Station. Every non-negative result goes to the laboratory from the app with Send to Lab.",
+    card: { title: "How to run a UA Series eTest Cup", images: [{ src: "/quote-assets/69a15387104efe7d1d8e.png", alt: "UA Series eTest Cup procedure card (UA:06B shown)" }] },
+  },
+  "OR Series": {
+    title: "OR Series eTest Swabs, oral fluid",
+    intro: "OR Series eTest Swabs are rapid oral fluid tests with observed collection, read by Labb Station. Every non-negative result goes to the laboratory from the app with Send to Lab.",
+    card: { title: "How to run an OR Series eTest Swab", images: [{ src: "/kits/or-06a/or-06a-etest-swab-oral-fluid-drug-test-procedure-card.webp", alt: "OR Series eTest Swab procedure card" }] },
+  },
+  "ORF Series": {
+    title: "OraFlo ORF:31C, oral fluid with True Privacy",
+    intro: "OraFlo is an oral fluid test with True Privacy technology: drug names are masked on the device and decoded privately by Labb Station. Non-negative results are confirmed with a Quantisal sample sent to the laboratory.",
+    card: {
+      title: "How to run OraFlo: screen, then confirm",
+      images: [
+        { src: "/kits/orf-31c/oraflo-orf-31c-procedure-card-screen.webp", alt: "OraFlo procedure card, side 1: screen" },
+        { src: "/kits/orf-31c/oraflo-orf-31c-procedure-card-confirm.webp", alt: "OraFlo procedure card, side 2: confirm with Quantisal" },
+      ],
+    },
+  },
+};
+const SERIES_ORDER: Kit["series"][] = ["UA Series", "OR Series", "ORF Series"];
+export function productModules(items: QuoteItem[]) {
+  const groups = new Map<Kit["series"], { kit: Kit; item: QuoteItem }[]>();
+  for (const i of items) {
+    if (i.excluded || i.category !== "rapid-kits") continue;
+    const kit = kitFor(i.sku) ?? kitFor(i.name);
+    if (!kit) continue;
+    const g = groups.get(kit.series) ?? [];
+    if (!g.some((x) => x.kit.slug === kit.slug)) g.push({ kit, item: i });
+    groups.set(kit.series, g);
+  }
+  const pages: string[] = [];
+  for (const series of SERIES_ORDER) {
+    const g = groups.get(series);
+    if (!g?.length) continue;
+    const info = SERIES_INFO[series];
+    const kitCards = g.map(({ kit, item }) => `<div class="card">
+  <div class="micro">${esc(kit.series)} · ${esc(kit.specimen)} · ${kit.drugCount} drugs</div>
+  <h2>${esc(kit.code)} ${esc(kit.name.replace(kit.code, "").trim())}</h2>
+  <p style="margin:2pt 0 0;font-size:8.4pt">${esc(kit.drugs.map((d) => d.code).join(", "))}</p>
+  <div class="feat">
+    <div><span class="k">Price per test</span><span class="v">${item.unit_cents > 0 ? money(item.unit_cents) : "See pricing"}</span></div>
+    <div><span class="k">Box price</span><span class="v">${item.unit_cents > 0 ? money(item.unit_cents * KIT_BOX) : "See pricing"}</span></div>
+    <div><span class="k">Packaging</span><span class="v">Sold ${KIT_BOX}/bx</span></div>
+    <div><span class="k">Includes</span><span class="v sm">Rapid test, lab confirmation and MRO review${series === "ORF Series" ? ". Alcohol is tested separately" : ""}</span></div>
+  </div>
+</div>`).join("\n");
+    const imgs = info.card.images.map((im) => `<img src="${im.src}" style="width:100%;display:block;border:0.5pt solid #e2e7e7;border-radius:4pt;margin-top:6pt" alt="${esc(im.alt)}">`).join("");
+    const card = `<div class="card plain">
+  <div class="micro">Procedure card</div>
+  <h2>${esc(info.card.title)}</h2>
+  ${imgs}
+</div>`;
+    const head = `<div class="card plain" style="border-left:3pt solid #CF743C"><div class="micro">Products in this quote</div><h2>${esc(info.title)}</h2><p style="margin:0">${esc(info.intro)}</p></div>`;
+    // Up to two kits share the page with the procedure card; more kits push the card to its own page.
+    pages.push(g.length <= 2 && info.card.images.length === 1 ? `<section class="page">\n${head}\n${kitCards}\n${card}\n</section>` : `<section class="page">\n${head}\n${kitCards}\n</section>\n<section class="page">\n${card}\n</section>`);
+  }
+  return pages.join("\n");
+}
+
 // The quote as the lead sees it: the template with placeholders filled in.
 export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow, rep: Rep) {
   const items = allItems.filter((i) => !i.excluded);
@@ -489,6 +558,11 @@ export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow,
   if (shipRate(q)) out = out.replace("Shipping and applicable taxes are shown separately.", "Shipping is $14.76 per box of 25 test kits and is included in the total. Applicable taxes are added at checkout.");
   if (shipRate(q) && !out.includes("{{shipping_total}}")) out = out.replace(/(<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?\{\{\s*one_time_total\s*\}\}[\s\S]*?<\/tr>)/, `$1\n    <tr><td>Shipping</td><td class="num">{{shipping_total}}</td></tr>`);
   if (t.term.months > 1 && t.monthly) out = out.replace("(includes the first month of software)", `(includes the first ${t.term.period} of software, billed ${t.term.value}, ${Math.round(t.term.discount * 100)}% off)`);
+  // Product modules are whole pages: the page holding the placeholder is replaced by them (or removed when there are none).
+  const modules = productModules(items);
+  out = out.replace(/<section class="page">\s*(?:<!--[^>]*-->\s*)*\{\{\s*product_modules\s*\}\}\s*<\/section>/, modules);
+  if (!modules) out = out.replace(/\s*<div><span>\d+<\/span>Products in this quote<\/div>/, "");
+  out = out.replace(/\{\{\s*product_modules\s*\}\}/, modules);
   out = out.replace(/\{\{\s*[a-z_]+\s*\}\}/g, (m) => vals[m.replace(/\s/g, "")] ?? m);
   // A pricing section with nothing in it disappears entirely: its card, and the pricing note under it.
   out = out.replace(/<div class="card pricecard">(?:(?!<div class="card pricecard">)[\s\S])*?<!--empty-section-->[\s\S]*?<\/div>(\s*<div class="banner">\s*<div class="micro">All-inclusive rapid test pricing<\/div>[\s\S]*?<\/div>)?/g, "");
@@ -526,7 +600,10 @@ export async function repFor(q: SalesQuote): Promise<Rep> {
 export async function createQuote(lead: LeadRow, kind: QuoteKind, templateId: string | null, by: { id: string; name: string }, opts: { memberId?: string } = {}) {
   const db = sql();
   await ensureDefaultTemplate();
-  const [byKind] = await db<{ id: string }[]>`select id::text from quote_templates where active and kind = ${kind} order by updated_at desc limit 1`;
+  // CPP members' quotes use the full Labb Station proposal, like Labb's own clinic quotes.
+  const [byKind] = opts.memberId
+    ? await db<{ id: string }[]>`select id::text from quote_templates where active and (name = 'Labb Station proposal and quote' or kind = ${kind}) order by (name = 'Labb Station proposal and quote') desc, updated_at desc limit 1`
+    : await db<{ id: string }[]>`select id::text from quote_templates where active and kind = ${kind} order by updated_at desc limit 1`;
   const tid = templateId && /^\d+$/.test(templateId) ? templateId : byKind?.id ?? (await ensureDefaultTemplate());
   const [t] = await db<{ id: string; html: string }[]>`select id::text, html from quote_templates where id = ${tid}`;
   const html = t?.html || DEFAULT_TEMPLATE;
