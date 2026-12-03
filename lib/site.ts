@@ -24,7 +24,7 @@ export const site = {
 // Structured data (JSON-LD) nodes shared across pages. AI assistants and search engines read these.
 export const ORG_ID = `${site.url}/#org`;
 export const FOUNDER_ID = `${site.url}/#james-ramsey`;
-export const founderLd = { "@type": "Person", "@id": FOUNDER_ID, name: site.founder.name, jobTitle: site.founder.jobTitle, worksFor: { "@id": ORG_ID } };
+export const founderLd = { "@type": "Person", "@id": FOUNDER_ID, name: site.founder.name, jobTitle: site.founder.jobTitle, worksFor: { "@id": ORG_ID }, sameAs: ["https://www.linkedin.com/in/james-ramsey-96a11b21/"] };
 // The named author for an article: its own author field, or James Ramsey when it just says "Labb".
 export function authorLd(name?: string | null) {
   const n = (name || "").trim();
