@@ -59,9 +59,10 @@ export const nav = [
   },
   {
     label: "Training",
-    base: ["/resources", "/news", "/drugs", "/ask"],
+    base: ["/resources", "/news", "/drugs", "/ask", "/faq"],
     children: [
       { href: "/ask", label: "Ask Labb" },
+      { href: "/faq", label: "FAQ" },
       { href: "/training", label: "Training and education" },
       { href: "/certifications", label: "Certifications" },
       { href: "/drugs", label: "Drug profiles" },

@@ -2767,3 +2767,18 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .askw-head-ico { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #fff; padding: 2px; }
 .ask-band-ico { flex: none; width: 52px; height: 52px; }
 @media (max-width: 700px) { .ask-band-ico { width: 40px; height: 40px; } }
+
+/* FAQ page */
+.faq-page { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; align-items: start; }
+.faq-toc { position: sticky; top: 110px; display: grid; gap: 4px; }
+.faq-toc a { padding: 8px 12px; border-radius: 8px; color: var(--dark); text-decoration: none; font-weight: 600; font-size: .95rem; }
+.faq-toc a:hover { background: var(--soft, #f6f7f8); color: var(--orange); }
+.faq-group { scroll-margin-top: 110px; margin-bottom: 40px; }
+.faq-group h2 { font-size: 1.5rem; margin: 0 0 4px; }
+.faq .faq-a p { margin: 12px 0 0; color: var(--muted); }
+.faq .faq-a a { color: var(--orange); font-weight: 600; }
+@media (max-width: 900px) { .faq-page { grid-template-columns: 1fr; gap: 16px; } .faq-toc { position: static; display: flex; flex-wrap: wrap; gap: 6px; } .faq-toc a { background: #f6f7f8; } }
+.faq-edit { display: grid; gap: 12px; }
+.faq-edit label { display: grid; gap: 6px; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.faq-edit input:not([type=checkbox]), .faq-edit select, .faq-edit textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--gray); border-radius: 10px; padding: 10px 12px; font: 400 .95rem/1.5 Poppins, sans-serif; color: var(--dark); background: #fff; }
+.faq-edit textarea { min-height: 110px; }

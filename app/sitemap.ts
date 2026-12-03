@@ -23,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     page("/", 1, "weekly"),
     page("/ask", 0.8, "weekly"),
+    page("/faq", 0.8),
     ...answers.map((a) => ({ url: absoluteUrl(`/ask/${a.slug}`), lastModified: new Date(a.updated_at), changeFrequency: "monthly" as const, priority: 0.6 })),
     page("/platforms", 0.9),
     page("/labb-station", 0.9),

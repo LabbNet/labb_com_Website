@@ -25,6 +25,7 @@ const SECTIONS = [
     label: "Content",
     links: [
       { href: "/admin/ask", label: "Ask Labb" },
+      { href: "/admin/faq", label: "FAQ" },
       { href: "/admin/articles", label: "Articles" },
       { href: "/admin/email", label: "Email" },
       { href: "/admin/email/analytics", label: "Email analytics" },

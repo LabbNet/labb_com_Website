@@ -54,6 +54,7 @@ export function Footer() {
           <h2>Resources</h2>
           <ul>
             <li><Link href="/ask">Ask Labb</Link></li>
+            <li><Link href="/faq">FAQ</Link></li>
             <li><Link href="/certifications">Get certified</Link></li>
             <li><Link href="/training">Training and guidebooks</Link></li>
             <li><Link href="/drugs">Drug profiles</Link></li>
