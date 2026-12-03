@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   openGraph: { type: "website", siteName: "Labb", locale: "en_US", images: [{ url: "/og.png", width: 1200, height: 630, alt: "Labb rapid drug testing" }] },
   twitter: { card: "summary_large_image" },
   // Keeps the existing Google Search Console property verified after the move.
-  verification: { google: "2YCpYL0HidDAmCxRYDBt_xTzsLvvo2AOdKVwlXd06L4" },
+  verification: { google: "2YCpYL0HidDAmCxRYDBt_xTzsLvvo2AOdKVwlXd06L4", other: { "msvalidate.01": "069D8ACB77BCE38560F4DD5A8B228317" } },
   robots: process.env.NEXT_PUBLIC_NOINDEX === "true" ? { index: false, follow: false } : { index: true, follow: true },
 };
 
