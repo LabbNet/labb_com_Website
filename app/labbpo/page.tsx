@@ -5,7 +5,7 @@ import { Breadcrumbs, Checks, Faq, JsonLd } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
 import { PageHero } from "@/components/PageHero";
 import { LABBPO_LICENSE, labbpo } from "@/lib/platforms";
-import { site } from "@/lib/site";
+import { site , absoluteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "LabbPO: Probation Offender Management and Drug Testing Software",
@@ -174,8 +174,11 @@ export default function LabbPOPage() {
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "SoftwareApplication",
+          "@type": ["SoftwareApplication", "Product"],
           name: "LabbPO",
+          url: absoluteUrl("/labbpo"),
+          brand: { "@type": "Brand", name: "Labb" },
+          manufacturer: { "@id": `${site.url}/#org` },
           applicationCategory: "BusinessApplication",
           operatingSystem: "Web",
           publisher: { "@id": `${site.url}/#org` },

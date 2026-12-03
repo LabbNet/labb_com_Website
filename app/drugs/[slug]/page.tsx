@@ -6,7 +6,7 @@ import { PriorityGauge } from "@/components/PriorityGauge";
 import { Breadcrumbs, Checks, JsonLd } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
 import { drugProfile, drugProfiles, kitsFor, levelClass } from "@/lib/drugProfiles";
-import { absoluteUrl } from "@/lib/site";
+import { absoluteUrl , founderLd, ORG_ID } from "@/lib/site";
 
 export function generateStaticParams() {
   return drugProfiles.map((d) => ({ slug: d.slug }));
@@ -38,7 +38,8 @@ export default async function DrugPage({ params }: { params: Promise<{ slug: str
         headline: `${d.drug}: Labb Drug Profile`,
         about: d.drug,
         url: absoluteUrl(`/drugs/${d.slug}`),
-        publisher: { "@type": "Organization", name: "Labb", url: absoluteUrl("/") },
+        author: founderLd,
+        publisher: { "@id": ORG_ID },
       }} />
       <section className="section drug-hero">
         <div className="wrap drug-hero-in">

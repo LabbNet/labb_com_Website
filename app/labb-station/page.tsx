@@ -8,7 +8,7 @@ import { RevealTiles } from "@/components/visual/Reveal";
 import { KitShelf } from "@/components/visual/KitShelf";
 import { ConnectButton } from "@/components/visual/ConnectDrawer";
 import { shelfKits } from "@/lib/kits";
-import { site } from "@/lib/site";
+import { site , absoluteUrl , patentLd } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Labb Station: Digital Rapid Drug Test Reader App",
@@ -135,8 +135,12 @@ export default function LabbStationPage() {
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "SoftwareApplication",
+          "@type": ["SoftwareApplication", "Product"],
           name: "Labb Station",
+          url: absoluteUrl("/labb-station"),
+          brand: { "@type": "Brand", name: "Labb" },
+          manufacturer: { "@id": `${site.url}/#org` },
+          additionalProperty: [patentLd],
           applicationCategory: "BusinessApplication",
           operatingSystem: "iOS, Android",
           publisher: { "@id": `${site.url}/#org` },

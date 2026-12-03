@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand, JsonLd } from "@/components/ui";
 import { findArticle, listArticles } from "@/lib/articles";
 import { currentMember } from "@/lib/auth";
-import { absoluteUrl, site } from "@/lib/site";
+import { absoluteUrl, site , authorLd, authorName } from "@/lib/site";
 import { getResource } from "@/lib/resources";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +48,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         <div className="wrap">
           <header className="prose" style={{ marginBottom: 32 }}>
             {a.draft && <p className="fine-print" style={{ color: "var(--orange)", fontWeight: 700 }}>{a.dbId ? "Preview: this article isn't live yet. Only Labb admins can see it." : "Draft: not listed in News yet."}</p>}
-            <p className="article-meta">{date} · {Math.max(1, Math.round(a.words / 220))} min read</p>
+            <p className="article-meta">By {authorName(a.author)}{authorName(a.author) === site.founder.name ? `, ${site.founder.jobTitle}` : ""} · {date} · {Math.max(1, Math.round(a.words / 220))} min read</p>
             <h1 style={{ fontSize: "clamp(2rem, 4vw, 2.9rem)" }}>{a.title}</h1>
           </header>
           {a.image && (
@@ -98,7 +98,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           datePublished: a.publishedAt,
           dateModified: a.modifiedAt && a.modifiedAt > a.publishedAt ? a.modifiedAt : a.publishedAt,
           image: a.image ? absoluteUrl(a.image) : undefined,
-          author: { "@type": "Organization", name: "Labb" },
+          author: authorLd(a.author),
           publisher: { "@id": `${site.url}/#org` },
           mainEntityOfPage: absoluteUrl(`/news/${a.slug}`),
         }}

@@ -7,7 +7,7 @@ import { Breadcrumbs, JsonLd } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
 import { chapterHref, chapterLink, chapterSummary, findChapter, publishedChapters, wordCount } from "@/lib/guidebookText";
 import { getResource } from "@/lib/resources";
-import { absoluteUrl, site } from "@/lib/site";
+import { absoluteUrl, founderLd, site } from "@/lib/site";
 
 export function generateStaticParams() {
   return publishedChapters().map((c) => ({ slug: c.book, chapter: c.slug }));
@@ -82,7 +82,7 @@ export default async function ChapterPage({ params }: { params: Promise<{ slug: 
             description: chapterSummary(c.html!),
             url: absoluteUrl(chapterHref(slug, chapter)),
             image: absoluteUrl(r.cover),
-            author: { "@id": `${site.url}/#org` },
+            author: founderLd,
             publisher: { "@id": `${site.url}/#org` },
             isPartOf: { "@type": "Book", name: r.title, url: absoluteUrl(`/resources/${r.slug}`) },
             isAccessibleForFree: true,

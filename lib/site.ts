@@ -17,7 +17,23 @@ export const site = {
   },
   clientLogin: "https://labbreport.com/screener/login",
   patent: "US PAT 10,340,032",
+  foundingDate: "2017",
+  founder: { name: "James Ramsey", jobTitle: "CEO" },
 };
+
+// Structured data (JSON-LD) nodes shared across pages. AI assistants and search engines read these.
+export const ORG_ID = `${site.url}/#org`;
+export const FOUNDER_ID = `${site.url}/#james-ramsey`;
+export const founderLd = { "@type": "Person", "@id": FOUNDER_ID, name: site.founder.name, jobTitle: site.founder.jobTitle, worksFor: { "@id": ORG_ID } };
+// The named author for an article: its own author field, or James Ramsey when it just says "Labb".
+export function authorLd(name?: string | null) {
+  const n = (name || "").trim();
+  if (!n || /^labb$/i.test(n) || n === site.founder.name) return founderLd;
+  return { "@type": "Person", name: n, worksFor: { "@id": ORG_ID } };
+}
+export const authorName = (name?: string | null) => (!name || /^labb$/i.test(name.trim()) ? site.founder.name : name.trim());
+// Labb Station's patent, as a structured property.
+export const patentLd = { "@type": "PropertyValue", name: "Patent", value: "US Patent 10,340,032", description: "Labb Station rapid screen reader" };
 
 export const nav = [
   // The big split: employers (test in-house or hire a clinic) vs testing professionals.

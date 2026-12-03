@@ -8,7 +8,7 @@ import { JsonLd } from "@/components/ui";
 import { Tracker } from "@/components/Tracker";
 import { AskWidget } from "@/components/AskWidget";
 import { CompleteScreening } from "@/components/CompleteScreening";
-import { site } from "@/lib/site";
+import { site , founderLd } from "@/lib/site";
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
@@ -57,6 +57,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             "@id": `${site.url}/#org`,
             name: "Labb",
             legalName: "Ramsey Diagnostics Corporation",
+            alternateName: ["Ramsey Diagnostics Corporation d/b/a Labb", "Ramsey Diagnostics"],
+            description: "Ramsey Diagnostics Corporation d/b/a Labb makes drug testing software (Labb Station, LabbHR, LabbPO), digital rapid drug test kits read by the patented Labb Station reader (US Patent 10,340,032), and training for employers, clinics and collection sites, TPAs, treatment programs and corrections agencies.",
+            foundingDate: site.foundingDate,
+            founder: founderLd,
+            knowsAbout: ["Workplace drug testing", "Rapid drug testing", "Oral fluid drug testing", "Urine drug testing", "Drug test reader technology", "Drug testing software", "Background screening", "Drug testing compliance"],
+            brand: { "@type": "Brand", name: "Labb" },
             url: site.url,
             logo: `${site.url}/brand/labb-logo.png`,
             email: site.email,

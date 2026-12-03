@@ -7,7 +7,7 @@ import { LeadForm } from "@/components/LeadForm";
 import { getResource, resources } from "@/lib/resources";
 import Link from "next/link";
 import { bookText, chapterLink } from "@/lib/guidebookText";
-import { absoluteUrl, site } from "@/lib/site";
+import { absoluteUrl, founderLd, site } from "@/lib/site";
 
 export function generateStaticParams() {
   return resources.map((r) => ({ slug: r.slug }));
@@ -103,6 +103,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
           name: r.title,
           bookFormat: "https://schema.org/EBook",
           publisher: { "@id": `${site.url}/#org` },
+          author: founderLd,
           url: absoluteUrl(`/resources/${r.slug}`),
           image: absoluteUrl(r.cover),
           isAccessibleForFree: true,

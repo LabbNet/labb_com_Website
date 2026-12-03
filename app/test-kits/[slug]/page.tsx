@@ -169,6 +169,17 @@ export default async function KitPage({ params }: { params: Promise<{ slug: stri
           description: kit.summary,
           category: `${kit.specimen} drug test`,
           url: absoluteUrl(`/test-kits/${kit.slug}`),
+          model: kit.code,
+          additionalProperty: [
+            { "@type": "PropertyValue", name: "Specimen", value: kit.specimen },
+            { "@type": "PropertyValue", name: "Series", value: kit.series },
+            { "@type": "PropertyValue", name: "Intended use", value: kit.use },
+            { "@type": "PropertyValue", name: "Number of drugs", value: kit.drugCount },
+            { "@type": "PropertyValue", name: "Drugs detected", value: kit.drugs.map((d) => d.code).join(", ") },
+            { "@type": "PropertyValue", name: "Packaging", value: "25 tests per box" },
+            { "@type": "PropertyValue", name: "Read by", value: "Labb Station digital reader (US Patent 10,340,032)" },
+          ],
+          isRelatedTo: { "@type": "SoftwareApplication", name: "Labb Station", url: absoluteUrl("/labb-station") },
         }}
       />
     </>

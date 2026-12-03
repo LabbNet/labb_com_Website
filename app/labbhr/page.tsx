@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { Breadcrumbs, Checks, Faq, JsonLd, LabbHR, CtaBand } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
 import { PageHero } from "@/components/PageHero";
-import { site } from "@/lib/site";
+import { site , absoluteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "LabbHR: Business Software for Drug Testing Companies",
@@ -133,8 +133,11 @@ export default function LabbHRPage() {
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "SoftwareApplication",
+          "@type": ["SoftwareApplication", "Product"],
           name: "LabbHR",
+          url: absoluteUrl("/labbhr"),
+          brand: { "@type": "Brand", name: "Labb" },
+          manufacturer: { "@id": `${site.url}/#org` },
           applicationCategory: "BusinessApplication",
           operatingSystem: "Web, iOS, Android",
           publisher: { "@id": `${site.url}/#org` },
