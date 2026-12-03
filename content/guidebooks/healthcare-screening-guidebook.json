@@ -1,0 +1,184 @@
+{
+ "slug": "healthcare-screening-guidebook",
+ "source": "labbhr-employer-guidebook-healthcare-v1.2.1.pdf",
+ "chapters": [
+  {
+   "n": 1,
+   "title": "Why Employers Test",
+   "slug": "why-employers-test",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "why-employers-test",
+    "title": "Why Employers Test"
+   }
+  },
+  {
+   "n": 2,
+   "title": "The Legal Landscape",
+   "slug": "the-legal-landscape",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "the-legal-landscape",
+    "title": "The Legal Landscape"
+   }
+  },
+  {
+   "n": 3,
+   "title": "The Drugs",
+   "slug": "the-drugs",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "the-drugs",
+    "title": "The Drugs"
+   }
+  },
+  {
+   "n": 4,
+   "title": "Specimens",
+   "slug": "specimens",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "specimens",
+    "title": "Specimens"
+   }
+  },
+  {
+   "n": 5,
+   "title": "How Testing Works",
+   "slug": "how-testing-works",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "how-testing-works",
+    "title": "How Testing Works"
+   }
+  },
+  {
+   "n": 6,
+   "title": "Collection and Chain of Custody",
+   "slug": "collection-and-chain-of-custody",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "collection-and-chain-of-custody",
+    "title": "Collection and Chain of Custody"
+   }
+  },
+  {
+   "n": 7,
+   "title": "Testing On Site With Rapid Tests",
+   "slug": "testing-on-site-with-rapid-tests",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "testing-on-site-with-rapid-tests",
+    "title": "Testing On Site With Rapid Tests"
+   }
+  },
+  {
+   "n": 8,
+   "title": "Types of Testing",
+   "slug": "types-of-testing",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "types-of-testing",
+    "title": "Types of Testing"
+   }
+  },
+  {
+   "n": 9,
+   "title": "Recognizing Signs of Drug and Alcohol Use",
+   "slug": "recognizing-signs-of-drug-and-alcohol-use",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "recognizing-signs-of-drug-and-alcohol-use",
+    "title": "Recognizing Signs of Drug and Alcohol Use"
+   }
+  },
+  {
+   "n": 10,
+   "title": "Handling Results",
+   "slug": "handling-results",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "handling-results",
+    "title": "Handling Results"
+   }
+  },
+  {
+   "n": 11,
+   "title": "Drug Diversion and Testing",
+   "slug": "drug-diversion-and-testing",
+   "html": "<p>Drug diversion is the transfer of a controlled substance from its lawful use to an unlawful one, such as a nurse taking a patient's fentanyl for personal use. It harms patients through untreated pain, tampered or substituted medications and infection, and it exposes the facility to DEA and licensing action. Infection outbreaks have been traced to workers who diverted injectable opioids. In healthcare, testing works best as part of a diversion program, not on its own.</p>\n<h2>DEA duties for registrants</h2>\n<p>Maintain effective controls against theft and diversion of controlled substances.</p>\n<p>Do not employ, in a position with access to controlled substances, a person convicted of a felony involving controlled substances, or who had a DEA registration application denied or a registration revoked, suspended or surrendered for cause, without a DEA waiver.</p>\n<p>Report theft or significant loss of controlled substances to the DEA within one business day of discovery, followed by DEA Form 106.</p>\n<p>DEA rules state that an employee who knows of diversion by a fellow employee has an obligation to report it to a responsible security official.</p>\n<h2>Signals of diversion</h2>\n<div class=\"gb-table\"><table><thead><tr><th>SOURCE</th><th>SIGNALS</th></tr></thead><tbody><tr><td>Dispensing data</td><td>Automated dispensing cabinet (ADC) discrepancies and overrides, pulls well above peers, frequent as-needed doses at shift end, pulls for patients not assigned or already discharged</td></tr><tr><td>Waste</td><td>Unwitnessed or late waste, waste witnessed by the same colleague every time, partial doses wasted often</td></tr><tr><td>Patient care</td><td>Patients reporting uncontrolled pain on one nurse's shifts, charting that does not match orders</td></tr><tr><td>Behavior</td><td>Volunteering for narcotic duty, working extra shifts or coming in on days off, long or frequent restroom breaks, signs of impairment (Chapter 9)</td></tr></tbody></table></div>\n<p>A single signal is not proof. Patterns, confirmed by investigation, are what justify action.</p>\n<h2>Building a diversion program</h2>\n<p>Form a diversion committee with pharmacy, nursing, HR, security, compliance and risk management.</p>\n<p>Use dispensing analytics to flag outliers, and review them on a set schedule.</p>\n<p>Set a written investigation procedure: who reviews data, who interviews, when to remove someone from medication access, and when to test.</p>\n<p>Train staff on signs of diversion and their duty to report, with a confidential way to report.</p>\n<p>Audit waste, returns and pharmacy storage regularly.</p>\n<h2>For-cause testing in a diversion investigation</h2>\n<p>Test promptly when discrepancy data and behavior together create reasonable suspicion; drug levels and the evidence both fade quickly.</p>\n<p>Order an expanded panel that includes the drugs involved, such as fentanyl, hydromorphone, morphine, oxycodone, meperidine, midazolam or ketamine. Arrange in advance with your lab for drugs that need special tests, such as propofol.</p>\n<p>Consider hair testing as well as urine to show a pattern of use.</p>\n<p>Remove the employee from medication access, and usually from duty, pending results and investigation.</p>\n<p>Document the data reviewed, the observations and the chain of custody carefully; these cases often end up before a licensing board.</p>\n<h2>The investigation interview</h2>\n<p>Interview with HR and pharmacy present, using the data and documents, not accusations. Allow a union representative if requested. Ask the employee to explain discrepancies. A negative test does not end a diversion investigation; diversion can be for sale or for someone else.</p>\n<h2>Reporting after diversion **</h2>\n<p>Depending on the facts and your state, you may need to report to the DEA, the state board that licenses the employee, the state board of pharmacy, the state health department and law enforcement. Patients may need clinical follow-up or notification. Bring in counsel and risk management early, and decide reporting before you finalize discipline.</p>\n<p><em>** This section states the general rule. Rules vary by state; check with your attorneys if you have any questions</em> <em>about the specific rules in your state.</em></p>"
+  },
+  {
+   "n": 12,
+   "title": "Licensed Professionals and the Medical Staff",
+   "slug": "licensed-professionals-and-the-medical-staff",
+   "html": "<p>Nurses, pharmacists, physicians and other licensed professionals bring licensing boards, reporting duties and monitoring programs into every testing decision. Handling them well protects patients and gives professionals a real path back to practice.</p>\n<h2>Employees versus medical staff</h2>\n<p>Nurses, pharmacists, technicians and many advanced practice providers are employees, covered by your HR policy.</p>\n<p>Many physicians are not employees; they hold privileges through the medical staff, governed by medical staff bylaws.</p>\n<p>Testing and impairment concerns about privileged practitioners usually run through the medical staff process, not HR.</p>\n<p class=\"gb-label\">Healthcare note</p>\n<p>The Joint Commission standard MS.11.01.01 requires the medical staff to have a process to identify and manage matters of individual health for licensed practitioners that is separate from discipline. It covers education, self- referral, referral for evaluation and treatment, confidentiality, and monitoring until rehabilitation is complete.</p>\n<p>Coordinate your HR policy with that process so employed and privileged practitioners are treated consistently.</p>\n<h2>Board reporting and alternatives to discipline **</h2>\n<p>Many states require facilities or licensees to report impaired or diverting licensed professionals to the licensing board.</p>\n<p>The rules, deadlines and who must report vary by state and profession.</p>\n<p>Most states offer alternative-to-discipline programs for nurses and physician health programs (PHPs) for physicians.</p>\n<p>In many states, a professional who enrolls and complies can avoid public discipline.</p>\n<p>Some states let a facility refer a professional to the alternative program instead of reporting to the board, if conditions are met. Others require both.</p>\n<p>Write your state's rules into your policy, and have counsel confirm them for each profession you employ.</p>\n<p><em>** This section states the general rule. Rules vary by state; check with your attorneys if you have any questions</em> <em>about the specific rules in your state.</em></p>\n<h2>Monitoring programs</h2>\n<p>Alternative-to-discipline programs and PHPs typically require treatment, random testing with expanded panels, support meetings and a worksite monitor, often for several years. Your role as employer is usually to provide a worksite monitor, follow the program's practice restrictions, and report concerns to the program.</p>\n<h2>Return to work for a licensed professional</h2>\n<div class=\"gb-table\"><table><thead><tr><th>CONDITION</th><th>COMMON TERMS</th></tr></thead><tbody><tr><td>Fitness for duty</td><td>Clearance from the treating provider and, where enrolled, the monitoring program</td></tr><tr><td>Return-to-duty test</td><td>Negative result before return, on an expanded panel</td></tr><tr><td>Follow-up testing</td><td>Random, observed testing as set by the program or agreement</td></tr><tr><td>Controlled-substance access</td><td>Often restricted at first: no access, or access only with a second person, for a set period</td></tr><tr><td>Scheduling</td><td>Often day shifts only at first, no overtime, no float or agency assignments</td></tr><tr><td>Worksite monitor</td><td>A named supervisor who meets with the professional and reports to the program</td></tr><tr><td>Consequences</td><td>Any relapse, refusal or diversion ends the agreement</td></tr></tbody></table></div>\n<p>Put these terms in a written return-to-work agreement (Form B-10), signed by the professional, the manager and, where applicable, the union and the monitoring program.</p>\n<h2>The ADA and clinicians in recovery</h2>\n<p>Professionals in recovery who are not currently using illegal drugs are protected by the ADA. Current illegal use is not protected. Decisions about restrictions, including for clinicians on medication-assisted treatment, must be individualized and based on objective evidence about safe practice (Chapter 10), not on a blanket rule.</p>\n<h2>Confidentiality</h2>\n<p>Keep monitoring information in the confidential testing file, share it only with the people who need it to run the agreement, and do not disclose it to coworkers. Board reports and program reports are made under the law that requires them, not shared informally.</p>"
+  },
+  {
+   "n": 13,
+   "title": "Running a Program in a Healthcare Setting",
+   "slug": "running-a-program-in-a-healthcare-setting",
+   "html": "<p>Hospitals and other healthcare employers run around the clock, rely on agency and contract staff, and hold patient records on their own employees. This chapter covers how to run a program in that setting.</p>\n<h2>Defining safety-sensitive roles</h2>\n<p>In healthcare, define safety-sensitive roles by two features: direct patient care where impairment could cause harm, and access to controlled substances. Nurses, physicians and advanced practice providers, pharmacists and pharmacy technicians, anesthesia staff, respiratory therapists, paramedics and patient transport drivers usually qualify. List them in your policy (Attachment 1).</p>\n<h2>Expanded panels</h2>\n<div class=\"gb-table\"><table><thead><tr><th>DRUG</th><th>WHY IT MATTERS IN HEALTHCARE</th><th>TESTING NOTE</th></tr></thead><tbody><tr><td>Fentanyl</td><td>Frequently diverted injectable opioid</td><td>Needs its own test</td></tr><tr><td>Oxycodone, hydrocodone,</td><td>Widely stocked opioids</td><td>Missed by opiate screens; confirm your</td></tr><tr><td>hydromorphone</td><td></td><td>panel includes them</td></tr><tr><td>Meperidine</td><td>Still stocked in some settings</td><td>Not on standard panels</td></tr><tr><td>Tramadol</td><td>Common oral opioid</td><td>Not on standard panels</td></tr><tr><td>Ketamine</td><td>Anesthesia and emergency use</td><td>Not on standard panels</td></tr><tr><td>Propofol</td><td>Anesthesia; abuse can be fatal</td><td>Specialized test; arrange with lab</td></tr><tr><td>Nalbuphine, butorphanol</td><td>Opioid agonist-antagonists</td><td>Specialized tests</td></tr><tr><td>Midazolam and other</td><td>Sedation</td><td>Some screens miss certain</td></tr><tr><td>benzodiazepines</td><td></td><td>benzodiazepines</td></tr></tbody></table></div>\n<p>Use the expanded panel for pre-employment testing of roles with controlled-substance access, for diversion investigations, and for monitoring. A standard panel is usually enough for other roles.</p>\n<h2>HIPAA when your employees are also your patients</h2>\n<p>Drug test results you hold as an employer are employment records, not protected health information (PHI) under HIPAA. They still must be kept confidential and apart from personnel files.</p>\n<p>If an employee is treated as a patient at your facility, that medical record is PHI. Managers and HR may not look at it, or use it in an employment decision, without the employee's written authorization.</p>\n<p>Keep employee health and occupational health records separate from the patient record system, and limit access by role.</p>\n<p>Train managers that looking up a coworker's chart is a privacy violation, even with good intentions.</p>\n<h2>Collections in a hospital</h2>\n<p>Use employee health or occupational health as the collection site, with backup coverage on nights and weekends.</p>\n<p>Do not process employee tests through the emergency department or patient registration.</p>\n<p>Choose collectors who are not close colleagues of the donor, and use an outside collector for tests of employee health staff.</p>\n<p>For a for-cause test at night, have an on-call collector or mobile collection service available.</p>\n<h2>Agency staff, students and residents **</h2>\n<p><strong>Travel and agency nurses:</strong> require the agency to test before assignment with an expanded panel for medication- access roles, certify eligibility, and agree how for-cause testing works on your premises.</p>\n<p><strong>Locum physicians:</strong> handle through credentialing and medical staff processes.</p>\n<p><strong>Students:</strong> the school's policy and the affiliation agreement govern; require testing for students with medication access.</p>\n<p><strong>Residents and fellows:</strong> follow the graduate medical education program's policy, coordinated with your HR policy.</p>\n<p><em>** This section states the general rule. Rules vary by state; check with your attorneys if you have any questions</em> <em>about the specific rules in your state.</em></p>\n<h2>Unions</h2>\n<p>Many nurses and other healthcare workers are unionized. Bargain testing changes, follow contract procedures for for- cause testing and investigations, and honor requests for representation in diversion interviews.</p>\n<h2>Medical marijuana and healthcare workers</h2>\n<p>Some healthcare employees hold medical marijuana cards. Where your state protects registered patients, the protection usually stops at safety-sensitive work and on-duty impairment. Define patient-care and medication-access roles as safety-sensitive in your policy, and check your state's rules before acting on a THC result.</p>"
+  },
+  {
+   "n": 14,
+   "title": "Writing Your Policy",
+   "slug": "writing-your-policy",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "writing-your-policy",
+    "title": "Writing Your Policy"
+   }
+  },
+  {
+   "n": 15,
+   "title": "Running the Program",
+   "slug": "running-the-program",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "running-the-program",
+    "title": "Running the Program"
+   }
+  },
+  {
+   "n": 16,
+   "title": "Communicating the Program",
+   "slug": "communicating-the-program",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "communicating-the-program",
+    "title": "Communicating the Program"
+   }
+  },
+  {
+   "n": 17,
+   "title": "Setup Checklist and Timeline",
+   "slug": "setup-checklist-and-timeline",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "setup-checklist-and-timeline",
+    "title": "Setup Checklist and Timeline"
+   }
+  },
+  {
+   "n": 18,
+   "title": "DOT Testing Requirements",
+   "slug": "dot-testing-requirements",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "dot-testing-requirements",
+    "title": "DOT Testing Requirements"
+   }
+  },
+  {
+   "n": 19,
+   "title": "Case Scenarios",
+   "slug": "case-scenarios",
+   "same_as": {
+    "book": "employers-guidebook",
+    "chapter": "case-scenarios",
+    "title": "Case Scenarios"
+   }
+  }
+ ]
+}

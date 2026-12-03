@@ -4,6 +4,7 @@ import { listArticles } from "@/lib/articles";
 import { industries } from "@/lib/industries";
 import { publishedKits } from "@/lib/kits";
 import { resources } from "@/lib/resources";
+import { chapterHref, publishedChapters } from "@/lib/guidebookText";
 import { absoluteUrl } from "@/lib/site";
 import { sql } from "@/lib/db";
 
@@ -61,6 +62,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     page("/drugs", 0.7),
     page("/background-checks", 0.8),
     ...resources.map((r) => page(`/resources/${r.slug}`, 0.8)),
+    ...publishedChapters().map((c) => page(chapterHref(c.book, c.slug), 0.7)),
+    page("/guidebooks", 0.8),
     page("/certifications", 0.6),
     page("/news", 0.6, "weekly"),
     ...articles.map((a) => ({ url: absoluteUrl(`/news/${a.slug}`), lastModified: new Date(a.publishedAt), changeFrequency: "yearly" as const, priority: 0.5 })),

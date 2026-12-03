@@ -1,0 +1,88 @@
+{
+ "slug": "manufacturing-screening-guidebook",
+ "source": "labbhr-manufacturing-screening-guidebook-q4-2026-v1.71.pdf",
+ "chapters": [
+  {
+   "n": 1,
+   "title": "Why Screening Matters in Manufacturing",
+   "slug": "why-screening-matters-in-manufacturing",
+   "html": "<p>The risk on the plant floor, what a screening program protects, why drug testing and background screening belong together, and how in-house testing compares.</p>\n<p class=\"gb-label\">Learning objectives</p>\n<ul><li>Explain why drug and alcohol use is a serious safety and business risk on the plant floor.</li><li>Describe what a screening program protects: people, product, customers, and the business.</li><li>Explain what drug testing and background screening each answer, and why they work best together.</li><li>Compare outsourced and in-house screening at a glance.</li></ul>\n<h2>The risk on the plant floor</h2>\n<p>Manufacturing puts people next to presses, saws, conveyors, robots, forklifts, and chemicals for full shifts, often around the clock. A worker whose judgment or reaction time is impaired puts themselves, their coworkers, and the product at risk.</p>\n<p class=\"gb-label\">Urine positivity <span>4.2%</span></p>\n<p>of urine drug tests in manufacturing were positive in 2025, about 1 in 24 (Quest Diagnostics Drug Testing Index, general U.S. workforce)</p>\n<p class=\"gb-label\">Hair testing <span>19.1%</span></p>\n<p>of general U.S. workforce hair drug tests were positive in 2025, nearly 1 in 5, a sign of ongoing use that short- window tests can miss (Quest)</p>\n<p class=\"gb-label\">OSHA'stop 103 <span>of 10</span></p>\n<p>Lockout/tagout, powered industrial trucks, and machine guarding are all on OSHA's preliminary list of the 10 most cited standards for fiscal year 2026.</p>\n<p><strong>Why manufacturing is exposed</strong></p>\n<p><strong>Machines that do not forgive.</strong> Presses, saws, and rotating equipment cause amputations and crush injuries in an instant.</p>\n<p><strong>Safety-critical tasks.</strong> Lockout/tagout, forklift operation, and chemical handling depend on a clear head every time.</p>\n<p><strong>Shift work.</strong> Night and weekend shifts have less supervision and fewer places to send a worker for a test.</p>\n<p><strong>Product quality.</strong> An impaired worker can let a defect through, which can lead to scrap, recalls, and lost customers.</p>\n<h2>What a screening program protects</h2>\n<p>A well-run program does more than catch drug use. It protects your people, your product, your customer contracts, and your company.</p>\n<div class=\"gb-table\"><table><thead><tr><th>WHAT IT PROTECTS</th><th>HOW SCREENING HELPS</th></tr></thead><tbody><tr><td>Your people</td><td>Keeps impaired workers off machines and forklifts, and gives coworkers confidence in the people beside them.</td></tr><tr><td>Your product</td><td>Fewer errors, less scrap, and fewer quality escapes.</td></tr><tr><td>Your customers</td><td>OEMs, defense primes, and regulated buyers often require a drug and alcohol program, and some set specific screening standards in their contracts.</td></tr><tr><td>Your insurance costs</td><td>Several states offer workers' compensation premium credits to employers with a certified drug-free workplace program, commonly about 5 percent. Confirm the rules with your carrier and state.</td></tr><tr><td>Your legal position</td><td>A consistent, documented program supports hiring and discipline decisions if they are challenged, and helps show you took reasonable care in hiring.</td></tr><tr><td>Your output</td><td>Fewer incidents mean fewer line stoppages, investigations, and missed shipments.</td></tr></tbody></table></div>\n<p class=\"gb-label\">Negligent hiring</p>\n<p>If an employee harms someone and the employer knew, or should have known, that the employee was unfit for the job, the employer can be held responsible. Reasonable, job-related screening is how you show you took care in hiring.</p>\n<h2>Drug testing and background screening together</h2>\n<p>Drug testing and background screening answer different questions. A complete hiring decision needs both.</p>\n<p class=\"gb-label\">Drug and alcohol testing</p>\n<p><strong>Is this person safe to work today?</strong> Testing shows recent use of drugs or alcohol, and it continues after hire through random, post-incident, and reasonable suspicion testing.</p>\n<p class=\"gb-label\">Background screening</p>\n<p><strong>Is this person who they say they are, and right for</strong></p>\n<p><strong>this job?</strong> Screening confirms identity, relevant criminal history, driving records for drivers, and past employment or credentials where needed.</p>\n<p><strong>How they fit in one hiring process</strong></p>\n<h2>1 Conditional offer</h2>\n<p>Make the offer contingent on both screens.</p>\n<h2>2 Consent</h2>\n<p>Collect the background disclosure and authorization, and the drug test consent, as separate forms.</p>\n<h2>3 Screen</h2>\n<p>Run the drug test the same day. Order the background check at the same time.</p>\n<h2>4 Review</h2>\n<p>Negative test and clear report: schedule the first shift. Anything else: follow the review steps.</p>\n<p class=\"gb-label\">Keep them separate on paper</p>\n<p>Run the two screens together, but keep the paperwork apart. The background check disclosure must be a standalone document, and drug test results must be kept confidential in a separate file.</p>\n<h2>Outsourced or in-house?</h2>\n<p>Most manufacturers start by sending applicants to an outside collection site. More are bringing testing in- house so they can hire on the spot, test every shift, and respond to incidents right away.</p>\n<div class=\"gb-table\"><table><thead><tr><th>FACTOR</th><th>OUTSOURCED COLLECTION SITE</th><th>IN-HOUSE WITH LABB STATION</th></tr></thead><tbody><tr><td>Time to result</td><td>Travel, waiting room, and often days for a laboratory result</td><td>Minutes for a negative screen, at your plant</td></tr><tr><td>Applicant drop-off</td><td>Applicants who must go elsewhere often never show up</td><td>Test during the hiring visit</td></tr><tr><td>Second and third shifts</td><td>Few sites open</td><td>Test on every shift with trained staff</td></tr><tr><td>Post-incident timing</td><td>Delays while you find an open site</td><td>Test right away, while results still mean something</td></tr><tr><td>Production ramps</td><td>Sites get backed up when hiring spikes</td><td>Capacity grows with your hiring events</td></tr><tr><td>Objectivity</td><td>Laboratory and site procedures</td><td>Digital reading, image record, and laboratory confirmation for non-negatives</td></tr><tr><td>Regulated DOT tests</td><td>Required</td><td>Rapid drug tests not permitted. DOT tests follow the full federal process, usually at a qualified collection site.</td></tr></tbody></table></div>\n<p>In-house testing is not a shortcut. It shifts responsibility to your company, which is why the rest of this focuses on training, procedures, and certification.</p>"
+  },
+  {
+   "n": 2,
+   "title": "Laws and Rules That Shape Your Program",
+   "slug": "laws-and-rules-that-shape-your-program",
+   "html": "<p>DOT drivers and company testing, federal and defense contracts, staffing agency workers, OSHA and post-incident testing, state and marijuana laws, prescriptions, unions, customer contracts, and background check law.</p>\n<p class=\"gb-label\">Learning objectives</p>\n<ul><li>Separate DOT-regulated drivers from company testing.</li><li>Explain who tests temporary and staffing agency workers.</li><li>Explain OSHA's position on post-incident drug testing.</li><li>Describe how state laws, marijuana laws, and prescriptions affect your program.</li><li>Recognize when union agreements and customer contracts add requirements.</li><li>Summarize the federal rules for background checks.</li></ul>\n<h2>DOT drivers and company testing</h2>\n<p>Many manufacturers run trucks to move raw materials and finished goods. Drivers who need a commercial license (CDL) fall under federal Department of Transportation (DOT) drug and alcohol rules.</p>\n<p>Production, maintenance, warehouse, and office staff do not.</p>\n<div class=\"gb-table\"><table><thead><tr><th></th><th>DOT-REGULATED TESTING</th><th>COMPANY (NON-DOT) TESTING</th></tr></thead><tbody><tr><td>Who</td><td>CDL drivers in safety-sensitive driving jobs, under FMCSA rules (49 CFR Part 382)</td><td>Production, maintenance, warehouse, office, and non-CDL drivers, under your own policy</td></tr><tr><td>Procedures</td><td>49 CFR Part 40: federal custody form, qualified collector, HHS-certified laboratory, MRO review</td><td>Your written policy, within state law</td></tr><tr><td>Rapid tests</td><td>Not permitted for drug tests. Drug tests must be laboratory-based.</td><td>Permitted in most states</td></tr><tr><td>Clearinghouse</td><td>Pre-employment and annual queries of the FMCSA Drug and Alcohol Clearinghouse</td><td>Not applicable</td></tr></tbody></table></div>\n<p class=\"gb-label\">Federal and defense contracts</p>\n<p>Manufacturers with federal contracts may have their own drug-free workplace duties. The Drug-Free Workplace Act of 1988 requires covered federal contractors to publish a policy and provide awareness programs, and Department of Defense contracts can require a drug testing program for employees in sensitive positions.</p>\n<p>Defense manufacturers may also have personnel security requirements. Read your contract clauses and any requirements your customers flow down to you.</p>\n<p>driver’s</p>\n<h2>Temporary and staffing agency workers</h2>\n<p>Many manufacturers rely on temporary and staffing agency workers, especially when production ramps up.</p>\n<p>Decide in writing who screens them, because an agency worker on your floor is still a risk on your floor.</p>\n<p><strong>Put it in the contract.</strong> Your staffing agreement should say who tests, which panel, which background searches, and how results are shared.</p>\n<p><strong>Same standard.</strong> Require agency workers to meet the same screening standard as your own hires for the same job.</p>\n<p><strong>Post-incident and reasonable suspicion.</strong> Agree in advance whether you or the agency tests an agency worker after an incident on your site.</p>\n<p><strong>Shared responsibility.</strong> You and the agency can both be liable for discriminatory screening and for safety training.</p>\n<p>Under OSHA, the host site usually provides site-specific training, including forklift training.</p>\n<p><strong>Background checks.</strong> If you order checks on agency workers yourself, the FCRA steps in Section 2.6 apply to you.</p>\n<h2>OSHA and post-incident testing</h2>\n<p>OSHA's recordkeeping rule bars employers from retaliating against workers who report injuries. In a 2018 interpretation, OSHA said most workplace drug testing is permitted, including random testing, testing under a state workers' compensation law, testing under federal rules such as DOT, and testing to find the root cause of an incident. When you test after an incident, such as a machine injury or a forklift collision, test everyone whose conduct could have contributed, not only the worker who reported an injury.</p>\n<h2>State laws and marijuana</h2>\n<p>There is no single federal law for private-employer drug testing. States fill the gap, and marijuana laws are the fastest-changing part.</p>\n<div class=\"gb-table\"><table><thead><tr><th>WHAT STATES MAY REGULATE</th><th>EXAMPLES OF WHAT YOU MAY SEE</th></tr></thead><tbody><tr><td>Written policy and notice</td><td>A written policy given to employees in advance, sometimes with required content</td></tr><tr><td>Who may be tested, and when</td><td>Limits on random testing outside safety-sensitive jobs</td></tr><tr><td>On-site testing</td><td>Some states restrict on-site rapid testing, require a permit, or require laboratory confirmation before any action</td></tr><tr><td>Drug-free workplace programs</td><td>Voluntary programs in states such as Alabama, Florida, Georgia, Mississippi, South Carolina, and Tennessee that offer workers' compensation credits</td></tr></tbody></table></div>\n<p><strong>Marijuana</strong></p>\n<p><strong>California</strong> bars most employers from acting on off-duty cannabis use or on tests that detect only non- psychoactive metabolites, which is what urine and hair tests detect, and from asking applicants about past cannabis use. Tests that detect the parent compound THC, such as oral fluid tests, remain an option for applicants.</p>\n<p>Unlike construction, manufacturing has no industry exemption. Jobs that federal law requires to be tested, such as DOT drivers, are exempt.</p>\n<p><strong>Washington</strong> bars hiring decisions based on lawful off-duty cannabis use or non-psychoactive metabolites, except for jobs the employer identifies as safety-sensitive before the person applies.</p>\n<p><strong>New York</strong> generally bars cannabis testing unless federal or state law requires it. <strong>New Jersey, Nevada,</strong> and other states protect off-duty use or limit marijuana testing in different ways.</p>\n<p>No state requires you to allow impairment at work, and DOT still prohibits marijuana use by CDL drivers.</p>\n<p class=\"gb-label\">Multi-plant companies</p>\n<p>A company with plants in several states faces several sets of rules, each with its own rules. The law where the employee works generally applies. Build your panel and procedures site by site with counsel.</p>\n<h2>Prescriptions, unions, and customer contracts</h2>\n<p><strong>Prescriptions and the ADA</strong> A legitimate prescription can explain a non-negative result. That is why non-negatives go to a laboratory for confirmation and a Medical Review Officer (MRO) for review.</p>\n<p>Under the Americans with Disabilities Act (ADA), tests for illegal drugs are not medical exams, but questions about medications and conditions are disability-related inquiries, and alcohol tests are medical exams. Do not give alcohol tests to applicants before a conditional offer, do not ask applicants about medications before an offer, and let the MRO handle prescription information.</p>\n<p><strong>Unions</strong> If your workers are represented by a union, drug testing of current employees is generally a mandatory subject of bargaining. Check your collective bargaining agreement before changing how or when you test.</p>\n<p><strong>Customer contracts</strong> Customers such as OEMs, defense prime contractors, and food and pharmaceutical buyers may set their own screening standards or flow contract clauses down to you. Read your customer agreements before you move testing in-house, and keep a copy of each customer's requirements with your policy.</p>\n<h2>Background check law in brief</h2>\n<p>When you use an outside company to run background checks, the federal Fair Credit Reporting Act (FCRA) applies. You must give a standalone disclosure and get written authorization, send a pre-adverse action notice with a copy of the report and the Summary of Rights before rejecting anyone based on it, wait a reasonable time, and then send a final adverse action notice. Many states and cities also have fair chance laws that limit when you may ask about criminal history. Chapter 5 covers the details.</p>"
+  },
+  {
+   "n": 3,
+   "title": "Building Your Written Policy",
+   "slug": "building-your-written-policy",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "building-your-written-policy",
+    "title": "Building Your Written Policy"
+   }
+  },
+  {
+   "n": 4,
+   "title": "Drug Testing Best Practices",
+   "slug": "drug-testing-best-practices",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "drug-testing-best-practices",
+    "title": "Drug Testing Best Practices"
+   }
+  },
+  {
+   "n": 5,
+   "title": "Background Screening Best Practices",
+   "slug": "background-screening-best-practices",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "background-screening-best-practices",
+    "title": "Background Screening Best Practices"
+   }
+  },
+  {
+   "n": 6,
+   "title": "Reading the Result: Why a Reader Wins",
+   "slug": "reading-the-result-why-a-reader-wins",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "reading-the-result-why-a-reader-wins",
+    "title": "Reading the Result: Why a Reader Wins"
+   }
+  },
+  {
+   "n": 7,
+   "title": "Transitioning to In-House Testing",
+   "slug": "transitioning-to-in-house-testing",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "transitioning-to-in-house-testing",
+    "title": "Transitioning to In-House Testing"
+   }
+  },
+  {
+   "n": 8,
+   "title": "Improving an Existing Program",
+   "slug": "improving-an-existing-program",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "improving-an-existing-program",
+    "title": "Improving an Existing Program"
+   }
+  },
+  {
+   "n": 9,
+   "title": "Your Partners: Labb and the CPP",
+   "slug": "your-partners-labb-and-the-cpp",
+   "same_as": {
+    "book": "construction-screening-guidebook",
+    "chapter": "your-partners-labb-and-the-cpp",
+    "title": "Your Partners: Labb and the CPP"
+   }
+  }
+ ]
+}

@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { resources } from "@/lib/resources";
+import { chapterHref, publishedChapters } from "@/lib/guidebookText";
 import { publishedKits } from "@/lib/kits";
 import { drugProfiles } from "@/lib/drugProfiles";
 import { absoluteUrl } from "@/lib/site";
@@ -22,6 +23,9 @@ export async function GET() {
     "",
     "## Guidebooks",
     ...resources.map((r) => `- [${r.title}](${absoluteUrl(`/resources/${r.slug}`)}): ${r.metaDescription}`),
+    "",
+    "## Guidebook chapters (full text)",
+    ...publishedChapters().map((c) => `- [${c.title}](${absoluteUrl(chapterHref(c.book, c.slug))})`),
     "",
     "## Test kits",
     ...publishedKits.map((k) => `- [${k.name} (${k.code})](${absoluteUrl(`/test-kits/${k.slug}`)}): ${k.specimen}, ${k.drugCount} drugs: ${k.drugs.map((d) => d.code).join(", ")}`),

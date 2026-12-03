@@ -1,8 +1,8 @@
 import { resources } from "@/lib/resources";
 
 // labb.com/guidebooks: pick clinic or employer, choose guidebooks, fill out the form, get a link by email.
-// Hidden from the public until James approves it: until then only signed-in Labb admins can open or use it.
-export const GUIDEBOOKS_LIVE = false;
+// Live: James approved publishing the guidebooks (Dec 3, 2026).
+export const GUIDEBOOKS_LIVE = true;
 
 export type Audience = "clinic" | "employer";
 export type Guidebook = { slug: string; file: string; title: string; blurb: string; cover: string; for: Audience[] };

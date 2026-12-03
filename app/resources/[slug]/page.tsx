@@ -5,6 +5,8 @@ import type { Metadata } from "next";
 import { Breadcrumbs, Checks, CtaBand, JsonLd } from "@/components/ui";
 import { LeadForm } from "@/components/LeadForm";
 import { getResource, resources } from "@/lib/resources";
+import Link from "next/link";
+import { bookText, chapterLink } from "@/lib/guidebookText";
 import { absoluteUrl, site } from "@/lib/site";
 
 export function generateStaticParams() {
@@ -26,6 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function ResourcePage({ params }: { params: Promise<{ slug: string }> }) {
   const r = getResource((await params).slug);
   if (!r) notFound();
+  const text = bookText(r.slug);
   return (
     <>
       <Breadcrumbs items={[{ name: "Training", href: "/training" }, { name: r.shortTitle, href: `/resources/${r.slug}` }]} />
@@ -62,6 +65,21 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
           </ol>
         </div>
       </section>
+
+      {text && (
+        <section className="section" id="read" style={{ paddingTop: 0 }}>
+          <div className="wrap">
+            <span className="eyebrow">Read it online</span>
+            <h2>Every chapter, free on labb.com</h2>
+            <p style={{ maxWidth: 760 }}>Read the chapters here, or download the complete guidebook with the policy and form templates and get update alerts.</p>
+            <ol className="gb-chapters">
+              {text.chapters.map((c) => (
+                <li key={c.n}><Link href={chapterLink(r.slug, c)}><span>Chapter {c.n}</span>{c.title}{c.same_as && c.same_as.book !== r.slug ? <em> (shared with the {c.same_as.book === "employers-guidebook" ? "Employers Guidebook" : "series"})</em> : null}</Link></li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      )}
 
       <section className="section soft">
         <div className="wrap">
