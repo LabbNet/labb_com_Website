@@ -168,7 +168,8 @@ export function ConsultForm({ variant, title, subtitle, submitLabel, industry, s
       </ol>
 
       {step === 1 ? (
-        <form onSubmit={submitContact} aria-label={title || "Contact details"}>
+        <form onSubmit={submitContact} aria-label={title || "Contact details"} className="lead-form lead-contact">
+          <span className="form-kind contact"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></svg> A Labb specialist will contact you</span>
           {title && <h2 className="form-title">{title}</h2>}
           {subtitle && <p className="form-sub">{subtitle}</p>}
           <div className="fields">

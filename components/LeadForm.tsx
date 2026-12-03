@@ -49,6 +49,7 @@ function SingleStepForm({ variant, title, subtitle, submitLabel, resource, indus
   const [error, setError] = useState("");
   const [improveOther, setImproveOther] = useState(false);
   const [download, setDownload] = useState<string>();
+  const [contactMe, setContactMe] = useState(false);
   const [utm, setUtm] = useState<Record<string, string>>({});
   const isClinicVariant = variant === "clinic";
   const [segment, setSegment] = useState<string>(fixedSegment || (isClinicVariant ? "collection-site" : industry ? "employer" : ""));
@@ -94,6 +95,7 @@ function SingleStepForm({ variant, title, subtitle, submitLabel, resource, indus
       const imp = fd.getAll("improve").map(String).filter((o) => o !== "Grow my testing business" || GROW_SEGMENTS.includes(segment)).map((o) => (o === "Something else" && other ? `Something else: ${other}` : o));
       if (imp.length) details.improve = imp.join(", ");
     }
+    if (isGuidebook) details.contactRequest = fd.get("contactMe") === "on" ? "Yes: wants a Labb specialist to contact them" : "No: download only";
     if (Object.keys(details).length) body.details = details;
     body.type = variant;
     body.resource = resource;
@@ -134,9 +136,10 @@ function SingleStepForm({ variant, title, subtitle, submitLabel, resource, indus
         <div className="ok" aria-hidden="true">✓</div>
         {isGuidebook ? (
           <>
-            <h2 className="form-title">Your guidebook is ready</h2>
-            <p className="form-sub">Thanks for your interest. A Labb specialist may reach out to help with your program.</p>
-            <a className="btn btn-primary btn-block" href={download} target="_blank" rel="noopener">Open the guidebook (PDF)</a>
+            <h2 className="form-title">Your download is ready</h2>
+            <p className="form-sub">{contactMe ? "A Labb specialist will reach out to talk about your program." : "Save the PDF to keep it. No sales call unless you ask for one."}</p>
+            <a className="btn btn-primary btn-block" href={download} target="_blank" rel="noopener">Open the PDF</a>
+            {!contactMe && <p className="fine" style={{ marginTop: 14 }}>Have a question now? <a href="/ask">Ask Labb</a>.</p>}
           </>
         ) : (
           <>
@@ -193,8 +196,48 @@ function SingleStepForm({ variant, title, subtitle, submitLabel, resource, indus
     </div>
   );
 
+  // Download forms (guidebooks, drug profiles): short, and clearly not a request for a sales call.
+  if (isGuidebook) {
+    return (
+      <form onSubmit={onSubmit} aria-label={title || "Download form"} className="lead-form lead-download">
+        <span className="form-kind"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg> Free download</span>
+        {title && <h2 className="form-title">{title}</h2>}
+        <p className="form-sub">{subtitle || "Your download link appears right away."} No sales call unless you ask for one.</p>
+        <div className="fields">
+          {f("firstName", "First name", { required: true, auto: "given-name" })}
+          {f("lastName", "Last name", { required: true, auto: "family-name" })}
+          {f("email", "Work email", { type: "email", required: true, auto: "email", full: true })}
+          {f("company", "Company", { required: true, auto: "organization" })}
+          {f("state", "State", { auto: "address-level1" })}
+          {!fixedSegment && !industry && (
+            <div className="field full" data-error={errors.segment ? "" : undefined}>
+              <label htmlFor="f-segment">I am a<span className="req" aria-hidden="true">*</span></label>
+              <select id="f-segment" name="segment" required value={segment} onChange={(e) => setSegment(e.target.value)}>
+                <option value="" disabled>Select one</option>
+                {FORM_SEGMENTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              {errors.segment && <span className="err">{errors.segment}</span>}
+            </div>
+          )}
+          <label className="check full contact-opt"><input type="checkbox" name="contactMe" checked={contactMe} onChange={(e) => setContactMe(e.target.checked)} /> I&apos;d also like a Labb specialist to contact me</label>
+          {contactMe && f("phone", "Phone", { type: "tel", required: true, auto: "tel-national", full: true })}
+          <label className="check full"><input type="checkbox" name="newsletter" defaultChecked /> Send me The Labb Report</label>
+          <div className="hp" aria-hidden="true">
+            <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
+          </div>
+        </div>
+        <button type="submit" className="btn btn-primary btn-block" style={{ marginTop: 18 }} disabled={state === "sending"}>
+          {state === "sending" ? "Preparing..." : submitLabel || "Download now"}
+        </button>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <p className="fine">We use your details to send the download{contactMe ? " and to contact you" : ""}. See our <a href="/privacy">privacy policy</a>.</p>
+      </form>
+    );
+  }
+
   return (
-    <form onSubmit={onSubmit} noValidate={false} aria-label={title || "Contact form"}>
+    <form onSubmit={onSubmit} noValidate={false} aria-label={title || "Contact form"} className="lead-form lead-contact">
+      {!isWaitlist && <span className="form-kind contact"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></svg> A Labb specialist will contact you</span>}
       {title && <h2 className="form-title">{title}</h2>}
       {subtitle && <p className="form-sub">{subtitle}</p>}
       <div className="fields">

@@ -116,7 +116,7 @@ export async function logLeadEvent(leadId: string | number, event: string, detai
 
 // ---- Rendering ----
 // Extra structured answers from specialized forms (for example Quick Test). Only known keys are kept.
-export const DETAIL_KEYS = ["topic", "backgroundScreening", "currentProgram", "improve", "costPerTest", "testingLocation", "fulfillment", "shipping", "clinicZip", "clinicName", "testType", "observation", "reason", "panel", "reportTo", "reportEmail", "address1", "address2", "city", "state", "zip", "deliverBy", "drugs", "kit", "screenFee", "shippingFee", "proctoringFee", "total", "recommended", "features", "locations", "source"] as const;
+export const DETAIL_KEYS = ["contactRequest", "topic", "backgroundScreening", "currentProgram", "improve", "costPerTest", "testingLocation", "fulfillment", "shipping", "clinicZip", "clinicName", "testType", "observation", "reason", "panel", "reportTo", "reportEmail", "address1", "address2", "city", "state", "zip", "deliverBy", "drugs", "kit", "screenFee", "shippingFee", "proctoringFee", "total", "recommended", "features", "locations", "source"] as const;
 export function detailsOf(v: unknown) {
   if (!v || typeof v !== "object") return undefined;
   const out: Record<string, string> = {};
@@ -138,6 +138,7 @@ export const DETAIL_LABELS: Record<string, string> = {
   testType: "Test type", observation: "Collection", reason: "Reason for test", panel: "Drugs to test", reportTo: "Send report to",
   reportEmail: "Report recipient email", address1: "Ship to", address2: "Ship to (line 2)", city: "City", state: "State", zip: "ZIP",
   deliverBy: "Needed by",
+  contactRequest: "Contact requested",
 };
 export function detailRows(d?: Record<string, string> | null): [string, string | undefined][] {
   return d ? Object.entries(d).map(([k, v]) => [DETAIL_LABELS[k] || k, v]) : [];
@@ -303,7 +304,9 @@ export async function deliverLead(lead: Lead, existingId?: string) {
     try {
       await sendMail(
         assignTo,
-        `Lead completed: assign to CPP or Labb (${who})`,
+        lead.type === "handbook"
+          ? `${/^Yes/.test(lead.details?.contactRequest || "") ? "Download + wants contact" : "Download only, no contact requested"}: assign to CPP or Labb (${who})`
+          : `Lead completed: assign to CPP or Labb (${who})`,
         emailLayout(
           "Lead completed",
           `<p><strong>Lead completed and assignment to CPP or Labb is required.</strong></p>

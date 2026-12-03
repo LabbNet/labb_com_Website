@@ -2825,3 +2825,8 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .gb-chapters a span { display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--orange); margin-bottom: 2px; }
 .gb-chapters a em { font-style: normal; font-weight: 400; color: var(--muted); font-size: .85rem; }
 @media (max-width: 800px) { .gb-chapters { grid-template-columns: 1fr; } }
+
+/* Lead forms: download forms vs "contact me" forms look different at a glance */
+.form-kind { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; padding: 5px 12px; border-radius: 999px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: #EAF3EE; color: #2F6B4A; }
+.form-kind.contact { background: #FBEFE6; color: #B4602D; }
+.lead-download .contact-opt { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; }
