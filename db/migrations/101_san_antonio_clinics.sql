@@ -1,5 +1,5 @@
--- San Antonio, TX drug testing companies (research list, 2026-12-04), onto Clinic locations (no marketing),
--- so they never receive newsletters. Each one also gets a CRM record: website, a "san antonio" tag and a
+-- San Antonio, TX drug testing companies (research list, 2026-12-04), onto Clinic locations (not opted in);
+-- those with an email receive Clinics emails. Each one also gets a CRM record: website, a "san antonio" tag and a
 -- note with what is known. Fastest Labs locations are left out. Contacts already on file (same email, or
 -- same company + address + ZIP for places with no email) are left as they are. A summary is printed to the
 -- deploy log.
