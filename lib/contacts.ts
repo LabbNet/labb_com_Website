@@ -13,11 +13,14 @@ export const sourceLabel = (v: string) => SOURCES.find((s) => s.value === v)?.la
 
 // Newsletter lists, plus Clinic locations: clinics that never receive marketing email (non-marketing contacts and
 // lab network locations such as Quest and LabCorp patient service centers, which may have no email at all).
-export type ContactList = ListAudience | "clinic-locations";
+export type ContactList = ListAudience | "clinic-locations" | "priority";
 export const LIST_LABELS: Record<ContactList, string> = {
   employers: "Employers", delivery: "Delivery companies", clinics: "Clinics", "fastest-labs": "Fastest Labs", treatment: "Treatment centers", corrections: "Corrections",
   "clinic-locations": "Clinic locations (not opted in)",
+  priority: "High priority",
 };
+// High priority contacts (partners, key accounts) never get mass email: no Labb Report, CPP mailings or sequences.
+export const PRIORITY_LIST: ContactList = "priority";
 export const ALL_LISTS = Object.keys(LIST_LABELS) as ContactList[];
 export const NO_EMAIL_LIST: ContactList = "clinic-locations";
 export const isList = (v: string): v is ContactList => v in LIST_LABELS;

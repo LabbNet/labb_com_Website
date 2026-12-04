@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 const PER = 40;
 const num = (x: number) => x.toLocaleString("en-US");
-type C = { qt_hidden?: boolean; blocked?: boolean; id: string; email: string | null; address?: string | null; first_name: string | null; last_name: string | null; company: string | null; city: string | null; state: string | null; phone: string | null; source: string; list: string | null; status: string; assigned_at: Date | null };
+type C = { title?: string | null; notes?: string | null; qt_hidden?: boolean; blocked?: boolean; id: string; email: string | null; address?: string | null; first_name: string | null; last_name: string | null; company: string | null; city: string | null; state: string | null; phone: string | null; source: string; list: string | null; status: string; assigned_at: Date | null };
 
 // Opt-ins imported from HubSpot and Labb Station wait here until an admin puts them on a list.
 export default async function Contacts({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; state?: string; p?: string }> }) {
@@ -136,6 +136,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
           {(() => {
             // Two levels: the group first, then the lists inside it.
             const groups: { key: string; label: string; tabs: [string, string][] }[] = [
+              { key: "priority", label: "High priority", tabs: [["priority", "High priority"]] },
               { key: "sort", label: "To sort", tabs: [["pending", "Pending"], ["ignored", "Not added"]] },
               { key: "lists", label: "The Labb Report lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
               { key: "locations", label: "Not opted in", tabs: [["clinic-locations", "Clinic locations"]] },
@@ -158,6 +159,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                     </Link>
                   ))}
                 </nav>
+                {cur.key === "priority" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Partners and key accounts, such as labs, occupational health networks and manufacturers. They never get mass email: no Labb Report, CPP mailings or email sequences. Moving someone here stops any sequence they&apos;re in.</p>}
                 {cur.key === "block" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Addresses that get no Labb marketing email at all: no Labb Report, CPP mailings or guidebook series. Includes people who unsubscribed.</p>}
                 {cur.key === "locations" && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Clinics that never receive The Labb Report, including lab sites such as Quest and LabCorp.</p>}
                 {(view === "clinics" || view === "clinic-locations") && <p className="fine" style={{ margin: "8px 0 0", textAlign: "left" }}>Locations here with a company name and street address appear in the Quick Test collection site finder, by name and address only. Use Hide from Quick Test for any that shouldn&apos;t.</p>}
@@ -253,6 +255,27 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             </>
           )}
 
+          {view === "priority" && (
+            <details className="card" style={{ margin: "0 0 18px" }} open={n("priority") === 0}>
+              <summary style={{ cursor: "pointer", fontWeight: 700 }}>Add a high priority contact</summary>
+              <form action="/api/admin/contacts" method="post" className="faq-edit" style={{ marginTop: 14 }}>
+                <input type="hidden" name="action" value="add-priority" />
+                <input type="hidden" name="back" value={here} />
+                <div className="grid g2" style={{ gap: 12 }}>
+                  <label>First name<input name="first_name" maxLength={80} /></label>
+                  <label>Last name<input name="last_name" maxLength={80} /></label>
+                  <label>Email<input name="email" type="email" required maxLength={200} /></label>
+                  <label>Phone<input name="phone" maxLength={40} /></label>
+                  <label>Company<input name="company" required maxLength={160} placeholder="LabCorp, Quest, Concentra..." /></label>
+                  <label>Title<input name="title" maxLength={120} /></label>
+                </div>
+                <label>Notes<textarea name="notes" rows={2} maxLength={1000} placeholder="Relationship, what they handle for Labb" /></label>
+                <button className="btn btn-primary" type="submit" style={{ justifySelf: "start" }}>Add to High priority</button>
+                <p className="fine" style={{ margin: 0, textAlign: "left" }}>Someone already in Contacts moves here from their current list.</p>
+              </form>
+            </details>
+          )}
+
           {view !== "pending" && view !== "donotsend" && (
             <form action="/api/admin/contacts" method="post">
               <input type="hidden" name="back" value={here} />
@@ -265,7 +288,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
                         <tr key={c.id}>
                           <td><input type="checkbox" name="id" value={c.id} aria-label={`Select ${c.email}`} /></td>
                           <th scope="row"><Link href={`/admin/crm/p/${encodeURIComponent(c.email ? c.email.toLowerCase() : `loc:${c.id}`)}`}>{name(c) || c.email}</Link>{c.blocked && <span className="status s-lost" style={{ marginLeft: 6 }}>Do not send</span>}{c.qt_hidden && <span className="status" style={{ marginLeft: 6 }}>Hidden from Quick Test</span>}<span className="bg-note" style={{ color: "var(--muted)" }}>{c.email || [c.address, c.phone].filter(Boolean).join(" · ") || "No email"}</span></th>
-                          <td>{c.company}</td>
+                          <td>{c.company}{c.title && <span className="bg-note" style={{ color: "var(--muted)" }}>{c.title}</span>}{c.notes && <span className="bg-note" style={{ color: "var(--muted)" }}>{c.notes}</span>}</td>
                           <td>{[c.city, c.state].filter(Boolean).join(", ")}</td>
                           <td>{sourceLabel(c.source)}</td>
                           <td>{c.assigned_at ? fmtDate(c.assigned_at).split(",").slice(0, 2).join(",") : ""}</td>

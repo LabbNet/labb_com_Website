@@ -66,8 +66,27 @@ export async function POST(req: Request) {
     }
     const t = await target();
     if (t.length) await db`update contact_imports set status = 'assigned', list = ${list}, assigned_by = ${admin.id}, assigned_at = now(), updated_at = now() where id = any(${t})`;
+    if (t.length && list === "priority") await stopPrioritySequences(db, t);
     if (t.length && list === "delivery") await tagDelivery((await db<{ email: string }[]>`select lower(email) as email from contact_imports where id = any(${t}) and email is not null`).map((x) => x.email));
     await flash(`${t.length} ${t.length === 1 ? "contact" : "contacts"} added to ${LIST_LABELS[list]}.`);
+  } else if (action === "add-priority") {
+    const email = field(fd, "email", 200).trim().toLowerCase();
+    const company = field(fd, "company", 160).trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !company) {
+      await flash("Enter an email and a company.", "error");
+      return go(req, back);
+    }
+    const v = (k: string, n: number) => field(fd, k, n).trim() || null;
+    const [row] = await db<{ id: string }[]>`
+      insert into contact_imports (email, first_name, last_name, company, phone, title, notes, source, batch, status, list, assigned_by, assigned_at)
+      values (${email}, ${v("first_name", 80)}, ${v("last_name", 80)}, ${company}, ${v("phone", 40)}, ${v("title", 120)}, ${v("notes", 1000)}, 'other', 'High priority (added by Labb)', 'assigned', 'priority', ${admin.id}, now())
+      on conflict (lower(email)) do update set list = 'priority', status = 'assigned', assigned_by = ${admin.id}, assigned_at = now(), updated_at = now(),
+        first_name = coalesce(excluded.first_name, contact_imports.first_name), last_name = coalesce(excluded.last_name, contact_imports.last_name),
+        company = excluded.company, phone = coalesce(excluded.phone, contact_imports.phone), title = coalesce(excluded.title, contact_imports.title),
+        notes = coalesce(excluded.notes, contact_imports.notes)
+      returning id::text`;
+    if (row) await stopPrioritySequences(db, [row.id]);
+    await flash(`${email} added to High priority.`);
   } else if (action === "ignore") {
     const t = await target();
     if (t.length) await db`update contact_imports set status = 'ignored', list = null, assigned_by = ${admin.id}, assigned_at = now(), updated_at = now() where id = any(${t})`;
@@ -100,4 +119,13 @@ export async function POST(req: Request) {
     await flash(`${ids.length} moved back to Pending.`);
   }
   return go(req, back);
+}
+
+// High priority contacts leave any email sequence they're in, with no thank-you email.
+async function stopPrioritySequences(db: ReturnType<typeof sql>, ids: string[]) {
+  const stopped = await db<{ id: string }[]>`
+    update sequence_runs r set status = 'stopped', exit_reason = 'Moved to High priority contacts', updated_at = now()
+    where r.status = 'active' and lower(r.email) in (select lower(email) from contact_imports where id = any(${ids}) and email is not null)
+    returning r.id`;
+  if (stopped.length) await db`update sequence_sends set status = 'canceled', error = 'Moved to High priority contacts' where run_id = any(${stopped.map((x) => x.id)}) and status = 'queued'`;
 }

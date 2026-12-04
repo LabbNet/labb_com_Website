@@ -98,6 +98,8 @@ export async function recipients(audience: Audience): Promise<{ email: string; n
         and lower(m.email) not like ${FL_DOMAIN} and m.email like '%@%'
     ) x
     where not exists (select 1 from email_suppressions s where s.email = x.email and s.audience in (${audience}, 'newsletter', 'all'))
+      -- High priority contacts never get mass email.
+      and not exists (select 1 from contact_imports pc where pc.list = 'priority' and lower(pc.email) = x.email)
       -- Delivery companies are also employers: leaving one of those two lists leaves both.
       and not (${audience === "employers" || audience === "delivery"} and exists (select 1 from email_suppressions s where s.email = x.email and s.audience in ('employers', 'delivery')))
     order by email, created_at desc`;

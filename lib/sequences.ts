@@ -401,6 +401,8 @@ export async function campaignOnLead(lead: { type: string; segment: string; emai
   if (before) return;
   const [member] = await db`select 1 from members where lower(email) = ${l.email.toLowerCase()}`;
   if (member) return;
+  const [priority] = await db`select 1 from contact_imports where list = 'priority' and lower(email) = ${l.email.toLowerCase()}`;
+  if (priority) return;
   const r = await startSequence(seq, l, null, false);
   if (r.ok) await db`insert into lead_events (lead_id, event, detail) values (${l.id}, 'sequence', ${`${r.name} started from a website form`})`.catch(() => {});
 }
@@ -457,6 +459,7 @@ export async function recipientsFor(seq: string, f: RecipientFilters, limit = 10
     where not exists (select 1 from email_suppressions s where s.email = g.key and s.audience in ('all', 'sequences'))
       and not exists (select 1 from sequence_runs r where lower(r.email) = g.key and r.sequence = ${seq})
       and not exists (select 1 from members m where lower(m.email) = g.key)
+      and not exists (select 1 from contact_imports pc where pc.list = 'priority' and lower(pc.email) = g.key)
       and not exists (select 1 from leads l where lower(l.email) = g.key and (l.existing_client or l.owner = 'partner' or l.status in ('won', 'lost', 'not-qualified', 'existing-client')))
       and coalesce(cp.stage, 'new') not in ('customer', 'not-interested', 'cpp-member')
       and (${f.group || ""} = '' or ${f.group || ""} = any(g.groups))
