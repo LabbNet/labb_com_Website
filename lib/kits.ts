@@ -81,6 +81,12 @@ export const kits: Kit[] = [
         preview: "/kits/orf-31c/oraflo-orf-31c-procedure-card-confirm.webp",
         alt: "OraFlo ORF:31C procedure card, side 2: confirm with Quantisal. Collect, vial and cap, seal the vial, send to lab",
       },
+      {
+        label: "Decal Guide",
+        pdf: "/docs/procedure-cards/oraflo-orf-31c-decal-guide.pdf",
+        preview: "/kits/orf-31c/oraflo-orf-31c-decal-guide-screen-qr-confirm-seal.webp",
+        alt: "OraFlo ORF:31C decal guide: put the Screen QR on every cassette, seal the Quantisal tube with the Confirm seal only when the screen is non-negative, discard it when negative",
+      },
     ],
     goodFor: ["Post-accident", "Random", "Pre-employment", "Sites without restrooms"],
     published: true,
