@@ -615,3 +615,24 @@ export async function runSequenceRestart() {
     await db`update site_settings set value = 'pending', updated_at = now() where key = 'sequence_restart_2026_12_01'`;
   }
 }
+
+// One-time: new clinic contacts from the DOA clinics file (migration 107) join the clinic campaign,
+// 150 new people a weekday starting the next weekday. The daily send cap still applies.
+export async function runClinicBatchEnroll() {
+  const db = sql();
+  const key = "clinic_batch_doa_2026_12_04";
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const [by] = await db<Starter[]>`select id, name, email, null::text as clinic, role from members where superadmin order by created_at limit 1`;
+    const people = await db<{ key: string }[]>`select lower(email) as key from contact_imports
+      where batch = 'DOA clinics, ZeroBounce cleaned (2026-12-04)' and list = 'clinics' and status = 'assigned' and email like '%@%'`;
+    const r = await enrollPeople(CLINIC_CAMPAIGN, people.map((p) => p.key), { start: nineAmEt(addWeekdays(new Date(), 1)), perDay: 150, by });
+    if (people.length && !r.started) throw new Error(`none of ${people.length} could start (is the clinic campaign set up?)`);
+    await db`update site_settings set value = ${`done: ${r.started} enrolled over ${r.days} weekdays`}, updated_at = now() where key = ${key}`;
+    console.log(`[clinic batch] ${r.started} DOA clinic contacts enrolled over ${r.days} weekdays`);
+  } catch (e) {
+    console.error("[clinic batch] failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
+  }
+}
