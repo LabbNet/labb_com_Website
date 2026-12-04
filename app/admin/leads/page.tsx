@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
+import { FORM_LABELS } from "@/lib/analytics";
 import { findLeads, partnerOptions, type LeadFilters } from "@/lib/leadQuery";
 import { leadName } from "@/lib/leads";
 import { openDupeCount } from "@/lib/dupes";
@@ -60,6 +61,10 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
             <select name="segment" defaultValue={f.segment || ""} aria-label="Segment">
               <option value="">All segments</option>
               {SEGMENTS.map((s) => <option key={s.value} value={s.value}>{s.short}</option>)}
+            </select>
+            <select name="type" defaultValue={f.type || ""} aria-label="Form">
+              <option value="">Any form</option>
+              {Object.entries(FORM_LABELS).map(([v, l]) => <option key={v} value={v}>{v === "early-access" ? "LabbHR beta (early access)" : l}</option>)}
             </select>
             <select name="owner" defaultValue={f.owner || ""} aria-label="Owner">
               <option value="">Any owner</option>

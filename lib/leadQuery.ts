@@ -3,7 +3,7 @@ import { sql } from "@/lib/db";
 import type { LeadRow } from "@/lib/leads";
 import { isSegment, isStatus } from "@/lib/segments";
 
-export type LeadFilters = { q?: string; segment?: string; owner?: string; partner?: string; status?: string; archived?: string; client?: string };
+export type LeadFilters = { q?: string; segment?: string; owner?: string; partner?: string; status?: string; archived?: string; client?: string; type?: string };
 
 // Shared by the admin lead list and the CSV export so both always show the same rows.
 export async function findLeads(f: LeadFilters, limit = 500) {
@@ -14,6 +14,7 @@ export async function findLeads(f: LeadFilters, limit = 500) {
   const status = isStatus(f.status) ? f.status : "";
   const owner = f.owner === "labb" || f.owner === "partner" ? f.owner : "";
   const partner = /^[0-9a-f-]{36}$/.test(f.partner || "") ? f.partner! : "";
+  const type = /^[a-z-]{2,40}$/.test(f.type || "") ? f.type! : "";
   const archived = f.archived === "yes" ? true : f.archived === "all" ? null : false;
   // Existing clients and not-qualified leads are left out of the working list unless asked for.
   const client = f.client === "yes" || status === "existing-client" ? true : f.client === "all" ? null : false;
@@ -25,6 +26,7 @@ export async function findLeads(f: LeadFilters, limit = 500) {
       ${q ? db`and (lower(coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'')) like ${like} or lower(l.email) like ${like} or lower(coalesce(l.company,'')) like ${like} or lower(coalesce(l.state,'')) like ${like})` : db``}
       ${segment ? db`and l.segment = ${segment}` : db``}
       ${status ? db`and l.status = ${status}` : db`and l.status <> 'not-qualified'`}
+      ${type ? db`and l.type = ${type}` : db``}
       ${owner ? db`and l.owner = ${owner}` : db``}
       ${partner ? db`and l.partner_id = ${partner}` : db``}
       ${archived === null ? db`` : db`and l.archived = ${archived}`}
