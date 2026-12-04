@@ -6,7 +6,7 @@ import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
 
 // HTML email broadcasts to CPP members or newsletter subscribers, sent through SendGrid in batches.
-export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-labs" | "clinics-all" | "treatment" | "corrections" | "newsletter" | "sequences";
+export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-labs" | "clinics-all" | "treatment" | "corrections" | "newsletter" | "sequences" | "priority";
 export type ListAudience = "employers" | "delivery" | "clinics" | "fastest-labs" | "treatment" | "corrections";
 export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   cpp: { label: "CPP members", why: "You're receiving this because you're a member of the Labb Channel Partner Program." },
@@ -18,10 +18,11 @@ export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   treatment: { label: "The Labb Report: treatment centers", why: "You're receiving this because you subscribed to The Labb Report for treatment and recovery programs." },
   corrections: { label: "The Labb Report: corrections", why: "You're receiving this because you subscribed to The Labb Report for corrections agencies." },
   newsletter: { label: "All Labb Report subscribers (old list)", why: "You're receiving this because you subscribed to The Labb Report at labb.com." },
+  priority: { label: "High priority contacts (LabCorp, Quest, Concentra, Cynergy and others)", why: "You're receiving this because you work with Labb." },
   sequences: { label: "Guidebook emails", why: "You're receiving this because a Labb guidebook was shared with you." },
 };
 // The lists offered when composing an email. "newsletter" is kept only for older campaigns.
-export const SEND_AUDIENCES: Audience[] = ["cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections"];
+export const SEND_AUDIENCES: Audience[] = ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections"];
 export const LISTS: ListAudience[] = ["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"];
 export const isAudience = (a: string): a is Audience => a in AUDIENCES;
 
@@ -56,6 +57,14 @@ export async function recipients(audience: Audience): Promise<{ email: string; n
       where m.role = 'member' and m.status <> 'disabled' and m.cpp_status = 'active' and m.email like '%@%'
         and not exists (select 1 from email_suppressions s where s.email = lower(m.email) and s.audience in ('cpp', 'all'))
       order by lower(m.email)`;
+  }
+  // High priority contacts: only when this list is chosen on purpose. They never get any other mass email.
+  if (audience === "priority") {
+    return db<{ email: string; name: string | null }[]>`
+      select distinct on (lower(c.email)) lower(c.email) as email, nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') as name
+      from contact_imports c where c.list = 'priority' and c.email like '%@%'
+        and not exists (select 1 from email_suppressions s where s.email = lower(c.email) and s.audience in ('priority', 'all'))
+      order by lower(c.email)`;
   }
   // Clinics and Fastest Labs together: both lists, minus anyone who left either one.
   if (audience === "clinics-all") {
@@ -106,7 +115,7 @@ export async function recipients(audience: Audience): Promise<{ email: string; n
 }
 
 export async function audienceCounts(): Promise<Record<Audience, number>> {
-  const list = ["cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "newsletter"] as Audience[];
+  const list = ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "newsletter"] as Audience[];
   const counts = await Promise.all(list.map((a) => recipients(a)));
   return { ...Object.fromEntries(list.map((a, i) => [a, counts[i].length])), sequences: 0 } as Record<Audience, number>;
 }
