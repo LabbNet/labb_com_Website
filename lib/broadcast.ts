@@ -6,8 +6,8 @@ import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
 
 // HTML email broadcasts to CPP members or newsletter subscribers, sent through SendGrid in batches.
-export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-labs" | "clinics-all" | "treatment" | "corrections" | "newsletter" | "sequences" | "priority";
-export type ListAudience = "employers" | "delivery" | "clinics" | "fastest-labs" | "treatment" | "corrections";
+export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-labs" | "clinics-all" | "treatment" | "corrections" | "screening" | "newsletter" | "sequences" | "priority";
+export type ListAudience = "employers" | "delivery" | "clinics" | "fastest-labs" | "treatment" | "corrections" | "screening";
 export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   cpp: { label: "CPP members", why: "You're receiving this because you're a member of the Labb Channel Partner Program." },
   employers: { label: "Employers: everyone in the employer CRM (includes delivery companies)", why: "You're receiving this because your company is on the Labb list for employers, or you subscribed to The Labb Report." },
@@ -17,18 +17,19 @@ export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   "clinics-all": { label: "Clinics and Fastest Labs", why: "You're receiving this because you're on the Labb list for clinics and collection sites." },
   treatment: { label: "The Labb Report: treatment centers", why: "You're receiving this because you subscribed to The Labb Report for treatment and recovery programs." },
   corrections: { label: "The Labb Report: corrections", why: "You're receiving this because you subscribed to The Labb Report for corrections agencies." },
+  screening: { label: "Background screening companies", why: "You're receiving this because your company is on the Labb list for background screening companies." },
   newsletter: { label: "All Labb Report subscribers (old list)", why: "You're receiving this because you subscribed to The Labb Report at labb.com." },
   priority: { label: "High priority contacts (LabCorp, Quest, Concentra, Cynergy and others)", why: "You're receiving this because you work with Labb." },
   sequences: { label: "Guidebook emails", why: "You're receiving this because a Labb guidebook was shared with you." },
 };
 // The lists offered when composing an email. "newsletter" is kept only for older campaigns.
-export const SEND_AUDIENCES: Audience[] = ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections"];
-export const LISTS: ListAudience[] = ["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"];
+export const SEND_AUDIENCES: Audience[] = ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "screening"];
+export const LISTS: ListAudience[] = ["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections", "screening"];
 export const isAudience = (a: string): a is Audience => a in AUDIENCES;
 
 // Which form segments feed each newsletter list.
 // Earlier footer sign-ups had no type ("other"); they stay on the employer list.
-const LIST_SEGMENTS: Record<ListAudience, string[]> = { employers: ["employer", "other", "general"], delivery: [], clinics: ["collection-site"], "fastest-labs": [], treatment: ["treatment"], corrections: ["corrections"] };
+const LIST_SEGMENTS: Record<ListAudience, string[]> = { employers: ["employer", "other", "general"], delivery: [], clinics: ["collection-site"], "fastest-labs": [], treatment: ["treatment"], corrections: ["corrections"], screening: [] };
 // Fastest Labs people are on their own list: any newsletter sign-up from a fastestlabs.com address goes there, not to Clinics.
 const FL_DOMAIN = "%@fastestlabs.com";
 // Website lead segments that the CRM counts as clinics and testing pros (lib/crm.ts segmentGroup).
@@ -115,7 +116,7 @@ export async function recipients(audience: Audience): Promise<{ email: string; n
 }
 
 export async function audienceCounts(): Promise<Record<Audience, number>> {
-  const list = ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "newsletter"] as Audience[];
+  const list = ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "screening", "newsletter"] as Audience[];
   const counts = await Promise.all(list.map((a) => recipients(a)));
   return { ...Object.fromEntries(list.map((a, i) => [a, counts[i].length])), sequences: 0 } as Record<Audience, number>;
 }

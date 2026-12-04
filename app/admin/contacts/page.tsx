@@ -138,7 +138,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             const groups: { key: string; label: string; tabs: [string, string][] }[] = [
               { key: "priority", label: "High priority", tabs: [["priority", "High priority"]] },
               { key: "sort", label: "To sort", tabs: [["pending", "Pending"], ["ignored", "Not added"]] },
-              { key: "lists", label: "The Labb Report lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
+              { key: "lists", label: "The Labb Report lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections", "screening"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
               { key: "locations", label: "Not opted in", tabs: [["clinic-locations", "Clinic locations"]] },
               { key: "block", label: "Do not send", tabs: [["donotsend", "Do not send"]] },
             ];

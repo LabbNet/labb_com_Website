@@ -440,7 +440,7 @@ export async function recipientsFor(seq: string, f: RecipientFilters, limit = 10
   const rows = await db<(Recipient & { total: number })[]>`
     with p as (
       select lower(c.email) as key, c.email, nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') as name, c.company, upper(c.state) as state, null::bigint as lead_id,
-        case c.list when 'employers' then 'employer' when 'delivery' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' else 'other' end as grp,
+        case c.list when 'employers' then 'employer' when 'delivery' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' when 'screening' then 'screening' else 'other' end as grp,
         'contact' as src, null::text as industry
       from contact_imports c where c.email like '%@%' and c.status <> 'ignored'
       union all

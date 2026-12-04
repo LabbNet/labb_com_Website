@@ -20,7 +20,7 @@ export const kindLabel = (k: string) => KINDS.find(([v]) => v === k)?.[1] ?? k;
 export const TYPE_LABELS: Record<string, string> = { contact: "Contact", location: "Location", lead: "Lead", member: "CPP member", prospect: "CPP prospect", admin: "Labb admin" };
 
 // Groups: what kind of organization a record is, from its contact list, lead segment or CPP account.
-export const GROUPS = [["priority", "High priority"], ["employer", "Employers"], ["clinic", "Clinics and testing pros"], ["corrections", "Corrections"], ["treatment", "Treatment"], ["other", "Other or unknown"]] as const;
+export const GROUPS = [["priority", "High priority"], ["employer", "Employers"], ["clinic", "Clinics and testing pros"], ["corrections", "Corrections"], ["treatment", "Treatment"], ["screening", "Background screening"], ["other", "Other or unknown"]] as const;
 export const groupLabel = (g: string) => GROUPS.find(([k]) => k === g)?.[1] ?? "Other or unknown";
 export const isGroup = (g: string) => GROUPS.some(([k]) => k === g);
 // Employer type, for employers: the same choices as the website forms (they route the industry guidebook).
@@ -37,7 +37,7 @@ function people() {
   return sql()`
     select lower(c.email) as key, c.email, nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), '') as name,
       c.company, c.phone, c.city, upper(c.state) as state, 'contact' as src, c.list as detail, c.created_at,
-      case c.list when 'employers' then 'employer' when 'delivery' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'clinic-locations' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' when 'priority' then 'priority' else 'other' end as grp
+      case c.list when 'employers' then 'employer' when 'delivery' then 'employer' when 'clinics' then 'clinic' when 'fastest-labs' then 'clinic' when 'clinic-locations' then 'clinic' when 'corrections' then 'corrections' when 'treatment' then 'treatment' when 'priority' then 'priority' when 'screening' then 'screening' else 'other' end as grp
     from contact_imports c where c.email is not null
     union all
     select 'loc:' || c.id, null, null, c.company, c.phone, c.city, upper(c.state), 'location', c.list, c.created_at, 'clinic'

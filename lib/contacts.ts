@@ -15,7 +15,7 @@ export const sourceLabel = (v: string) => SOURCES.find((s) => s.value === v)?.la
 // lab network locations such as Quest and LabCorp patient service centers, which may have no email at all).
 export type ContactList = ListAudience | "clinic-locations" | "priority";
 export const LIST_LABELS: Record<ContactList, string> = {
-  employers: "Employers", delivery: "Delivery companies", clinics: "Clinics", "fastest-labs": "Fastest Labs", treatment: "Treatment centers", corrections: "Corrections",
+  employers: "Employers", delivery: "Delivery companies", clinics: "Clinics", "fastest-labs": "Fastest Labs", treatment: "Treatment centers", corrections: "Corrections", screening: "Background screening",
   "clinic-locations": "Clinic locations (not opted in)",
   priority: "High priority",
 };
