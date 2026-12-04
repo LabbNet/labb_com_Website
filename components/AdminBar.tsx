@@ -10,6 +10,7 @@ const SECTIONS = [
     links: [
       { href: "/admin/crm", label: "CRM" },
       { href: "/admin/leads", label: "Leads" },
+      { href: "/admin/forms", label: "Form submissions" },
       { href: "/admin/leads/new", label: "Add a lead" },
       { href: "/admin/leads/duplicates", label: "Duplicates" },
       { href: "/admin/meetings", label: "Meetings" },
