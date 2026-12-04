@@ -16,7 +16,7 @@ export const sourceLabel = (v: string) => SOURCES.find((s) => s.value === v)?.la
 export type ContactList = ListAudience | "clinic-locations";
 export const LIST_LABELS: Record<ContactList, string> = {
   employers: "Employers", delivery: "Delivery companies", clinics: "Clinics", "fastest-labs": "Fastest Labs", treatment: "Treatment centers", corrections: "Corrections",
-  "clinic-locations": "Clinic locations (no marketing)",
+  "clinic-locations": "Clinic locations (not opted in)",
 };
 export const ALL_LISTS = Object.keys(LIST_LABELS) as ContactList[];
 export const NO_EMAIL_LIST: ContactList = "clinic-locations";

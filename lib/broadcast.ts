@@ -10,9 +10,9 @@ export type Audience = "cpp" | "employers" | "delivery" | "clinics" | "fastest-l
 export type ListAudience = "employers" | "delivery" | "clinics" | "fastest-labs" | "treatment" | "corrections";
 export const AUDIENCES: Record<Audience, { label: string; why: string }> = {
   cpp: { label: "CPP members", why: "You're receiving this because you're a member of the Labb Channel Partner Program." },
-  employers: { label: "The Labb Report: employers (includes delivery companies)", why: "You're receiving this because you subscribed to The Labb Report for employers." },
+  employers: { label: "Employers: everyone in the employer CRM (includes delivery companies)", why: "You're receiving this because your company is on the Labb list for employers, or you subscribed to The Labb Report." },
   delivery: { label: "Delivery companies only (DSPs and freight partners)", why: "You're receiving this because your company is on the Labb list for delivery and freight companies." },
-  clinics: { label: "The Labb Report: clinics (without Fastest Labs)", why: "You're receiving this because you subscribed to The Labb Report for clinics and collection sites at labb.com." },
+  clinics: { label: "Clinics: everyone in the clinic CRM (without Fastest Labs)", why: "You're receiving this because your business is on the Labb list for clinics and collection sites, or you subscribed to The Labb Report." },
   "fastest-labs": { label: "Fastest Labs locations", why: "You're receiving this because your location is a Labb clinic contact." },
   "clinics-all": { label: "Clinics and Fastest Labs", why: "You're receiving this because you're on the Labb list for clinics and collection sites." },
   treatment: { label: "The Labb Report: treatment centers", why: "You're receiving this because you subscribed to The Labb Report for treatment and recovery programs." },
@@ -30,6 +30,8 @@ export const isAudience = (a: string): a is Audience => a in AUDIENCES;
 const LIST_SEGMENTS: Record<ListAudience, string[]> = { employers: ["employer", "other", "general"], delivery: [], clinics: ["collection-site"], "fastest-labs": [], treatment: ["treatment"], corrections: ["corrections"] };
 // Fastest Labs people are on their own list: any newsletter sign-up from a fastestlabs.com address goes there, not to Clinics.
 const FL_DOMAIN = "%@fastestlabs.com";
+// Website lead segments that the CRM counts as clinics and testing pros (lib/crm.ts segmentGroup).
+const CLINIC_SEGMENTS = ["collection-site", "tpa", "laboratory", "drug-testing-business"];
 
 export type Campaign = {
   id: string; audience: Audience; subject: string; preheader: string; html: string; wrap: boolean;
@@ -66,20 +68,34 @@ export async function recipients(audience: Audience): Promise<{ email: string; n
   // Newsletter lists: people who opted in on a form, by the kind of organization they told us they are.
   // Clinics that apply to the CPP join the clinic list. An unsubscribe from the old single list still applies.
   const segs = audience === "newsletter" ? null : LIST_SEGMENTS[audience as ListAudience];
+  // Clinics and Employers reach everyone in that CRM group, not only sign-ups: every website lead of that kind,
+  // Clinic locations contacts with an email (clinics), and CPP members and prospects (clinics). Fastest Labs
+  // addresses stay on their own list. Unsubscribes and Do not send still apply below.
+  const crmClinics = audience === "clinics";
+  const crmEmployers = audience === "employers";
   // Plus opt-in contacts imported from HubSpot or Labb Station that an admin put on this list.
   return db<{ email: string; name: string | null }[]>`
     select distinct on (email) email, name from (
       select lower(l.email) as email, nullif(trim(coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')), '') as name, l.created_at
       from leads l
-      where ((l.type = 'newsletter' or l.data->>'newsletter' = 'true') or (${audience === "clinics"} and l.type = 'cpp-application'))
-        and ${audience !== "delivery"}
-        and (${segs === null} or l.segment = any(${segs ?? []}) or (${audience === "clinics"} and l.type = 'cpp-application') or ${audience === "fastest-labs"})
+      where (((l.type = 'newsletter' or l.data->>'newsletter' = 'true') or (${audience === "clinics"} and l.type = 'cpp-application'))
+          and ${audience !== "delivery"}
+          and (${segs === null} or l.segment = any(${segs ?? []}) or (${audience === "clinics"} and l.type = 'cpp-application') or ${audience === "fastest-labs"})
+          or (${crmClinics} and l.segment = any(${CLINIC_SEGMENTS}))
+          or (${crmEmployers} and l.segment = 'employer'))
         and (${audience !== "fastest-labs"} or lower(l.email) like ${FL_DOMAIN})
         and (${audience !== "clinics"} or lower(l.email) not like ${FL_DOMAIN})
         and l.email like '%@%'
       union all
       select lower(c.email), nullif(trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')), ''), c.created_at
-      from contact_imports c where c.status = 'assigned' and (c.list = ${audience} or (${audience === "employers"} and c.list = 'delivery') or (${segs === null} and c.list <> 'clinic-locations')) and c.email like '%@%'
+      from contact_imports c where c.status = 'assigned'
+        and (c.list = ${audience} or (${audience === "employers"} and c.list = 'delivery') or (${segs === null} and c.list <> 'clinic-locations') or (${crmClinics} and c.list = 'clinic-locations'))
+        and (${audience !== "clinics"} or lower(c.email) not like ${FL_DOMAIN})
+        and c.email like '%@%'
+      union all
+      select lower(m.email), m.name, m.created_at
+      from members m where ${crmClinics} and m.role = 'member' and m.status <> 'disabled' and m.cpp_status in ('prospect', 'active')
+        and lower(m.email) not like ${FL_DOMAIN} and m.email like '%@%'
     ) x
     where not exists (select 1 from email_suppressions s where s.email = x.email and s.audience in (${audience}, 'newsletter', 'all'))
       -- Delivery companies are also employers: leaving one of those two lists leaves both.

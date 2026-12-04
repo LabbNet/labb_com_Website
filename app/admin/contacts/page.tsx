@@ -130,7 +130,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
               </div>
               <button className="btn btn-primary" type="submit">Upload</button>
             </form>
-            <p className="fine" style={{ margin: "10px 0 0" }}><strong>Clinic locations (no marketing)</strong> never receive The Labb Report. Use it for clinics that haven&apos;t opted in and for lab sites such as Quest and LabCorp; rows there may have no email if they include Company and Address. Only upload people who opted in to Labb email. Every upload is checked against existing contacts by email, so nobody is added twice; contacts already sorted onto a list keep their list.</p>
+            <p className="fine" style={{ margin: "10px 0 0" }}><strong>Clinic locations (not opted in)</strong> is for clinics that haven&apos;t signed up and for lab sites such as Quest and LabCorp; rows there may have no email if they include Company and Address. Those with an email receive Clinics emails, like everyone in the clinic CRM. Every upload is checked against existing contacts by email, so nobody is added twice; contacts already sorted onto a list keep their list.</p>
           </details>
 
           {(() => {
@@ -138,7 +138,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
             const groups: { key: string; label: string; tabs: [string, string][] }[] = [
               { key: "sort", label: "To sort", tabs: [["pending", "Pending"], ["ignored", "Not added"]] },
               { key: "lists", label: "The Labb Report lists", tabs: (["employers", "delivery", "clinics", "fastest-labs", "treatment", "corrections"] as const).map((l) => [l, LIST_LABELS[l]] as [string, string]) },
-              { key: "locations", label: "No marketing", tabs: [["clinic-locations", "Clinic locations"]] },
+              { key: "locations", label: "Not opted in", tabs: [["clinic-locations", "Clinic locations"]] },
               { key: "block", label: "Do not send", tabs: [["donotsend", "Do not send"]] },
             ];
             const cur = groups.find((g) => g.tabs.some(([k]) => k === view)) ?? groups[0];
