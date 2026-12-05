@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
+import { mcpResource } from "@/lib/oauth-metadata";
 import type { Member } from "@/lib/auth";
 
 // OAuth 2.1 authorization server state for Claude connectors: dynamic clients, PKCE (S256) codes and
@@ -14,6 +15,7 @@ type Grant = TokenPair | { error: "invalid_grant" };
 const CLAUDE_CALLBACKS = new Set(["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]);
 const MAX_REDIRECT_URIS = 10;
 const MAX_CLIENT_NAME = 100;
+const MAX_REDIRECT = 512; // per redirect URI, at registration and at authorization
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // base64url SHA-256, no padding
 const VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/; // RFC 7636 section 4.1
 
@@ -58,7 +60,7 @@ export async function registerClient(i: {
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > MAX_REDIRECT_URIS) {
     return { error: "redirect_uris must list 1 to 10 URIs." };
   }
-  const bad = uris.find((u) => !redirectAllowed(u));
+  const bad = uris.find((u) => typeof u !== "string" || u.length > MAX_REDIRECT || !redirectAllowed(u));
   if (bad !== undefined) return { error: `Redirect URI not allowed: ${String(bad).slice(0, 200)}` };
   const name = (typeof i.client_name === "string" ? i.client_name.trim() : "").slice(0, MAX_CLIENT_NAME) || "Unnamed client";
   const id = randomUUID();
@@ -259,7 +261,6 @@ export async function revokeFamily(memberId: string, family: string): Promise<vo
 
 const MAX_STATE = 1024;
 const MAX_SCOPE = 200;
-const MAX_REDIRECT = 512;
 
 type AuthorizeParams = Record<string, string | string[] | undefined>;
 export type AuthorizeRequest =
@@ -270,6 +271,7 @@ export type AuthorizeRequest =
       codeChallenge: string;
       state: string | null;
       scope: string | null;
+      resource: string | null;
     }
   | { ok: false; error: string };
 
@@ -278,8 +280,8 @@ export type AuthorizeRequest =
  * the code. Every value must be a single string (no repeated keys). The client must exist, redirect_uri must
  * be exactly one of its registered URIs and still pass redirectAllowed, response_type must be `code`, the
  * method `S256` and the challenge 43 base64url chars. `state` (optional) and `scope` are length-capped, never
- * truncated. Unknown parameters (e.g. `resource`) are ignored. When this fails the caller must show an
- * error and must not redirect anywhere.
+ * truncated. `resource`, if present, must be exactly mcpResource(); other unknown parameters are ignored.
+ * When this fails the caller must show an error and must not redirect anywhere.
  */
 export async function checkAuthorizeRequest(p: AuthorizeParams): Promise<AuthorizeRequest> {
   const one = (k: string): string | null | undefined => {
@@ -299,10 +301,14 @@ export async function checkAuthorizeRequest(p: AuthorizeParams): Promise<Authori
   if (!challenge || !CHALLENGE_RE.test(challenge)) return { ok: false, error: "Missing or invalid code_challenge." };
   if (state === undefined || (state !== null && state.length > MAX_STATE)) return { ok: false, error: "Invalid state." };
   if (scope === undefined || (scope !== null && scope.length > MAX_SCOPE)) return { ok: false, error: "Invalid scope." };
+  const resource = one("resource");
+  if (resource === undefined || (resource !== null && resource !== mcpResource())) {
+    return { ok: false, error: "resource must be this site's MCP endpoint." };
+  }
   const client = await getClient(clientId);
   if (!client) return { ok: false, error: "Unknown client." };
   if (!client.redirect_uris.includes(redirectUri) || !redirectAllowed(redirectUri)) {
     return { ok: false, error: "redirect_uri is not registered for this client." };
   }
-  return { ok: true, client, redirectUri, codeChallenge: challenge, state: state || null, scope: scope || null };
+  return { ok: true, client, redirectUri, codeChallenge: challenge, state: state || null, scope: scope || null, resource };
 }

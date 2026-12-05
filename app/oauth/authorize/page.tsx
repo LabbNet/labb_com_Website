@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 // next.config.ts sends `frame-ancestors 'none'` and no-store for this path (clickjacking).
 const MAX_NAME = 60;
-const HIDDEN = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope"] as const;
+const HIDDEN = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope", "resource"] as const;
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -26,7 +26,7 @@ function Problem({ children }: { children: React.ReactNode }) {
 export default async function AuthorizePage({ searchParams }: { searchParams: Promise<Search> }) {
   const params = await searchParams;
   if (!dbConfigured) return <Problem>Sign-in isn&apos;t available.</Problem>;
-  // Validate before anything else: a bad client or redirect gets an error page, never a redirect.
+  // Validate before anything else: a bad client, redirect or resource gets an error page, never a redirect.
   const check = await checkAuthorizeRequest(params);
   if (!check.ok) return <Problem>{check.error}</Problem>;
 
@@ -52,6 +52,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
     code_challenge_method: "S256",
     state: check.state,
     scope: check.scope,
+    resource: check.resource,
   };
 
   return (

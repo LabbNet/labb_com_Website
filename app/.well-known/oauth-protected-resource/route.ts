@@ -1,9 +1,9 @@
-import { site } from "@/lib/site";
+import { protectedResourceMetadata } from "@/lib/oauth-metadata";
 
-// RFC 9728 metadata for the MCP endpoint. Public and static; any origin may read it.
+// RFC 9728 metadata for the MCP endpoint. Public and static; any origin may read it. The same document is
+// served at the path-suffixed alias /.well-known/oauth-protected-resource/api/mcp.
 export function GET() {
-  return Response.json(
-    { resource: `${site.url}/api/mcp`, authorization_servers: [site.url], bearer_methods_supported: ["header"] },
-    { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" } },
-  );
+  return Response.json(protectedResourceMetadata(), {
+    headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" },
+  });
 }

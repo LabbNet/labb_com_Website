@@ -20,6 +20,7 @@ import { hashPassword, type Member } from "@/lib/auth";
 import { COOKIE, sign } from "@/lib/session";
 import { checkAuthorizeRequest, createCode, exchangeCode, listSessions, registerClient } from "@/lib/oauth";
 import { GET as protectedResource } from "@/app/.well-known/oauth-protected-resource/route";
+import { GET as protectedResourceMcp } from "@/app/.well-known/oauth-protected-resource/api/mcp/route";
 import { GET as authServer } from "@/app/.well-known/oauth-authorization-server/route";
 import { POST as register } from "@/app/api/oauth/register/route";
 import { POST as token } from "@/app/api/oauth/token/route";
@@ -35,6 +36,7 @@ const VERIFIER = "v".repeat(43);
 const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const LOOPBACK = "http://localhost:33418/callback?x=1";
+const RESOURCE = `${SITE}/api/mcp`;
 
 let ipSeq = 0;
 const freshIp = () => `10.0.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`;
@@ -89,6 +91,14 @@ describe("metadata", () => {
     });
   });
 
+  it("serves the same protected resource metadata at the RFC 9728 path-suffixed alias", async () => {
+    const [a, b] = [await protectedResource(), await protectedResourceMcp()];
+    expect(b.status).toBe(200);
+    expect(await b.json()).toEqual(await a.json());
+    expect(b.headers.get("access-control-allow-origin")).toBe("*");
+    expect(b.headers.get("cache-control")).toBe(a.headers.get("cache-control"));
+  });
+
   it("authorization server metadata", async () => {
     const res = await authServer();
     expect(res.status).toBe(200);
@@ -124,6 +134,21 @@ describe("POST /api/oauth/register", () => {
     expect((await res.json()).error).toBe("invalid_redirect_uri");
     const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from oauth_clients`;
     expect(n).toBe(0);
+  });
+
+  it("rejects a redirect URI longer than 512 characters, at the route and in registerClient", async () => {
+    const base = "http://localhost:33418/";
+    const at512 = base + "a".repeat(512 - base.length);
+    const over = at512 + "a";
+    expect("error" in (await registerClient({ client_name: "x", redirect_uris: [over] }))).toBe(true);
+    expect("error" in (await registerClient({ client_name: "x", redirect_uris: [REDIRECT, over] }))).toBe(true);
+    const res = await register(json(`${SITE}/api/oauth/register`, JSON.stringify({ client_name: "x", redirect_uris: [over] })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_redirect_uri");
+    const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from oauth_clients`;
+    expect(n).toBe(0);
+    const ok = await registerClient({ client_name: "x", redirect_uris: [at512] });
+    expect("client_id" in ok).toBe(true);
   });
 
   it("rejects a body that is not JSON", async () => {
@@ -190,6 +215,88 @@ describe("POST /api/oauth/token", () => {
     expect((await r2.json()).token_type).toBe("Bearer");
   });
 
+  it("accepts only an application/x-www-form-urlencoded body", async () => {
+    const fields = { grant_type: "refresh_token", refresh_token: "r", client_id: "c" };
+    const bodies: [string | null, BodyInit][] = [
+      ["application/json", JSON.stringify(fields)],
+      ["text/plain", new URLSearchParams(fields).toString()],
+      [null, new URLSearchParams(fields).toString()],
+    ];
+    for (const [type, body] of bodies) {
+      const headers: Record<string, string> = { "cf-connecting-ip": freshIp() };
+      if (type) headers["content-type"] = type;
+      const res = await token(new Request(`${SITE}/api/oauth/token`, { method: "POST", headers, body }));
+      expect(res.status, String(type)).toBe(400);
+      expect((await res.json()).error, String(type)).toBe("invalid_request");
+      noStore(res);
+    }
+    const mp = new FormData();
+    for (const [k, v] of Object.entries(fields)) mp.set(k, v);
+    const res = await token(new Request(`${SITE}/api/oauth/token`, { method: "POST", headers: { "cf-connecting-ip": freshIp() }, body: mp }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_request");
+  });
+
+  it("accepts a charset parameter on the form content type", async () => {
+    const res = await token(form(`${SITE}/api/oauth/token`, { grant_type: "refresh_token", refresh_token: "nope", client_id: "c" }, {
+      "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+      "cf-connecting-ip": freshIp(),
+    }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_grant");
+  });
+
+  it("rejects any repeated parameter with invalid_request", async () => {
+    const admin = await makeAdmin();
+    const c = await newClient();
+    const code = await createCode({ clientId: c.client_id, memberId: admin.id, redirectUri: REDIRECT, codeChallenge: CHALLENGE });
+    const base = { grant_type: "authorization_code", code, client_id: c.client_id, redirect_uri: REDIRECT, code_verifier: VERIFIER };
+    for (const k of [...Object.keys(base), "resource", "scope"]) {
+      const q = new URLSearchParams(base);
+      const v = k === "resource" ? RESOURCE : k === "scope" ? "x" : q.get(k)!;
+      if (!q.has(k)) q.append(k, v);
+      q.append(k, v); // the same value twice: still rejected
+      const res = await token(new Request(`${SITE}/api/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": freshIp() },
+        body: q.toString(),
+      }));
+      expect(res.status, k).toBe(400);
+      expect((await res.json()).error, k).toBe("invalid_request");
+    }
+    // The code was never consumed by any of those, so it still works.
+    const ok = await token(tokenReq(base));
+    expect(ok.status).toBe(200);
+  });
+
+  it("rejects a missing grant_type with invalid_request", async () => {
+    const res = await token(tokenReq({ refresh_token: "r", client_id: "c" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("invalid_request");
+    noStore(res);
+  });
+
+  it("checks the resource parameter when present", async () => {
+    const admin = await makeAdmin();
+    const c = await newClient();
+    const code = await createCode({ clientId: c.client_id, memberId: admin.id, redirectUri: REDIRECT, codeChallenge: CHALLENGE });
+    const base = { grant_type: "authorization_code", code, client_id: c.client_id, redirect_uri: REDIRECT, code_verifier: VERIFIER };
+    for (const resource of ["https://evil.example/api/mcp", `${SITE}/api/mcp/`, `${SITE}/`, SITE, ""]) {
+      const res = await token(tokenReq({ ...base, resource }));
+      expect(res.status, resource).toBe(400);
+      expect((await res.json()).error, resource).toBe("invalid_target");
+      noStore(res);
+    }
+    const res = await token(tokenReq({ ...base, resource: RESOURCE }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const bad = await token(tokenReq({ grant_type: "refresh_token", refresh_token: body.refresh_token, client_id: c.client_id, resource: "https://evil.example/" }));
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toBe("invalid_target");
+    const r2 = await token(tokenReq({ grant_type: "refresh_token", refresh_token: body.refresh_token, client_id: c.client_id, resource: RESOURCE }));
+    expect(r2.status).toBe(200);
+  });
+
   it("limits each IP to 20 token calls a minute", async () => {
     const ip = freshIp();
     for (let i = 0; i < 20; i++) expect((await token(tokenReq({ grant_type: "x" }, ip))).status).toBe(400);
@@ -205,6 +312,15 @@ describe("checkAuthorizeRequest", () => {
     const r = await checkAuthorizeRequest({ ...authParams(c.client_id), scope: "mcp", resource: `${SITE}/api/mcp` });
     expect(r).toMatchObject({ ok: true, redirectUri: REDIRECT, codeChallenge: CHALLENGE, state: "st-123", scope: "mcp" });
     if (r.ok) expect(r.client.id).toBe(c.client_id);
+  });
+
+  it("requires resource, when present, to be exactly the MCP endpoint", async () => {
+    const c = await newClient();
+    expect(await checkAuthorizeRequest(authParams(c.client_id))).toMatchObject({ ok: true, resource: null });
+    expect(await checkAuthorizeRequest({ ...authParams(c.client_id), resource: RESOURCE })).toMatchObject({ ok: true, resource: RESOURCE });
+    for (const resource of ["https://evil.example/api/mcp", `${RESOURCE}/`, SITE, `${SITE}/`, "", [RESOURCE, RESOURCE]]) {
+      expect((await checkAuthorizeRequest({ ...authParams(c.client_id), resource })).ok, JSON.stringify(resource)).toBe(false);
+    }
   });
 
   it("allows a missing state", async () => {
@@ -306,6 +422,38 @@ describe("POST /api/oauth/authorize", () => {
     expect(n).toBe(0);
   });
 
+  it("never redirects a signed-out visitor for an invalid request, not even to login", async () => {
+    const c = await newClient();
+    for (const p of [
+      authParams("00000000-0000-0000-0000-000000000000"),
+      authParams(c.client_id, { redirect_uri: "http://localhost:1/evil" }),
+      authParams(c.client_id, { code_challenge: "bad" }),
+      { ...authParams(c.client_id), resource: "https://evil.example/api/mcp" },
+    ]) {
+      for (const decision of ["allow", "deny"]) {
+        const res = await post({ ...p, decision });
+        expect(res.status, `${decision} ${JSON.stringify(p)}`).toBe(400);
+        expect(res.headers.get("location")).toBeNull();
+      }
+    }
+  });
+
+  it("refuses a wrong resource for a signed-in admin and accepts the MCP endpoint", async () => {
+    const admin = await makeAdmin();
+    await signIn(admin);
+    const c = await newClient();
+    for (const resource of ["https://evil.example/api/mcp", `${RESOURCE}/`, ""]) {
+      for (const decision of ["allow", "deny"]) {
+        const res = await post({ ...authParams(c.client_id), resource, decision });
+        expect(res.status, `${decision} ${resource}`).toBe(400);
+        expect(res.headers.get("location")).toBeNull();
+      }
+    }
+    const res = await post({ ...authParams(c.client_id), resource: RESOURCE, decision: "allow" });
+    expect(res.status).toBe(303);
+    expect(new URL(res.headers.get("location")!).searchParams.get("code")).toBeTruthy();
+  });
+
   it("refuses a cross-site post", async () => {
     const admin = await makeAdmin();
     await signIn(admin);
@@ -328,6 +476,14 @@ describe("POST /api/oauth/authorize", () => {
     expect(next.pathname).toBe("/oauth/authorize");
     expect(next.searchParams.get("client_id")).toBe(c.client_id);
     expect(next.searchParams.get("code_challenge")).toBe(CHALLENGE);
+  });
+
+  it("keeps resource in the login next for a signed-out visitor", async () => {
+    const c = await newClient();
+    const res = await post({ ...authParams(c.client_id), resource: RESOURCE, decision: "allow" });
+    expect(res.status).toBe(303);
+    const next = new URL(new URL(res.headers.get("location")!).searchParams.get("next")!, SITE);
+    expect(next.searchParams.get("resource")).toBe(RESOURCE);
   });
 
   it("refuses a signed-in non-admin", async () => {
@@ -371,6 +527,25 @@ describe("/oauth/authorize page", () => {
     await signIn(admin);
     const c = await newClient();
     const html = await render(authParams(c.client_id, { redirect_uri: "http://localhost:1/evil" }));
+    expect(html).toContain("can&#x27;t be completed");
+    expect(html).not.toContain("/api/oauth/authorize");
+  });
+
+  it("carries resource through the consent form", async () => {
+    const admin = await makeAdmin();
+    await signIn(admin);
+    const c = await newClient();
+    const html = await render({ ...authParams(c.client_id), resource: RESOURCE });
+    expect(html).toContain(`name="resource" value="${RESOURCE}"`);
+    expect(await render(authParams(c.client_id))).not.toContain('name="resource"');
+  });
+
+  it("shows an error page for a wrong resource, signed in or out", async () => {
+    const c = await newClient();
+    const params = { ...authParams(c.client_id), resource: "https://evil.example/api/mcp" };
+    expect(await render(params)).toContain("can&#x27;t be completed");
+    await signIn(await makeAdmin());
+    const html = await render(params);
     expect(html).toContain("can&#x27;t be completed");
     expect(html).not.toContain("/api/oauth/authorize");
   });

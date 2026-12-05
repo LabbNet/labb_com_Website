@@ -39,6 +39,11 @@ export async function POST(req: Request) {
     if (all.length) params[k] = all.length === 1 ? all[0] : all;
   }
 
+  // Validate before anything else: an invalid client, redirect or resource never gets any redirect, not
+  // even to /login for a signed-out visitor.
+  const check = await checkAuthorizeRequest(params);
+  if (!check.ok) return errorPage(400, check.error);
+
   const admin = await currentMember();
   if (!admin) {
     const qs = new URLSearchParams();
@@ -46,9 +51,6 @@ export async function POST(req: Request) {
     return go(req, `/login?next=${encodeURIComponent(`/oauth/authorize?${qs}`)}`);
   }
   if (admin.role !== "admin") return errorPage(403, "only Labb admins can connect Claude.");
-
-  const check = await checkAuthorizeRequest(params);
-  if (!check.ok) return errorPage(400, check.error);
 
   const target = new URL(check.redirectUri);
   if (fd.get("decision") === "allow") {
