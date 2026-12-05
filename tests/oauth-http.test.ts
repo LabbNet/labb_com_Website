@@ -296,9 +296,11 @@ describe("POST /api/oauth/authorize", () => {
       authParams(c.client_id, { code_challenge_method: "plain" }),
       authParams(c.client_id, { code_challenge: "bad" }),
     ]) {
-      const res = await post({ ...p, decision: "allow" });
-      expect(res.status).toBe(400);
-      expect(res.headers.get("location")).toBeNull();
+      for (const decision of ["allow", "deny"]) {
+        const res = await post({ ...p, decision });
+        expect(res.status, `${decision} ${JSON.stringify(p)}`).toBe(400);
+        expect(res.headers.get("location")).toBeNull();
+      }
     }
     const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from oauth_codes`;
     expect(n).toBe(0);
