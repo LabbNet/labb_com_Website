@@ -50,6 +50,9 @@ describe("redirectAllowed", () => {
       "https://claude.com/api/mcp/auth_callback",
       "http://localhost:33418/callback",
       "http://127.0.0.1:9/x",
+      "http://localhost:1/cb?state=x",
+      "http://localhost",
+      "http://127.0.0.1:8080",
     ]) {
       expect(redirectAllowed(ok), ok).toBe(true);
     }
@@ -65,6 +68,26 @@ describe("redirectAllowed", () => {
       "http://localhost:1/cb#frag",
       "not a url",
       "",
+      "http://LOCALHOST:1/cb",
+      "http://127.1:1/cb",
+      "http://2130706433:1/cb",
+      "http://0x7f000001/cb",
+      "http://127.0.0.1.:1/cb",
+      "http://%6c%6f%63%61%6c%68%6f%73%74:1/cb",
+      "http://@localhost:1/cb",
+      "http://localhost:1/c\nb",
+      "http://localhost:1/cb\n",
+      "http://localhost:1/c\tb",
+      "http://localhost:1/c\u0001b",
+      " http://localhost:1/cb",
+      "http://[::1]:1/cb",
+      "http://localhost:80/cb",
+      "http://localhost:01/cb",
+      "http://localhost:1/a/../cb",
+      "http://localhost:1/%2e%2e/cb",
+      "http://localhost:99999/cb",
+      "https://claude.ai/api/mcp/auth_callback/",
+      "HTTPS://claude.ai/api/mcp/auth_callback",
     ]) {
       expect(redirectAllowed(bad), bad).toBe(false);
     }
@@ -146,16 +169,122 @@ describe("code exchange", () => {
     expect(await exchangeCode(args)).toEqual({ error: "invalid_grant" });
   });
 
-  it("lets exactly one of two concurrent exchanges of the same code succeed", async () => {
+  // Chosen behavior for a true race: the loser's UPDATE waits on the winner's row lock, then sees the code
+  // used, which is treated as replay (RFC 6749 section 4.1.2): it revokes the family the winner just issued.
+  // So exactly one exchange returns tokens, but those tokens are already dead; the client must re-authorize.
+  it("lets exactly one of two concurrent exchanges succeed, and the loser revokes the winner's family", async () => {
     const admin = await makeAdmin();
     const client = await newClient();
     const code = await newCode(admin, client.client_id);
     const args = { code, clientId: client.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER };
     const results = await Promise.all([exchangeCode(args), exchangeCode(args)]);
-    expect(results.filter((r) => "access_token" in r)).toHaveLength(1);
+    const wins = results.filter((r): r is TokenPair => "access_token" in r);
+    expect(wins).toHaveLength(1);
     expect(results.filter((r) => "error" in r)).toEqual([{ error: "invalid_grant" }]);
     expect(await sql()`select * from oauth_tokens`).toHaveLength(2);
     expect(await sql()`select * from member_events where event = 'claude_connected'`).toHaveLength(1);
+    expect(await verifyAccessToken(wins[0].access_token)).toBeNull();
+    expect(await sql()`select * from oauth_tokens where revoked_at is null`).toHaveLength(0);
+  });
+
+  it("refuses a code after the member's session_version changes", async () => {
+    const admin = await makeAdmin();
+    const client = await newClient();
+    const code = await newCode(admin, client.client_id);
+    await sql()`update members set session_version = session_version + 1 where id = ${admin.id}`;
+    expect(await exchangeCode({ code, clientId: client.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER })).toEqual({
+      error: "invalid_grant",
+    });
+    expect(await sql()`select * from oauth_tokens`).toHaveLength(0);
+  });
+
+  it("createCode stores the member's current session_version, not a caller value", async () => {
+    const admin = await makeAdmin();
+    await sql()`update members set session_version = 7 where id = ${admin.id}`;
+    const client = await newClient();
+    await createCode({
+      clientId: client.client_id,
+      memberId: admin.id,
+      redirectUri: REDIRECT,
+      codeChallenge: CHALLENGE,
+      ...({ sessionVersion: 99 } as object),
+    });
+    const [row] = await sql()`select session_version from oauth_codes`;
+    expect(row.session_version).toBe(7);
+  });
+
+  it("createCode refuses a redirect URI the client did not register", async () => {
+    const admin = await makeAdmin();
+    const client = await newClient(); // registered only REDIRECT
+    await expect(
+      createCode({
+        clientId: client.client_id,
+        memberId: admin.id,
+        redirectUri: "https://claude.com/api/mcp/auth_callback",
+        codeChallenge: CHALLENGE,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      createCode({ clientId: "no-such-client", memberId: admin.id, redirectUri: REDIRECT, codeChallenge: CHALLENGE }),
+    ).rejects.toThrow();
+    expect(await sql()`select * from oauth_codes`).toHaveLength(0);
+  });
+
+  it("createCode refuses a registered redirect URI that redirectAllowed rejects", async () => {
+    const admin = await makeAdmin();
+    // A row written around registerClient (e.g. by an older build) must not be trusted by createCode.
+    await sql()`insert into oauth_clients (id, name, redirect_uris) values ('legacy', 'Legacy', ${["https://evil.example/cb"]})`;
+    await expect(
+      createCode({ clientId: "legacy", memberId: admin.id, redirectUri: "https://evil.example/cb", codeChallenge: CHALLENGE }),
+    ).rejects.toThrow();
+    expect(await sql()`select * from oauth_codes`).toHaveLength(0);
+  });
+
+  it("replaying a used code revokes the tokens it issued", async () => {
+    const admin = await makeAdmin();
+    const client = await newClient();
+    const code = await newCode(admin, client.client_id);
+    const args = { code, clientId: client.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER };
+    const first = await exchangeCode(args);
+    if ("error" in first) throw new Error("exchange failed");
+    expect(await verifyAccessToken(first.access_token)).not.toBeNull();
+    const [{ family: codeFamily }] = await sql()`select family from oauth_codes`;
+    const fams = await sql()`select distinct family from oauth_tokens`;
+    expect(fams).toEqual([{ family: codeFamily }]);
+
+    expect(await exchangeCode(args)).toEqual({ error: "invalid_grant" });
+    expect(await verifyAccessToken(first.access_token)).toBeNull();
+    expect(await refresh({ refreshToken: first.refresh_token, clientId: client.client_id })).toEqual({ error: "invalid_grant" });
+    expect(await sql()`select * from oauth_tokens where revoked_at is null`).toHaveLength(0);
+  });
+
+  it("replay from a different client does not revoke the family", async () => {
+    const admin = await makeAdmin();
+    const client = await newClient();
+    const other = await newClient("Other");
+    const code = await newCode(admin, client.client_id);
+    const first = await exchangeCode({ code, clientId: client.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER });
+    if ("error" in first) throw new Error("exchange failed");
+    expect(await exchangeCode({ code, clientId: other.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER })).toEqual({
+      error: "invalid_grant",
+    });
+    expect(await verifyAccessToken(first.access_token)).not.toBeNull();
+  });
+
+  it("stores the planned lifetimes: code 5 minutes, access 1 hour, refresh 30 days", async () => {
+    const admin = await makeAdmin();
+    const client = await newClient();
+    await newCode(admin, client.client_id);
+    const [c] = await sql()`select extract(epoch from expires_at - now())::float8 as s from oauth_codes`;
+    expect(c.s).toBeGreaterThan(300 - 5);
+    expect(c.s).toBeLessThanOrEqual(300);
+    await connect(admin);
+    const rows = await sql()`
+      select kind, extract(epoch from expires_at - created_at)::float8 as s from oauth_tokens order by kind`;
+    expect(rows).toEqual([
+      { kind: "access", s: 3600 },
+      { kind: "refresh", s: 30 * 24 * 3600 },
+    ]);
   });
 
   it("rejects an expired code", async () => {

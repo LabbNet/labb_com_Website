@@ -12,7 +12,6 @@ export type TokenPair = { access_token: string; refresh_token: string; token_typ
 type Grant = TokenPair | { error: "invalid_grant" };
 
 const CLAUDE_CALLBACKS = new Set(["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]);
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const MAX_REDIRECT_URIS = 10;
 const MAX_CLIENT_NAME = 100;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // base64url SHA-256, no padding
@@ -25,17 +24,30 @@ const INVALID_GRANT = { error: "invalid_grant" } as const;
 const newSecret = () => randomBytes(32).toString("base64url");
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** Exact match for Claude's callbacks; otherwise plain http on localhost/127.0.0.1, any port and path. */
+// Plain-http loopback redirect, literal form only: lowercase host `localhost` or `127.0.0.1`, optional
+// 1-5 digit port, path and query; no userinfo, fragment, whitespace, percent-encoded host or IP shorthand.
+const LOOPBACK_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?(\/[^\s#?]*)?(\?[^\s#]*)?$/;
+const PRINTABLE_ASCII_RE = /^[\x21-\x7e]+$/;
+
+/**
+ * Exact match for Claude's callbacks; otherwise plain http on localhost/127.0.0.1, any port and path, and
+ * only if the string is already canonical (the URL parser would serialize it to the same string), so what
+ * we store and compare is exactly what a browser would be sent to.
+ */
 export function redirectAllowed(uri: string): boolean {
   if (typeof uri !== "string") return false;
   if (CLAUDE_CALLBACKS.has(uri)) return true;
-  let u: URL;
+  if (!PRINTABLE_ASCII_RE.test(uri)) return false;
+  const m = LOOPBACK_RE.exec(uri);
+  if (!m) return false;
+  let href: string;
   try {
-    u = new URL(uri);
+    href = new URL(uri).href;
   } catch {
     return false;
   }
-  return u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname) && !u.username && !u.password && !u.hash && !uri.includes("#");
+  const hasPath = m[3] !== undefined;
+  return href === uri || (!hasPath && m[4] === undefined && href === uri + "/");
 }
 
 export async function registerClient(i: {
@@ -61,7 +73,12 @@ export async function getClient(id: string): Promise<{ id: string; name: string;
   return c ?? null;
 }
 
-/** A 5-minute, single-use authorization code bound to a PKCE S256 challenge. Returns the raw code. */
+/**
+ * A 5-minute, single-use authorization code bound to a PKCE S256 challenge, to the member's current
+ * session_version (read here, never taken from the caller) and to a fresh token family. Throws unless the
+ * client exists and `redirectUri` is exactly one of its registered URIs and still passes redirectAllowed.
+ * Returns the raw code.
+ */
 export async function createCode(i: {
   clientId: string;
   memberId: string;
@@ -70,11 +87,20 @@ export async function createCode(i: {
   scope?: string;
 }): Promise<string> {
   if (!CHALLENGE_RE.test(i.codeChallenge)) throw new Error("code_challenge must be a base64url S256 challenge");
+  const client = await getClient(i.clientId);
+  if (!client) throw new Error("Unknown client_id");
+  if (!client.redirect_uris.includes(i.redirectUri) || !redirectAllowed(i.redirectUri)) {
+    throw new Error("redirect_uri is not registered for this client");
+  }
+  if (typeof i.memberId !== "string" || !UUID_RE.test(i.memberId)) throw new Error("Unknown member");
   const code = newSecret();
-  await sql()`
-    insert into oauth_codes (code_hash, client_id, member_id, redirect_uri, code_challenge, scope, expires_at)
-    values (${hash(code)}, ${i.clientId}, ${i.memberId}, ${i.redirectUri}, ${i.codeChallenge}, ${i.scope ?? null},
-            now() + interval '5 minutes')`;
+  const [row] = await sql()<{ code_hash: string }[]>`
+    insert into oauth_codes (code_hash, client_id, member_id, redirect_uri, code_challenge, scope, session_version, family, expires_at)
+    select ${hash(code)}, ${client.id}, m.id, ${i.redirectUri}, ${i.codeChallenge}, ${i.scope ?? null}, m.session_version,
+           ${randomUUID()}, now() + interval '5 minutes'
+    from members m where m.id = ${i.memberId}
+    returning code_hash`;
+  if (!row) throw new Error("Unknown member");
   return code;
 }
 
@@ -114,23 +140,40 @@ function begin<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 }
 
 /**
- * Exchange a code for a new token family. The code is burned by the same statement that checks it is
- * unused and unexpired, so concurrent exchanges cannot both succeed; any later check failing (client,
- * redirect URI, PKCE, member) still leaves the code used.
+ * Exchange a code for the token family it was bound to at createCode. The code is burned by the same
+ * statement that checks it is unused and unexpired, so concurrent exchanges cannot both succeed; any later
+ * check failing (client, redirect URI, PKCE, member, session_version) still leaves the code used.
+ *
+ * Replay: presenting a code that exists, is unexpired and belongs to this client but was already used
+ * revokes every token in its family (RFC 6749 section 4.1.2) and returns invalid_grant. On a true race the
+ * losing request's UPDATE waits for the winner to commit, then sees the code used and takes this path, so
+ * the winner's freshly issued tokens are revoked too: both callers end up without a working token and the
+ * client must re-authorize. That is the deliberate, RFC-permitted choice.
  */
 export async function exchangeCode(i: { code: string; clientId: string; redirectUri: string; codeVerifier: string }): Promise<Grant> {
   if (typeof i.code !== "string" || !i.code) return INVALID_GRANT;
+  const codeHash = hash(i.code);
   return begin(async (tx) => {
-    const [code] = await tx<{ client_id: string; member_id: string; redirect_uri: string; code_challenge: string }[]>`
+    const [code] = await tx<
+      { client_id: string; member_id: string; redirect_uri: string; code_challenge: string; session_version: number; family: string }[]
+    >`
       update oauth_codes set used_at = now()
-      where code_hash = ${hash(i.code)} and used_at is null and expires_at > now()
-      returning client_id, member_id, redirect_uri, code_challenge`;
-    if (!code) return INVALID_GRANT;
+      where code_hash = ${codeHash} and used_at is null and expires_at > now()
+      returning client_id, member_id, redirect_uri, code_challenge, session_version, family`;
+    if (!code) {
+      await tx`
+        update oauth_tokens set revoked_at = now()
+        where family = (
+          select family from oauth_codes
+          where code_hash = ${codeHash} and used_at is not null and expires_at > now() and client_id = ${i.clientId}
+        ) and revoked_at is null`;
+      return INVALID_GRANT;
+    }
     if (code.client_id !== i.clientId || code.redirect_uri !== i.redirectUri) return INVALID_GRANT;
     if (!pkceMatches(i.codeVerifier, code.code_challenge)) return INVALID_GRANT;
-    const member = await eligibleMember(tx, code.member_id);
+    const member = await eligibleMember(tx, code.member_id, code.session_version);
     if (!member) return INVALID_GRANT;
-    const pair = await issuePair(tx, code.client_id, member, randomUUID());
+    const pair = await issuePair(tx, code.client_id, member, code.family);
     const [client] = await tx<{ name: string }[]>`select name from oauth_clients where id = ${code.client_id}`;
     await tx`
       insert into member_events (member_id, actor_id, event, detail, ip)

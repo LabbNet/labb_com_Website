@@ -23,16 +23,20 @@ create table if not exists oauth_clients (
   created_at     timestamptz default now()
 );
 
--- Authorization codes: 5 minutes, single use, bound to a PKCE S256 challenge.
+-- Authorization codes: 5 minutes, single use, bound to a PKCE S256 challenge and to the member's
+-- session_version at issue. `family` is the token family the exchange issues, so a replayed code can
+-- revoke what it already produced.
 create table if not exists oauth_codes (
-  code_hash       text primary key,
-  client_id       text references oauth_clients(id) on delete cascade,
-  member_id       uuid references members(id) on delete cascade,
-  redirect_uri    text not null,
-  code_challenge  text not null,
-  scope           text,
-  expires_at      timestamptz not null,
-  used_at         timestamptz
+  code_hash        text primary key,
+  client_id        text references oauth_clients(id) on delete cascade,
+  member_id        uuid references members(id) on delete cascade,
+  redirect_uri     text not null,
+  code_challenge   text not null,
+  scope            text,
+  session_version  int not null,
+  family           uuid not null,
+  expires_at       timestamptz not null,
+  used_at          timestamptz
 );
 
 -- Access (1 hour) and refresh (30 days) tokens, bound to the member's session_version.
