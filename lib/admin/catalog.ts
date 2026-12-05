@@ -22,6 +22,8 @@ export const COURSE_NOT_FOUND = "Course not found.";
 export const PRICE_ITEM_NOT_FOUND = "Price item not found.";
 export const TRADE_SHOW_NOT_FOUND = "Trade show request not found.";
 const ALREADY_SET = "Already set; nothing to change.";
+/** An approval's `from` / `expect` no longer matches what is in the database. */
+export const CHANGED = "Changed since this was requested. Ask Claude again.";
 
 // postgres.js TransactionSql loses the tagged-template call signature in its types; it is callable at runtime.
 function begin<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
@@ -95,10 +97,35 @@ function courseChanges(from: CourseEdit, to: CourseEdit): string {
   return out.length ? out.join(", ") : "no changes";
 }
 
+const show = (v: unknown) => JSON.stringify(v);
+
+/** Approval summary: every changed field as from → to (status and price first). */
+function courseSummary(from: CourseEdit, to: CourseEdit): string {
+  const out: string[] = [];
+  if (from.status !== to.status) out.push(`status ${from.status} → ${to.status}`);
+  if (from.priceCents !== to.priceCents) out.push(`price ${dollars(from.priceCents)} → ${dollars(to.priceCents)}`);
+  for (const k of COURSE_KEYS) if (k !== "status" && k !== "priceCents" && from[k] !== to[k]) out.push(`${k} ${show(from[k])} → ${show(to[k])}`);
+  return out.join(", ");
+}
+
+/** True when every key in `expect` equals the current value exactly. */
+function matches<T extends object>(cur: T, expect: Partial<T>): boolean {
+  return Object.entries(expect).every(([k, v]) => (cur as Record<string, unknown>)[k] === v);
+}
+
+/** A course's editable fields as validate and the approval compare them, or null. For building course_update's `from`. */
+export async function courseSnapshot(slug: string): Promise<CourseEdit | null> {
+  if (typeof slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(slug)) return null;
+  const [cur] = await sql()<CourseRow[]>`
+    select slug, title, short, type, status, overview, for_who, price_cents, pages, sort, cpp_included, cpp_discount_pct
+    from courses where slug = ${slug}`;
+  return cur ? toEdit(cur) : null;
+}
+
 /**
  * Saves a course's catalog listing. Fields left out keep their current values (the web sends all of
- * them). `expect` (the approval executor) refuses unless the course still has the status and price
- * the approval was based on. `instant` (the MCP tool's no-approval path) refuses any edit that would
+ * them). `expect` (the approval executor) refuses unless every field in it still has exactly the
+ * value the approval was based on. `instant` (the MCP tool's no-approval path) refuses any edit that would
  * change the status or price, judged against the locked row. The row is locked, checked and saved in
  * one transaction.
  */
@@ -106,7 +133,7 @@ export async function updateCourse(
   ctx: AdminCtx,
   slug: string,
   i: Partial<CourseEdit>,
-  opts: { expect?: { status: string; priceCents: number | null }; instant?: boolean } = {},
+  opts: { expect?: Partial<CourseEdit>; instant?: boolean } = {},
 ): Promise<Result> {
   if (typeof slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(slug)) return fail(COURSE_NOT_FOUND);
   return begin(async (tx) => {
@@ -114,10 +141,8 @@ export async function updateCourse(
       select slug, title, short, type, status, overview, for_who, price_cents, pages, sort, cpp_included, cpp_discount_pct
       from courses where slug = ${slug} for update`;
     if (!cur) return fail(COURSE_NOT_FOUND);
-    if (opts.expect && (opts.expect.status !== cur.status || opts.expect.priceCents !== cur.price_cents)) {
-      return fail(`${cur.short}'s status or price changed since this was proposed (now ${cur.status}, ${dollars(cur.price_cents)}). Ask Claude to propose it again.`);
-    }
     const from = toEdit(cur);
+    if (opts.expect && !matches(from, opts.expect)) return fail(CHANGED);
     const e: CourseEdit = { ...from };
     for (const k of COURSE_KEYS) if (i[k] !== undefined) (e as Record<string, unknown>)[k] = i[k];
     for (const k of ["title", "short", "overview", "forWho"] as const) e[k] = text(ctx, String(e[k]));
@@ -139,20 +164,41 @@ export async function updateCourse(
 
 const badLearner = (email: string) => `Enter a name and a valid email (received "${email || "blank"}").`;
 
+/** The account an email belongs to, as an enrollment summary describes it. */
+export type AccountState = "new" | "invited" | "active";
+const ACCOUNT_STATES: readonly string[] = ["new", "invited", "active"];
+const stateOf = (m: { status: string } | undefined): AccountState | "disabled" =>
+  !m ? "new" : m.status === "invited" ? "invited" : m.status === "disabled" ? "disabled" : "active";
+
+/** The account state for an email ("disabled" can't be enrolled). For building learner_enroll's `expect`. */
+export async function enrollState(email: string): Promise<AccountState | "disabled"> {
+  const [m] = await sql()<{ status: string }[]>`select status from members where lower(email) = ${String(email).trim().toLowerCase()} limit 1`;
+  return stateOf(m);
+}
+
+type EnrollResult = Result<{ memberId: string; emailed: boolean; invited: boolean; setupLink?: string }>;
+
 /**
  * Enrolls someone in a course (creating a learner account when the email is new) and emails them.
  * With no mail the result carries `setupLink` for a new or not-yet-set-up account (the web shows it
  * once); the MCP executor never passes it on. `strict` (the executor) also requires mail, a course
- * with a file, an account that isn't disabled, and someone not already enrolled.
+ * with a file, an account that isn't disabled, someone not already enrolled and, with `expect`, the
+ * account state the approval described.
  *
- * grantCourse runs its own queries and sends the email, so it isn't inside a transaction here; the
- * strict checks run right before it.
+ * Audit: an `enroll_started` row is written before grantCourse and an `enrolled` or `enroll_failed`
+ * row after it, so an enrollment that throws part-way is still on record.
+ *
+ * Strict runs hold a transaction-scoped advisory lock on the email (`enroll:<email>`) across the checks
+ * and grantCourse, so two strict enrollments of the same person run one after the other and the
+ * second sees the first. grantCourse runs its own queries on the pool, not on the locking
+ * connection, so each strict run uses two connections; lock_timeout bounds the wait. The web and
+ * Stripe paths don't take this lock.
  */
 export async function enrollLearner(
   ctx: AdminCtx,
   i: { course: string; name: string; email: string },
-  opts: { strict?: boolean } = {},
-): Promise<Result<{ memberId: string; emailed: boolean; invited: boolean; setupLink?: string }>> {
+  opts: { strict?: boolean; expect?: AccountState } = {},
+): Promise<EnrollResult> {
   const name = text(ctx, String(i.name ?? ""));
   const email = text(ctx, String(i.email ?? "")).toLowerCase();
   const c = await getCourse(String(i.course ?? ""));
@@ -162,15 +208,49 @@ export async function enrollLearner(
     if (!c.hasFile) return fail(`The ${c.title} has no course file on the site yet, so no one can be enrolled.`);
   }
   if (!c || !c.hasFile || !name || !EMAIL_RE.test(email)) return fail(badLearner(email));
-  if (opts.strict) {
-    const [m] = await sql()<{ name: string; status: string; enrolled: boolean }[]>`
-      select name, status, exists (select 1 from course_enrollments e where e.member_id = members.id and e.course = ${c.slug}) as enrolled
-      from members where lower(email) = ${email} limit 1`;
-    if (m?.status === "disabled") return fail(`${m.name}'s account is disabled. Enable them first.`);
-    if (m?.enrolled) return fail(`${m.name} is already enrolled in the ${c.title}.`);
+  if (!opts.strict) {
+    const [m] = await sql()<{ id: string }[]>`select id from members where lower(email) = ${email} limit 1`;
+    return grantAndAudit(ctx, c, name, email, m?.id ?? null);
   }
-  const r = await grantCourse({ email, name, course: c, source: "admin", by: ctx.actor.id });
-  const [m] = await sql()<{ id: string }[]>`select id from members where lower(email) = ${email.trim().toLowerCase()} limit 1`;
+  try {
+    return await begin(async (tx) => {
+      await tx`set local lock_timeout = '15s'`;
+      await tx`select pg_advisory_xact_lock(hashtext(${`enroll:${email}`}))`;
+      const [m] = await tx<{ id: string; name: string; status: string; enrolled: boolean }[]>`
+        select id, name, status, exists (select 1 from course_enrollments e where e.member_id = members.id and e.course = ${c.slug}) as enrolled
+        from members where lower(email) = ${email} limit 1`;
+      if (m?.status === "disabled") return fail(`${m.name}'s account is disabled. Enable them first.`);
+      if (m?.enrolled) return fail(`${m.name} is already enrolled in the ${c.title}.`);
+      if (opts.expect && stateOf(m) !== opts.expect) return fail(CHANGED);
+      return grantAndAudit(ctx, c, name, email, m?.id ?? null);
+    });
+  } catch (e) {
+    // 55P03: lock_timeout while another enrollment of this email holds the lock.
+    if ((e as { code?: string }).code === "55P03") return fail("Another enrollment for this email is still running. Try again in a minute.");
+    throw e;
+  }
+}
+
+async function grantAndAudit(
+  ctx: AdminCtx,
+  c: NonNullable<Awaited<ReturnType<typeof getCourse>>>,
+  name: string,
+  email: string,
+  memberId: string | null,
+): Promise<EnrollResult> {
+  // Written on the pool (not a caller's transaction) so a throw below can't roll them back. The
+  // failure detail is only course + email: an error's text could carry a setup link.
+  await audit(ctx, "learner", memberId, "enroll_started", `${c.slug}: ${email}`);
+  let r: Awaited<ReturnType<typeof grantCourse>>;
+  try {
+    r = await grantCourse({ email, name, course: c, source: "admin", by: ctx.actor.id });
+  } catch (e) {
+    // grantCourse may have created the account before it threw; point the failure row at it.
+    const [m] = await sql()<{ id: string }[]>`select id from members where lower(email) = ${email} limit 1`;
+    await audit(ctx, "learner", m?.id ?? memberId, "enroll_failed", `${c.slug}: ${email}`);
+    throw e;
+  }
+  const [m] = await sql()<{ id: string }[]>`select id from members where lower(email) = ${email} limit 1`;
   const how = r.invited ? `${r.created ? "new account" : "invited account"}, ${r.sent ? "emailed" : "link only"}` : `existing account, ${r.sent ? "emailed" : "not emailed"}`;
   await audit(ctx, "learner", m.id, "enrolled", `${c.slug}: ${how}`);
   const message = r.invited
@@ -265,15 +345,23 @@ function itemChanges(from: PriceItemInput, to: PriceItemInput): string[] {
   return out;
 }
 
+/** A price item's editable fields as validate and the approval compare them, or null. For building price_item_save's `from`. */
+export async function priceItemSnapshot(id: string): Promise<PriceItemInput | null> {
+  if (!/^\d{1,18}$/.test(String(id))) return null;
+  const [cur] = await sql()<PriceRow[]>`select * from cpp_price_items where id = ${String(id)}`;
+  return cur ? fromPriceRow(cur) : null;
+}
+
 /**
  * Adds a CPP price item, or saves one by id. Fields left out of an update keep their current values
  * (the web sends all of them). Like the web, an update whose id matches nothing reports "Saved" and
  * writes nothing; `strict` (the executor) fails instead, and also fails when nothing would change.
+ * `expect` (the executor) refuses an update unless every field in it still has exactly that value.
  */
 export async function savePriceItem(
   ctx: AdminCtx,
   i: Partial<PriceItemInput> & { id?: string },
-  opts: { strict?: boolean } = {},
+  opts: { strict?: boolean; expect?: Partial<PriceItemInput> } = {},
 ): Promise<Result<{ id: string | null }>> {
   if (i.id === undefined) {
     const v = normalizeItem(ctx, { ...PRICE_DEFAULTS, category: "", name: "", ...defined(i) });
@@ -296,6 +384,7 @@ export async function savePriceItem(
     // The web reports "Saved" even when the id matches nothing; checked after validation, as there.
     const v = normalizeItem(ctx, { ...(cur ? fromPriceRow(cur) : { ...PRICE_DEFAULTS, category: "", name: "" }), ...defined(i) });
     if (!cur && opts.strict) return fail(PRICE_ITEM_NOT_FOUND);
+    if (cur && opts.expect && !matches(fromPriceRow(cur), opts.expect)) return fail(CHANGED);
     const err = priceItemError(v);
     if (err) return fail(err);
     if (!cur) return ok(`Saved ${v.name}.`, { id: null });
@@ -349,26 +438,44 @@ async function upsertSetting(tx: Db, ctx: AdminCtx, key: string, value: string) 
     on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`;
 }
 
+/**
+ * Serializes writers of one settings key. `for update` locks nothing while the row doesn't exist yet,
+ * so a concurrent first insert could otherwise be overwritten after the check.
+ */
+async function lockSetting(tx: Db, key: string) {
+  await tx`select pg_advisory_xact_lock(hashtext(${`settings:${key}`}))`;
+}
+
 /** The notify list as saved, or the fallback lib/leads notifyAddresses uses when nothing is saved. */
-async function currentNotify(db: Db, lock: boolean): Promise<string> {
+async function currentNotify(db: Db, lock: boolean): Promise<string[]> {
   const [row] = lock
     ? await db<{ value: string }[]>`select value from site_settings where key = 'lead_notify_emails' for update`
     : await db<{ value: string }[]>`select value from site_settings where key = 'lead_notify_emails'`;
   const raw = row?.value || process.env.LEAD_TO_EMAIL || DEFAULT_NOTIFY;
-  return raw.split(",").map((s) => s.trim()).filter(Boolean).join(", ");
+  return raw.split(",").map((s) => s.trim()).filter(Boolean);
 }
+
+/** Who gets new-lead emails now, as validate compares it. For building settings_notify's `from.emails`. */
+export const notifySnapshot = () => currentNotify(sql(), false);
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, n) => x === b[n]);
 
 /**
  * Who gets new-lead emails. Addresses are trimmed and lowercased; the saved list drops duplicates.
- * `strict` (the executor) fails when the saved list already matches.
+ * `strict` (the executor) fails when the saved list already matches; `expect` fails unless the
+ * current list is exactly that one.
  */
-export async function setNotifyEmails(ctx: AdminCtx, emails: string[], opts: { strict?: boolean } = {}): Promise<Result> {
+export async function setNotifyEmails(ctx: AdminCtx, emails: string[], opts: { strict?: boolean; expect?: string[] } = {}): Promise<Result> {
   const list = (Array.isArray(emails) ? emails : []).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
   const bad = list.filter((e) => !EMAIL_RE.test(e));
   if (!list.length || bad.length) return fail(bad.length ? `Not a valid email: ${bad.join(", ")}` : "Enter at least one email address.");
   const value = [...new Set(list)].join(", ");
   return begin(async (tx) => {
-    if (opts.strict && (await currentNotify(tx, true)) === value) return fail(ALREADY_SET);
+    await lockSetting(tx, "lead_notify_emails");
+    if (opts.strict || opts.expect) {
+      const now = await currentNotify(tx, true);
+      if (opts.expect && !sameList(now, opts.expect)) return fail(CHANGED);
+      if (now.join(", ") === value) return fail(ALREADY_SET);
+    }
     await upsertSetting(tx, ctx, "lead_notify_emails", value);
     await audit(ctx, "settings", "lead_notify_emails", "saved", value, tx);
     return ok(`New leads will be emailed to ${list.join(", ")}.`);
@@ -411,16 +518,24 @@ async function currentQt(db: Db, lock: boolean): Promise<QtPrices> {
   return out;
 }
 
-/** Quick Test shipping and proctor prices, in cents. `strict` (the executor) fails when they already match. */
-export async function setQtPricing(ctx: AdminCtx, p: QtPrices, opts: { strict?: boolean } = {}): Promise<Result> {
+/** Quick Test prices now, as validate compares them. For building settings_qt_pricing's `from`. */
+export const qtSnapshot = () => currentQt(sql(), false);
+
+/**
+ * Quick Test shipping and proctor prices, in cents. `strict` (the executor) fails when they already
+ * match; `expect` fails unless the current prices are exactly those.
+ */
+export async function setQtPricing(ctx: AdminCtx, p: QtPrices, opts: { strict?: boolean; expect?: QtPrices } = {}): Promise<Result> {
   if (QT_KEYS.some((k) => typeof p?.[k] !== "number" || !Number.isFinite(p[k]) || p[k] < 0)) {
     return fail("Check the prices: every field needs a number of 0 or more.");
   }
   // Same key order as the web has always saved.
   const v = Object.fromEntries(QT_KEYS.map((k) => [k, p[k]])) as QtPrices;
   return begin(async (tx) => {
-    if (opts.strict) {
+    await lockSetting(tx, "quick_test_pricing");
+    if (opts.strict || opts.expect) {
       const now = await currentQt(tx, true);
+      if (opts.expect && !QT_KEYS.every((k) => now[k] === opts.expect![k])) return fail(CHANGED);
       if (QT_KEYS.every((k) => now[k] === v[k])) return fail(ALREADY_SET);
     }
     await upsertSetting(tx, ctx, "quick_test_pricing", JSON.stringify(v));
@@ -439,18 +554,32 @@ const isBad = (v: unknown): v is Bad => typeof v === "object" && v !== null && (
 const obj = (input: unknown): Record<string, unknown> => (input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
 const unknownKeys = (i: Record<string, unknown>, allowed: readonly string[]) => Object.keys(i).filter((k) => !allowed.includes(k));
 
-// course_update: { slug, from: { status, priceCents }, ...fields to change }. `from` is the course's
-// status and price as Claude read them; run refuses if either changed since.
-type CourseInput = { slug: string; from: { status: string; priceCents: number | null }; patch: Partial<CourseEdit> };
+/**
+ * An update's `from`: the current value of every field the patch touches, as read when it was
+ * proposed. Only editable fields are allowed; extra editable fields are compared too.
+ */
+function parseFrom(raw: unknown, allowed: readonly string[], patch: object): Record<string, unknown> | Bad {
+  const from = obj(raw);
+  const extra = unknownKeys(from, allowed);
+  if (extra.length) return bad(`Unknown field in from: ${extra.join(", ")}.`);
+  const missing = Object.keys(patch).filter((k) => !(k in from));
+  if (missing.length) return bad(`from must include the current value of: ${missing.join(", ")}.`);
+  return from;
+}
+
+// course_update: { slug, from: { status, priceCents, ...current value of every other field changed },
+// ...fields to change }. `from` is the course as Claude read it (courseSnapshot); validate and run
+// refuse if any of it changed since.
+type CourseInput = { slug: string; from: Partial<CourseEdit>; patch: Partial<CourseEdit> };
 
 function parseCourse(input: unknown): CourseInput | Bad {
   const i = obj(input);
   const extra = unknownKeys(i, ["slug", "from", ...COURSE_KEYS]);
   if (extra.length) return bad(`Unknown field: ${extra.join(", ")}.`);
   if (typeof i.slug !== "string" || !i.slug) return bad("slug is required.");
-  const from = obj(i.from);
-  if (typeof from.status !== "string" || !("priceCents" in from) || (from.priceCents !== null && typeof from.priceCents !== "number")) {
-    return bad("from must be the course's current { status, priceCents }.");
+  const f = obj(i.from);
+  if (typeof f.status !== "string" || !("priceCents" in f) || (f.priceCents !== null && typeof f.priceCents !== "number")) {
+    return bad("from must be the course's current values: status, priceCents and every field being changed.");
   }
   const patch: Partial<CourseEdit> = {};
   for (const k of ["title", "short", "type", "status", "overview", "forWho"] as const) {
@@ -472,7 +601,9 @@ function parseCourse(input: unknown): CourseInput | Bad {
     if (typeof i.cppIncluded !== "boolean") return bad("cppIncluded must be true or false.");
     patch.cppIncluded = i.cppIncluded;
   }
-  return { slug: i.slug, from: { status: from.status, priceCents: from.priceCents as number | null }, patch };
+  const from = parseFrom(i.from, COURSE_KEYS, patch);
+  if (isBad(from)) return from;
+  return { slug: i.slug, from: from as Partial<CourseEdit>, patch };
 }
 
 const courseExecutor: Executor = {
@@ -483,17 +614,15 @@ const courseExecutor: Executor = {
       select slug, title, short, type, status, overview, for_who, price_cents, pages, sort, cpp_included, cpp_discount_pct
       from courses where slug = ${p.slug}`;
     if (!cur) return bad(COURSE_NOT_FOUND);
-    if (p.from.status !== cur.status || p.from.priceCents !== cur.price_cents) {
-      return bad(`${cur.short}'s status or price isn't what was given (now ${cur.status}, ${dollars(cur.price_cents)}). Read the course again.`);
-    }
     const from = toEdit(cur);
+    if (!matches(from, p.from)) return bad(CHANGED);
     const to = { ...from, ...p.patch };
     if (to.status === from.status && to.priceCents === from.priceCents) {
       return bad("This edit doesn't change the status or price, so it doesn't need approval.");
     }
     const err = courseError(cur.slug, to);
     if (err) return bad(`${cur.short}: ${err}`);
-    return { ok: true, summary: `Update the course "${cur.title}" (${cur.slug}): ${courseChanges(from, to)}.` };
+    return { ok: true, summary: `Update the course "${cur.title}" (${cur.slug}): ${courseSummary(from, to)}.` };
   },
   async run(input, ctx) {
     const p = parseCourse(input);
@@ -502,16 +631,18 @@ const courseExecutor: Executor = {
   },
 };
 
-// learner_enroll: { course, name, email }.
-function parseEnroll(input: unknown): { course: string; name: string; email: string } | Bad {
+// learner_enroll: { course, name, email, expect: "new" | "invited" | "active" }. `expect` is the account
+// state the summary described (enrollState); validate and run refuse if it changed.
+function parseEnroll(input: unknown): { course: string; name: string; email: string; expect: AccountState } | Bad {
   const i = obj(input);
   if (typeof i.course !== "string" || typeof i.name !== "string" || typeof i.email !== "string") return bad("course, name and email are required.");
+  if (typeof i.expect !== "string" || !ACCOUNT_STATES.includes(i.expect)) return bad('expect must be "new", "invited" or "active".');
   const name = i.name.trim();
   const email = i.email.trim().toLowerCase();
   if (name.length > 120) return bad("name can be at most 120 characters.");
   if (email.length > 160) return bad("email can be at most 160 characters.");
   if (!name || !EMAIL_RE.test(email)) return bad(badLearner(email));
-  return { course: i.course.trim(), name, email };
+  return { course: i.course.trim(), name, email, expect: i.expect as AccountState };
 }
 
 const enrollExecutor: Executor = {
@@ -527,6 +658,7 @@ const enrollExecutor: Executor = {
       from members where lower(email) = ${p.email} limit 1`;
     if (m?.status === "disabled") return bad(`${m.name}'s account is disabled. Enable them first.`);
     if (m?.enrolled) return bad(`${m.name} is already enrolled in the ${c.title}.`);
+    if (stateOf(m) !== p.expect) return bad(CHANGED);
     const then = !m
       ? "A learner account will be created and emailed a setup link."
       : m.status === "invited"
@@ -537,7 +669,7 @@ const enrollExecutor: Executor = {
   async run(input, ctx) {
     const p = parseEnroll(input);
     if (isBad(p)) return p;
-    const r = await enrollLearner(ctx, p, { strict: true });
+    const r = await enrollLearner(ctx, { course: p.course, name: p.name, email: p.email }, { strict: true, expect: p.expect });
     if (!r.ok) return r;
     const { memberId, emailed, invited } = r.data!;
     if (emailed) return ok(r.message, { memberId, emailed, invited });
@@ -550,12 +682,15 @@ const enrollExecutor: Executor = {
   },
 };
 
-// price_item_save: { id?, category?, name?, sku?, description?, unit?, sl1Cents?, sl1MsrpCents?,
+// price_item_save: { id?, from?, category?, name?, sku?, description?, unit?, sl1Cents?, sl1MsrpCents?,
 // sl3Cents?, sl3MsrpCents?, onlineCents?, productPath?, notes?, sort?, active? }. Without id it adds an
-// item (category and name required); with id, fields left out keep their current values.
-function parseItem(input: unknown): (Partial<PriceItemInput> & { id?: string }) | Bad {
+// item (category and name required, no from); with id, fields left out keep their current values and
+// `from` must carry the current value of every field given (priceItemSnapshot).
+type ItemInput = { item: Partial<PriceItemInput> & { id?: string }; from?: Partial<PriceItemInput> };
+
+function parseItem(input: unknown): ItemInput | Bad {
   const i = obj(input);
-  const extra = unknownKeys(i, ["id", ...ITEM_KEYS]);
+  const extra = unknownKeys(i, ["id", "from", ...ITEM_KEYS]);
   if (extra.length) return bad(`Unknown field: ${extra.join(", ")}.`);
   const out: Partial<PriceItemInput> & { id?: string } = {};
   if (i.id !== undefined) {
@@ -586,7 +721,11 @@ function parseItem(input: unknown): (Partial<PriceItemInput> & { id?: string }) 
     if (typeof i.active !== "boolean") return bad("active must be true or false.");
     out.active = i.active;
   }
-  return out;
+  if (out.id === undefined) return i.from === undefined ? { item: out } : bad("from is only for updating an item.");
+  const { id: _id, ...patch } = out;
+  const from = parseFrom(i.from, ITEM_KEYS, patch);
+  if (isBad(from)) return from;
+  return { item: out, from: from as Partial<PriceItemInput> };
 }
 
 const describeNew = (v: PriceItemInput) => {
@@ -597,8 +736,9 @@ const describeNew = (v: PriceItemInput) => {
 
 const priceSaveExecutor: Executor = {
   async validate(input, ctx) {
-    const p = parseItem(input);
-    if (isBad(p)) return p;
+    const parsed = parseItem(input);
+    if (isBad(parsed)) return parsed;
+    const p = parsed.item;
     if (p.id === undefined) {
       const v = normalizeItem(ctx, { ...PRICE_DEFAULTS, category: "", name: "", ...defined(p) });
       const err = priceItemError(v);
@@ -608,6 +748,7 @@ const priceSaveExecutor: Executor = {
     const [cur] = await sql()<PriceRow[]>`select * from cpp_price_items where id = ${p.id}`;
     if (!cur) return bad(PRICE_ITEM_NOT_FOUND);
     const from = fromPriceRow(cur);
+    if (!matches(from, parsed.from ?? {})) return bad(CHANGED);
     const v = normalizeItem(ctx, { ...from, ...defined(p) });
     const err = priceItemError(v);
     if (err) return bad(err);
@@ -618,7 +759,7 @@ const priceSaveExecutor: Executor = {
   async run(input, ctx) {
     const p = parseItem(input);
     if (isBad(p)) return p;
-    const r = await savePriceItem(ctx, p, { strict: true });
+    const r = await savePriceItem(ctx, p.item, { strict: true, expect: p.from });
     return r.ok ? ok(r.message, r.data) : r;
   },
 };
@@ -644,41 +785,52 @@ const priceDeleteExecutor: Executor = {
   },
 };
 
-// settings_notify: { emails: string[] }.
-function parseEmails(input: unknown): string[] | Bad {
-  const e = obj(input).emails;
+// settings_notify: { emails: string[], from: { emails: string[] } }. `from.emails` is the current list
+// (notifySnapshot), compared exactly.
+function parseEmails(input: unknown): { emails: string[]; from: string[] } | Bad {
+  const i = obj(input);
+  const e = i.emails;
   if (!Array.isArray(e) || !e.every((x) => typeof x === "string")) return bad("emails must be a list of email addresses.");
   if (e.length > 20) return bad("Give at most 20 addresses.");
   if (e.some((x: string) => x.trim().length > 160)) return bad("Each address can be at most 160 characters.");
-  return e as string[];
+  const f = obj(i.from).emails;
+  if (!Array.isArray(f) || !f.every((x) => typeof x === "string")) return bad("from must be the current list: { emails: [...] }.");
+  return { emails: e as string[], from: f as string[] };
 }
 
 const notifyExecutor: Executor = {
   async validate(input) {
-    const emails = parseEmails(input);
-    if (isBad(emails)) return emails;
-    const list = emails.map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const p = parseEmails(input);
+    if (isBad(p)) return p;
+    const list = p.emails.map((s) => s.trim().toLowerCase()).filter(Boolean);
     const wrong = list.filter((x) => !EMAIL_RE.test(x));
     if (!list.length || wrong.length) return bad(wrong.length ? `Not a valid email: ${wrong.join(", ")}` : "Enter at least one email address.");
     const value = [...new Set(list)].join(", ");
     const now = await currentNotify(sql(), false);
-    if (now === value) return bad(`Nothing to change: new leads already go to ${now}.`);
-    return { ok: true, summary: `Email new website leads to ${value} (now ${now}).` };
+    if (!sameList(now, p.from)) return bad(CHANGED);
+    if (now.join(", ") === value) return bad(`Nothing to change: new leads already go to ${now.join(", ")}.`);
+    return { ok: true, summary: `Change who gets new website lead emails: ${now.join(", ")} → ${value}.` };
   },
   async run(input, ctx) {
-    const emails = parseEmails(input);
-    if (isBad(emails)) return emails;
-    return setNotifyEmails(ctx, emails, { strict: true });
+    const p = parseEmails(input);
+    if (isBad(p)) return p;
+    return setNotifyEmails(ctx, p.emails, { strict: true, expect: p.from });
   },
 };
 
-// settings_qt_pricing: { shippingCents, shipping2DayCents, shippingGroundCents, proctorNonObservedCents, proctorObservedCents }, all required.
-function parseQt(input: unknown): QtPrices | Bad {
+// settings_qt_pricing: { shippingCents, shipping2DayCents, shippingGroundCents, proctorNonObservedCents,
+// proctorObservedCents, from: { the same five } }, all required. `from` is the current prices (qtSnapshot).
+function parseQt(input: unknown): { prices: QtPrices; from: QtPrices } | Bad {
   const i = obj(input);
-  const extra = unknownKeys(i, QT_KEYS);
+  const extra = unknownKeys(i, [...QT_KEYS, "from"]);
   if (extra.length) return bad(`Unknown field: ${extra.join(", ")}.`);
   for (const k of QT_KEYS) if (!isInt(i[k], 0, 10_000_000)) return bad(`${k} must be a whole number of cents from 0 to 10000000.`);
-  return Object.fromEntries(QT_KEYS.map((k) => [k, i[k]])) as QtPrices;
+  const f = obj(i.from);
+  if (unknownKeys(f, QT_KEYS).length || QT_KEYS.some((k) => typeof f[k] !== "number")) {
+    return bad("from must be the current Quick Test prices: all five *Cents fields.");
+  }
+  const pick = (o: Record<string, unknown>) => Object.fromEntries(QT_KEYS.map((k) => [k, o[k]])) as QtPrices;
+  return { prices: pick(i), from: pick(f) };
 }
 
 const qtExecutor: Executor = {
@@ -686,13 +838,15 @@ const qtExecutor: Executor = {
     const p = parseQt(input);
     if (isBad(p)) return p;
     const now = await currentQt(sql(), false);
-    if (QT_KEYS.every((k) => now[k] === p[k])) return bad("Nothing to change: Quick Test pricing already says that.");
-    return { ok: true, summary: `Set Quick Test pricing: ${QT_KEYS.map((k) => `${QT_LABELS[k]} ${money(p[k])} (now ${money(now[k])})`).join(", ")}.` };
+    if (!QT_KEYS.every((k) => now[k] === p.from[k])) return bad(CHANGED);
+    const changed = QT_KEYS.filter((k) => now[k] !== p.prices[k]);
+    if (!changed.length) return bad("Nothing to change: Quick Test pricing already says that.");
+    return { ok: true, summary: `Set Quick Test pricing: ${changed.map((k) => `${QT_LABELS[k]} ${money(now[k])} → ${money(p.prices[k])}`).join(", ")}.` };
   },
   async run(input, ctx) {
     const p = parseQt(input);
     if (isBad(p)) return p;
-    return setQtPricing(ctx, p, { strict: true });
+    return setQtPricing(ctx, p.prices, { strict: true, expect: p.from });
   },
 };
 

@@ -411,7 +411,8 @@ describe("POST /api/admin/settings", () => {
   });
 });
 
-// Added with the refactor (not characterization): every web write adds one admin_events row.
+// Added with the refactor (not characterization): every web write adds one admin_events row
+// (enrollment adds two: enroll_started before grantCourse, then the outcome).
 describe("audit rows from the web", () => {
   it("course, learner, price item, trade show and settings writes each add one channel 'web' row; refusals add none", async () => {
     const { admin } = await setup();
@@ -441,6 +442,7 @@ describe("audit rows from the web", () => {
     expect(a.every((r) => r.channel === "web" && r.actor_id === admin.id)).toBe(true);
     expect(a.map((r) => [r.entity, r.entity_id, r.action, r.detail])).toEqual([
       ["course", "clinic-owners", "updated", "price $199.00 → $249.00"],
+      ["learner", null, "enroll_started", "clinic-owners: lee@example.test"],
       ["learner", lee.id, "enrolled", "clinic-owners: new account, link only"],
       ["price_item", "1", "created", "Cup 12"],
       ["price_item", "1", "saved", "Cup 13"],

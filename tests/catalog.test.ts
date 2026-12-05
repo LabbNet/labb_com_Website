@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mail = vi.hoisted(() => ({
   providers: [] as string[],
   sendOk: false,
+  throwOnSend: false,
   sent: [] as { to: string; subject: string; text: string }[],
 }));
 vi.mock("@/lib/mail", async (orig) => {
@@ -13,6 +14,7 @@ vi.mock("@/lib/mail", async (orig) => {
     ...real,
     mailProviders: () => [...mail.providers],
     sendMail: async (to: string | string[], subject: string, _html: string, text: string) => {
+      if (mail.throwOnSend) throw new Error("fake provider down");
       mail.sent.push({ to: String(to), subject, text });
       return mail.sendOk;
     },
@@ -26,6 +28,11 @@ import {
   catalogExecutors,
   deletePriceItem,
   enrollLearner,
+  courseSnapshot,
+  enrollState,
+  notifySnapshot,
+  priceItemSnapshot,
+  qtSnapshot,
   savePriceItem,
   setNotifyEmails,
   setQtPricing,
@@ -40,12 +47,14 @@ beforeEach(async () => {
   await resetDb();
   mail.providers = [];
   mail.sendOk = false;
+  mail.throwOnSend = false;
   mail.sent = [];
 });
 
 const claude = (m: Member): AdminCtx => ({ actor: { id: m.id, name: m.name, email: m.email }, channel: "claude", ip: null });
 const web = (m: Member): AdminCtx => ({ actor: { id: m.id, name: m.name, email: m.email }, channel: "web", ip: "10.0.0.1" });
 const E = catalogExecutors;
+const CHANGED = { ok: false, error: "Changed since this was requested. Ask Claude again." };
 
 const audits = () =>
   sql()<{ channel: string; entity: string; entity_id: string | null; action: string; detail: string | null }[]>`
@@ -108,11 +117,13 @@ describe("updateCourse", () => {
   it("expect: refuses when the status or price differs, and writes nothing", async () => {
     const admin = await makeAdmin();
     await seedCourse("clinic-owners");
-    expect(await updateCourse(claude(admin), "clinic-owners", { status: "live" }, { expect: { status: "draft", priceCents: 19900 } })).toEqual({
-      ok: false,
-      error: "Clinic Owner's status or price changed since this was proposed (now coming, $199.00). Ask Claude to propose it again.",
-    });
+    expect(await updateCourse(claude(admin), "clinic-owners", { status: "live" }, { expect: { status: "draft", priceCents: 19900 } })).toEqual(CHANGED);
+    // Any field in expect counts, not just status and price.
+    expect(
+      await updateCourse(claude(admin), "clinic-owners", { status: "live", title: "B" }, { expect: { status: "coming", priceCents: 19900, title: "A" } }),
+    ).toEqual(CHANGED);
     expect((await course("clinic-owners")).status).toBe("coming");
+    expect(await audits()).toEqual([]);
   });
 });
 
@@ -229,26 +240,36 @@ describe("catalogExecutors: validate and summaries", () => {
     const admin = await makeAdmin();
     await seedCourse("clinic-owners");
     const from = { status: "coming", priceCents: 19900 };
-    expect(await E.course_update.validate({ slug: "clinic-owners", status: "live" }, claude(admin))).toEqual({
+    const NEED_FROM = { ok: false, error: "from must be the course's current values: status, priceCents and every field being changed." };
+    expect(await E.course_update.validate({ slug: "clinic-owners", status: "live" }, claude(admin))).toEqual(NEED_FROM);
+    expect(await E.course_update.validate({ slug: "clinic-owners", from: { status: "coming" }, status: "live" }, claude(admin))).toEqual(NEED_FROM);
+    expect(await E.course_update.validate({ slug: "clinic-owners", from, status: "live", title: "New" }, claude(admin))).toEqual({
       ok: false,
-      error: "from must be the course's current { status, priceCents }.",
+      error: "from must include the current value of: title.",
     });
-    expect(await E.course_update.validate({ slug: "clinic-owners", from, overview: "New." }, claude(admin))).toEqual({
+    expect(await E.course_update.validate({ slug: "clinic-owners", from: { ...from, bogus: 1 }, status: "live" }, claude(admin))).toEqual({
+      ok: false,
+      error: "Unknown field in from: bogus.",
+    });
+    expect(await E.course_update.validate({ slug: "clinic-owners", from: { ...from, overview: "An overview." }, overview: "New." }, claude(admin))).toEqual({
       ok: false,
       error: "This edit doesn't change the status or price, so it doesn't need approval.",
     });
-    expect(await E.course_update.validate({ slug: "clinic-owners", from: { status: "live", priceCents: 19900 }, status: "draft" }, claude(admin))).toEqual({
-      ok: false,
-      error: "Clinic Owner's status or price isn't what was given (now coming, $199.00). Read the course again.",
-    });
+    expect(await E.course_update.validate({ slug: "clinic-owners", from: { status: "live", priceCents: 19900 }, status: "draft" }, claude(admin))).toEqual(CHANGED);
+    expect(
+      await E.course_update.validate({ slug: "clinic-owners", from: { ...from, title: "Old Title" }, status: "live", title: "New" }, claude(admin)),
+    ).toEqual(CHANGED);
     expect(await E.course_update.validate({ slug: "clinic-owners", from, status: "live", priceCents: null }, claude(admin))).toEqual({
       ok: false,
       error: "Clinic Owner: Set a price before making the course live.",
     });
     expect(await E.course_update.validate({ slug: "clinic-owners", from, bogus: 1, status: "live" }, claude(admin))).toEqual({ ok: false, error: "Unknown field: bogus." });
-    const input = { slug: "clinic-owners", from, status: "live", priceCents: 24900, title: "New Title" };
+    const input = { slug: "clinic-owners", from: { ...from, title: "Clinic Owners Course", sort: 10 }, status: "live", priceCents: 24900, title: "New Title", sort: 10 };
     const v = await E.course_update.validate(input, claude(admin));
-    expect(v).toEqual({ ok: true, summary: 'Update the course "Clinic Owners Course" (clinic-owners): status coming → live, price $199.00 → $249.00, title.' });
+    expect(v).toEqual({
+      ok: true,
+      summary: 'Update the course "Clinic Owners Course" (clinic-owners): status coming → live, price $199.00 → $249.00, title "Clinic Owners Course" → "New Title".',
+    });
     expect(await E.course_update.validate(input, claude(admin))).toEqual(v);
     expect(await E.course_update.run(input, claude(admin))).toEqual({ ok: true, message: "Saved Clinic Owner. It is live and for sale." });
     expect(await course("clinic-owners")).toMatchObject({ title: "New Title", status: "live", price_cents: 24900 });
@@ -258,9 +279,12 @@ describe("catalogExecutors: validate and summaries", () => {
     const admin = await makeAdmin();
     await seedCourse("clinic-owners");
     await seedCourse("future-course", { title: "Future Course" });
-    const input = { course: "clinic-owners", name: "Lee Learner", email: " Lee@Example.test " };
+    const input = { course: "clinic-owners", name: "Lee Learner", email: " Lee@Example.test ", expect: "new" };
     expect(await E.learner_enroll.validate(input, claude(admin))).toEqual({ ok: false, error: NO_MAIL });
     mail.providers = ["Fake"];
+    const { expect: _e, ...noExpect } = input;
+    expect(await E.learner_enroll.validate(noExpect, claude(admin))).toEqual({ ok: false, error: 'expect must be "new", "invited" or "active".' });
+    expect(await E.learner_enroll.validate({ ...input, expect: "active" }, claude(admin))).toEqual(CHANGED);
     expect(await E.learner_enroll.validate(input, claude(admin))).toEqual({
       ok: true,
       summary: "Enroll Lee Learner (lee@example.test) in the Clinic Owners Course. A learner account will be created and emailed a setup link.",
@@ -272,22 +296,23 @@ describe("catalogExecutors: validate and summaries", () => {
     expect(await E.learner_enroll.validate({ ...input, course: "nope" }, claude(admin))).toEqual({ ok: false, error: "Course not found." });
     expect(await E.learner_enroll.validate({ ...input, email: "nope" }, claude(admin))).toEqual({ ok: false, error: 'Enter a name and a valid email (received "nope").' });
     await makeMember({ name: "Ivy", email: "ivy@example.test", status: "invited" });
-    expect(await E.learner_enroll.validate({ ...input, email: "ivy@example.test" }, claude(admin))).toEqual({
+    expect(await E.learner_enroll.validate({ ...input, email: "ivy@example.test" }, claude(admin))).toEqual(CHANGED);
+    expect(await E.learner_enroll.validate({ ...input, email: "ivy@example.test", expect: "invited" }, claude(admin))).toEqual({
       ok: true,
       summary: "Enroll Lee Learner (ivy@example.test) in the Clinic Owners Course. They have an account (Ivy, member) that isn't set up yet, so they will be emailed a new setup link.",
     });
     const mo = await makeMember({ name: "Mo", email: "mo@example.test" });
-    expect(await E.learner_enroll.validate({ ...input, email: "mo@example.test" }, claude(admin))).toEqual({
+    expect(await E.learner_enroll.validate({ ...input, email: "mo@example.test", expect: "active" }, claude(admin))).toEqual({
       ok: true,
       summary: "Enroll Lee Learner (mo@example.test) in the Clinic Owners Course. They already have an account (Mo, member) and will be emailed.",
     });
     await sql()`insert into course_enrollments (member_id, course, source) values (${mo.id}, 'clinic-owners', 'admin')`;
-    expect(await E.learner_enroll.validate({ ...input, email: "mo@example.test" }, claude(admin))).toEqual({
+    expect(await E.learner_enroll.validate({ ...input, email: "mo@example.test", expect: "active" }, claude(admin))).toEqual({
       ok: false,
       error: "Mo is already enrolled in the Clinic Owners Course.",
     });
     await makeMember({ name: "Dee", email: "dee@example.test", status: "disabled" });
-    expect(await E.learner_enroll.validate({ ...input, email: "dee@example.test" }, claude(admin))).toEqual({
+    expect(await E.learner_enroll.validate({ ...input, email: "dee@example.test", expect: "active" }, claude(admin))).toEqual({
       ok: false,
       error: "Dee's account is disabled. Enable them first.",
     });
@@ -298,7 +323,7 @@ describe("catalogExecutors: validate and summaries", () => {
     await seedCourse("clinic-owners");
     mail.providers = ["Fake"];
     mail.sendOk = true;
-    const r = await E.learner_enroll.run({ course: "clinic-owners", name: "Lee", email: "lee@example.test" }, claude(admin));
+    const r = await E.learner_enroll.run({ course: "clinic-owners", name: "Lee", email: "lee@example.test", expect: "new" }, claude(admin));
     expect(r).toEqual({
       ok: true,
       message: "Enrolled Lee in the Clinic Owners Course and emailed a setup link to lee@example.test.",
@@ -308,16 +333,18 @@ describe("catalogExecutors: validate and summaries", () => {
     expect(mail.sent.map((m) => m.to)).toEqual(["lee@example.test"]);
     expect(mail.sent[0].text).toMatch(/token=/);
     mail.sendOk = false;
-    const r2 = await E.learner_enroll.run({ course: "clinic-owners", name: "Kim", email: "kim@example.test" }, claude(admin));
+    const r2 = await E.learner_enroll.run({ course: "clinic-owners", name: "Kim", email: "kim@example.test", expect: "new" }, claude(admin));
     expect(r2).toEqual({
       ok: true,
       message: "Enrolled Kim, but the setup email didn't send. Check the mail settings, then re-send the invite from /admin/members.",
       data: { memberId: expect.any(String), emailed: false, invited: true },
     });
     noLink(r2);
-    expect((await audits()).map((a) => [a.channel, a.entity, a.action, a.detail])).toEqual([
-      ["claude", "learner", "enrolled", "clinic-owners: new account, emailed"],
-      ["claude", "learner", "enrolled", "clinic-owners: new account, link only"],
+    expect((await audits()).map((a) => [a.channel, a.entity, a.entity_id === null, a.action, a.detail])).toEqual([
+      ["claude", "learner", true, "enroll_started", "clinic-owners: lee@example.test"],
+      ["claude", "learner", false, "enrolled", "clinic-owners: new account, emailed"],
+      ["claude", "learner", true, "enroll_started", "clinic-owners: kim@example.test"],
+      ["claude", "learner", false, "enrolled", "clinic-owners: new account, link only"],
     ]);
   });
 
@@ -328,14 +355,31 @@ describe("catalogExecutors: validate and summaries", () => {
       ok: true,
       summary: 'Add the CPP price item "Cup 20" to Rapid test kits: Service Level 1 price $15.00, Online sale price $20.00; sort 100; active.',
     });
-    expect(await E.price_item_save.validate({ id, sl1Cents: 1300, active: false }, claude(admin))).toEqual({
+    expect(await E.price_item_save.validate({ id, from: { sl1Cents: 1250, active: true }, sl1Cents: 1300, active: false }, claude(admin))).toEqual({
       ok: true,
       summary: `Update the CPP price item #${id} "Cup 12" (Rapid test kits): Service Level 1 price $12.50 → $13.00, active true → false.`,
     });
-    expect(await E.price_item_save.validate({ id, sl1Cents: 1250 }, claude(admin))).toEqual({ ok: false, error: 'Nothing to change: "Cup 12" already says that.' });
-    expect(await E.price_item_save.validate({ id, sl1Cents: 12.5 }, claude(admin))).toEqual({ ok: false, error: "sl1Cents must be a whole number of cents, or null." });
+    expect(await E.price_item_save.validate({ id, sl1Cents: 1300 }, claude(admin))).toEqual({ ok: false, error: "from must include the current value of: sl1Cents." });
+    expect(await E.price_item_save.validate({ id, from: { sl1Cents: 1250 }, sl1Cents: 1300, sku: "X" }, claude(admin))).toEqual({
+      ok: false,
+      error: "from must include the current value of: sku.",
+    });
+    expect(await E.price_item_save.validate({ id, from: { sl1Cents: 1250, bogus: 1 }, sl1Cents: 1300 }, claude(admin))).toEqual({
+      ok: false,
+      error: "Unknown field in from: bogus.",
+    });
+    expect(await E.price_item_save.validate({ id, from: { sl1Cents: 1200 }, sl1Cents: 1300 }, claude(admin))).toEqual(CHANGED);
+    expect(await E.price_item_save.validate({ category: "readers", name: "R", from: {} }, claude(admin))).toEqual({ ok: false, error: "from is only for updating an item." });
+    expect(await E.price_item_save.validate({ id, from: { sl1Cents: 1250 }, sl1Cents: 1250 }, claude(admin))).toEqual({
+      ok: false,
+      error: 'Nothing to change: "Cup 12" already says that.',
+    });
+    expect(await E.price_item_save.validate({ id, from: { sl1Cents: 1250 }, sl1Cents: 12.5 }, claude(admin))).toEqual({
+      ok: false,
+      error: "sl1Cents must be a whole number of cents, or null.",
+    });
     expect(await E.price_item_save.validate({ name: "X" }, claude(admin))).toEqual({ ok: false, error: "category and name are required to add an item." });
-    expect(await E.price_item_save.validate({ id: "999", name: "X" }, claude(admin))).toEqual({ ok: false, error: "Price item not found." });
+    expect(await E.price_item_save.validate({ id: "999", from: { name: "Y" }, name: "X" }, claude(admin))).toEqual({ ok: false, error: "Price item not found." });
     expect(await E.price_item_delete.validate({ id }, claude(admin))).toEqual({ ok: true, summary: `Delete the CPP price item #${id} "Cup 12" (Rapid test kits).` });
     expect(await E.price_item_delete.validate({ id: "999" }, claude(admin))).toEqual({ ok: false, error: "Price item not found." });
     expect((await E.price_item_save.run({ category: "readers", name: "Reader" }, claude(admin))).ok).toBe(true);
@@ -344,23 +388,32 @@ describe("catalogExecutors: validate and summaries", () => {
   it("settings_notify / settings_qt_pricing: summaries and no-op refusals", async () => {
     const admin = await makeAdmin();
     await setNotifyEmails(web(admin), ["ops@example.test"]);
-    expect(await E.settings_notify.validate({ emails: ["A@example.test", "b@example.test", "a@example.test"] }, claude(admin))).toEqual({
+    const nf = { emails: ["ops@example.test"] };
+    expect(await E.settings_notify.validate({ emails: ["A@example.test", "b@example.test", "a@example.test"], from: nf }, claude(admin))).toEqual({
       ok: true,
-      summary: "Email new website leads to a@example.test, b@example.test (now ops@example.test).",
+      summary: "Change who gets new website lead emails: ops@example.test → a@example.test, b@example.test.",
     });
-    expect(await E.settings_notify.validate({ emails: ["OPS@example.test"] }, claude(admin))).toEqual({
+    expect(await E.settings_notify.validate({ emails: ["a@example.test"] }, claude(admin))).toEqual({
+      ok: false,
+      error: "from must be the current list: { emails: [...] }.",
+    });
+    expect(await E.settings_notify.validate({ emails: ["a@example.test"], from: { emails: ["x@example.test"] } }, claude(admin))).toEqual(CHANGED);
+    expect(await E.settings_notify.validate({ emails: ["OPS@example.test"], from: nf }, claude(admin))).toEqual({
       ok: false,
       error: "Nothing to change: new leads already go to ops@example.test.",
     });
-    expect(await E.settings_notify.validate({ emails: "a@example.test" }, claude(admin))).toEqual({ ok: false, error: "emails must be a list of email addresses." });
+    expect(await E.settings_notify.validate({ emails: "a@example.test", from: nf }, claude(admin))).toEqual({ ok: false, error: "emails must be a list of email addresses." });
     const qt = { shippingCents: 3900, shipping2DayCents: 2500, shippingGroundCents: 1500, proctorNonObservedCents: 3000, proctorObservedCents: 6000 };
-    expect(await E.settings_qt_pricing.validate(qt, claude(admin))).toEqual({ ok: false, error: "Nothing to change: Quick Test pricing already says that." });
-    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: 4000 }, claude(admin))).toEqual({
+    expect(await E.settings_qt_pricing.validate({ ...qt, from: qt }, claude(admin))).toEqual({ ok: false, error: "Nothing to change: Quick Test pricing already says that." });
+    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: 4000, proctorObservedCents: 6500, from: qt }, claude(admin))).toEqual({
       ok: true,
-      summary:
-        "Set Quick Test pricing: overnight shipping $40.00 (now $39.00), 2-day shipping $25.00 (now $25.00), ground shipping $15.00 (now $15.00), proctor, non-observed $30.00 (now $30.00), proctor, observed $60.00 (now $60.00).",
+      summary: "Set Quick Test pricing: overnight shipping $39.00 → $40.00, proctor, observed $60.00 → $65.00.",
     });
-    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: "40" }, claude(admin))).toEqual({
+    const QT_FROM = { ok: false, error: "from must be the current Quick Test prices: all five *Cents fields." };
+    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: 4000 }, claude(admin))).toEqual(QT_FROM);
+    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: 4000, from: { shippingCents: 3900 } }, claude(admin))).toEqual(QT_FROM);
+    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: 4000, from: { ...qt, shippingCents: 3800 } }, claude(admin))).toEqual(CHANGED);
+    expect(await E.settings_qt_pricing.validate({ ...qt, shippingCents: "40", from: qt }, claude(admin))).toEqual({
       ok: false,
       error: "shippingCents must be a whole number of cents from 0 to 10000000.",
     });
@@ -397,11 +450,18 @@ describe("catalog executors re-check inside the write", () => {
     const r = await approve("course_update", { slug: "clinic-owners", from: { status: "coming", priceCents: 19900 }, status: "live" }, admin, () =>
       sql()`update courses set status = 'draft' where slug = 'clinic-owners'`,
     );
-    expect(r).toEqual({
-      ok: false,
-      error: "Clinic Owner's status or price changed since this was proposed (now draft, $199.00). Ask Claude to propose it again.",
-    });
+    expect(r).toEqual(CHANGED);
     expect((await course("clinic-owners")).status).toBe("draft");
+    expect(await audits()).toEqual([]);
+  });
+
+  it("course_update: a non-gating field moved to a third value after validate → fails, nothing saved", async () => {
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    const input = { slug: "clinic-owners", from: { status: "coming", priceCents: 19900, title: "Clinic Owners Course" }, status: "live", title: "New Title" };
+    const r = await approve("course_update", input, admin, () => sql()`update courses set title = 'Someone Else' where slug = 'clinic-owners'`);
+    expect(r).toEqual(CHANGED);
+    expect(await course("clinic-owners")).toMatchObject({ title: "Someone Else", status: "coming" });
     expect(await audits()).toEqual([]);
   });
 
@@ -419,7 +479,7 @@ describe("catalog executors re-check inside the write", () => {
     mail.providers = ["Fake"];
     const admin = await makeAdmin();
     await seedCourse("clinic-owners");
-    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Lee", email: "lee@example.test" }, admin, async () => void (mail.providers = []));
+    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Lee", email: "lee@example.test", expect: "new" }, admin, async () => void (mail.providers = []));
     expect(r).toEqual({ ok: false, error: NO_MAIL });
     expect((await sql()`select 1 from members where email = 'lee@example.test'`).length).toBe(0);
   });
@@ -430,7 +490,7 @@ describe("catalog executors re-check inside the write", () => {
     const admin = await makeAdmin();
     await seedCourse("clinic-owners");
     const mo = await makeMember({ name: "Mo", email: "mo@example.test" });
-    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Mo", email: "mo@example.test" }, admin, () =>
+    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Mo", email: "mo@example.test", expect: "active" }, admin, () =>
       sql()`insert into course_enrollments (member_id, course, source) values (${mo.id}, 'clinic-owners', 'admin')`,
     );
     expect(r).toEqual({ ok: false, error: "Mo is already enrolled in the Clinic Owners Course." });
@@ -442,20 +502,35 @@ describe("catalog executors re-check inside the write", () => {
     mail.sendOk = false;
     const admin = await makeAdmin();
     await seedCourse("clinic-owners");
-    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Lee", email: "lee@example.test" }, admin, async () => {});
+    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Lee", email: "lee@example.test", expect: "new" }, admin, async () => {});
     expect(r.ok).toBe(true);
     noLink(r);
     expect(await stored()).not.toMatch(/token=|https?:/);
   });
 
-  it("price_item_save: deleted or set to the same values after validate → fails", async () => {
+  it("price_item_save: set to the same value after validate → fails", async () => {
     const admin = await makeAdmin();
     const id = await seedItem();
-    expect(await approve("price_item_save", { id, sl1Cents: 1300 }, admin, () => sql()`update cpp_price_items set sl1_cents = 1300 where id = ${id}`)).toEqual({
-      ok: false,
-      error: "Already set; nothing to change.",
-    });
-    expect(await approve("price_item_save", { id, sl1Cents: 1400 }, admin, () => sql()`delete from cpp_price_items where id = ${id}`)).toEqual({
+    expect(
+      await approve("price_item_save", { id, from: { sl1Cents: 1250 }, sl1Cents: 1300 }, admin, () => sql()`update cpp_price_items set sl1_cents = 1300 where id = ${id}`),
+    ).toEqual(CHANGED);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("price_item_save: a third value on a field being changed → fails, nothing saved", async () => {
+    const admin = await makeAdmin();
+    const id = await seedItem();
+    expect(
+      await approve("price_item_save", { id, from: { sku: null }, sku: "SKU-B" }, admin, () => sql()`update cpp_price_items set sku = 'SKU-C' where id = ${id}`),
+    ).toEqual(CHANGED);
+    expect((await sql()<{ sku: string }[]>`select sku from cpp_price_items where id = ${id}`)[0].sku).toBe("SKU-C");
+    expect(await audits()).toEqual([]);
+  });
+
+  it("price_item_save: deleted after validate → fails", async () => {
+    const admin = await makeAdmin();
+    const id = await seedItem();
+    expect(await approve("price_item_save", { id, from: { sl1Cents: 1250 }, sl1Cents: 1400 }, admin, () => sql()`delete from cpp_price_items where id = ${id}`)).toEqual({
       ok: false,
       error: "Price item not found.",
     });
@@ -471,19 +546,149 @@ describe("catalog executors re-check inside the write", () => {
     });
   });
 
-  it("settings: set to the same values after validate → fails", async () => {
+  const setting = async (k: string) => (await sql()<{ value: string }[]>`select value from site_settings where key = ${k}`)[0]?.value ?? null;
+
+  it("settings_notify: set to the same value after validate → fails", async () => {
     const admin = await makeAdmin();
-    expect(
-      await approve("settings_notify", { emails: ["a@example.test"] }, admin, () =>
-        sql()`insert into site_settings (key, value) values ('lead_notify_emails', 'a@example.test')`,
-      ),
-    ).toEqual({ ok: false, error: "Already set; nothing to change." });
-    const qt = { shippingCents: 4000, shipping2DayCents: 2500, shippingGroundCents: 1500, proctorNonObservedCents: 3000, proctorObservedCents: 6000 };
-    expect(
-      await approve("settings_qt_pricing", qt, admin, () =>
-        sql()`insert into site_settings (key, value) values ('quick_test_pricing', ${JSON.stringify(qt)})`,
-      ),
-    ).toEqual({ ok: false, error: "Already set; nothing to change." });
+    const r = await approve("settings_notify", { emails: ["a@example.test"], from: { emails: await notifySnapshot() } }, admin, () =>
+      sql()`insert into site_settings (key, value) values ('lead_notify_emails', 'a@example.test')`,
+    );
+    expect(r).toEqual(CHANGED);
     expect(await audits()).toEqual([]);
+  });
+
+  it("settings_notify: a third value (row absent before) after validate → fails, nothing written", async () => {
+    const admin = await makeAdmin();
+    const r = await approve("settings_notify", { emails: ["a@example.test"], from: { emails: await notifySnapshot() } }, admin, () =>
+      sql()`insert into site_settings (key, value) values ('lead_notify_emails', 'c@example.test')`,
+    );
+    expect(r).toEqual(CHANGED);
+    expect(await setting("lead_notify_emails")).toBe("c@example.test");
+    expect(await audits()).toEqual([]);
+  });
+
+  it("settings_qt_pricing: set to the same value after validate → fails", async () => {
+    const admin = await makeAdmin();
+    const from = await qtSnapshot();
+    const qt = { ...from, shippingCents: 4000 };
+    const r = await approve("settings_qt_pricing", { ...qt, from }, admin, () =>
+      sql()`insert into site_settings (key, value) values ('quick_test_pricing', ${JSON.stringify(qt)})`,
+    );
+    expect(r).toEqual(CHANGED);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("settings_qt_pricing: a third value (row absent before) after validate → fails, nothing written", async () => {
+    const admin = await makeAdmin();
+    const from = await qtSnapshot();
+    const third = JSON.stringify({ ...from, shippingCents: 4500 });
+    const r = await approve("settings_qt_pricing", { ...from, shippingCents: 4000, from }, admin, () =>
+      sql()`insert into site_settings (key, value) values ('quick_test_pricing', ${third})`,
+    );
+    expect(r).toEqual(CHANGED);
+    expect(await setting("quick_test_pricing")).toBe(third);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("learner_enroll: new → an account appeared after validate → fails, no write and no email", async () => {
+    mail.providers = ["Fake"];
+    mail.sendOk = true;
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    const r = await approve("learner_enroll", { course: "clinic-owners", name: "Lee", email: "lee@example.test", expect: "new" }, admin, () =>
+      makeMember({ name: "Lee", email: "lee@example.test", status: "invited" }),
+    );
+    expect(r).toEqual(CHANGED);
+    expect(mail.sent).toEqual([]);
+    expect((await sql()`select 1 from course_enrollments`).length).toBe(0);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("learner_enroll: active → invited after validate → fails, no write and no email", async () => {
+    mail.providers = ["Fake"];
+    mail.sendOk = true;
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    const mo = await makeMember({ name: "Mo", email: "mo@example.test" });
+    const r2 = await approve("learner_enroll", { course: "clinic-owners", name: "Mo", email: "mo@example.test", expect: "active" }, admin, () =>
+      sql()`update members set status = 'invited' where id = ${mo.id}`,
+    );
+    expect(r2).toEqual(CHANGED);
+    expect(mail.sent).toEqual([]);
+    expect((await sql()`select 1 from course_enrollments`).length).toBe(0);
+    expect(await audits()).toEqual([]);
+  });
+
+});
+
+describe("learner enrollment: lock and audit", () => {
+  it("strict: expect is re-checked right before grantCourse", async () => {
+    mail.providers = ["Fake"];
+    mail.sendOk = true;
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    await makeMember({ name: "Mo", email: "mo@example.test" });
+    expect(await enrollLearner(claude(admin), { course: "clinic-owners", name: "Mo", email: "mo@example.test" }, { strict: true, expect: "new" })).toEqual(CHANGED);
+    expect(mail.sent).toEqual([]);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("two concurrent enroll runs for the same email: exactly one enrolls and emails", async () => {
+    mail.providers = ["Fake"];
+    mail.sendOk = true;
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    await makeMember({ name: "Mo", email: "mo@example.test" });
+    const input = { course: "clinic-owners", name: "Mo", email: "mo@example.test", expect: "active" };
+    const rs = await Promise.all([E.learner_enroll.run(input, claude(admin)), E.learner_enroll.run(input, claude(admin))]);
+    expect(rs.filter((r) => r.ok).length).toBe(1);
+    expect(rs.find((r) => !r.ok)).toEqual({ ok: false, error: "Mo is already enrolled in the Clinic Owners Course." });
+    expect(mail.sent.length).toBe(1);
+    expect((await sql()`select 1 from course_enrollments`).length).toBe(1);
+  });
+
+  it("a failure inside grantCourse still leaves enroll_started and enroll_failed (claude and web)", async () => {
+    mail.providers = ["Fake"];
+    mail.throwOnSend = true;
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    await expect(E.learner_enroll.run({ course: "clinic-owners", name: "Lee", email: "lee@example.test", expect: "new" }, claude(admin))).rejects.toThrow();
+    // grantCourse created the account before the send threw; the failure row points at it.
+    const [lee] = await sql()<{ id: string }[]>`select id from members where email = 'lee@example.test'`;
+    const mo = await makeMember({ name: "Mo", email: "mo@example.test" });
+    await expect(enrollLearner(web(admin), { course: "clinic-owners", name: "Mo", email: "mo@example.test" })).rejects.toThrow();
+    expect((await audits()).map((a) => [a.channel, a.entity, a.entity_id, a.action, a.detail])).toEqual([
+      ["claude", "learner", null, "enroll_started", "clinic-owners: lee@example.test"],
+      ["claude", "learner", lee.id, "enroll_failed", "clinic-owners: lee@example.test"],
+      ["web", "learner", mo.id, "enroll_started", "clinic-owners: mo@example.test"],
+      ["web", "learner", mo.id, "enroll_failed", "clinic-owners: mo@example.test"],
+    ]);
+  });
+});
+
+describe("snapshot readers for building from / expect", () => {
+  it("return the values validate compares against", async () => {
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    const id = await seedItem();
+    expect(await courseSnapshot("clinic-owners")).toEqual({
+      title: "Clinic Owners Course", short: "Clinic Owner", type: "position", status: "coming", overview: "An overview.", forWho: "Owners",
+      priceCents: 19900, pages: null, sort: 10, cppIncluded: false, cppDiscountPct: 50,
+    });
+    expect(await courseSnapshot("nope")).toBeNull();
+    expect(await priceItemSnapshot(id)).toMatchObject({ category: "rapid-kits", name: "Cup 12", sl1Cents: 1250, sku: null, sort: 100, active: true });
+    expect(await priceItemSnapshot("999")).toBeNull();
+    expect(await notifySnapshot()).toEqual(expect.any(Array));
+    await setNotifyEmails(web(admin), ["b@example.test", "a@example.test"]);
+    expect(await notifySnapshot()).toEqual(["b@example.test", "a@example.test"]);
+    expect(Object.keys(await qtSnapshot())).toEqual(["shippingCents", "shipping2DayCents", "shippingGroundCents", "proctorNonObservedCents", "proctorObservedCents"]);
+    expect(await enrollState("Nobody@example.test")).toBe("new");
+    await makeMember({ name: "Ivy", email: "ivy@example.test", status: "invited" });
+    await makeMember({ name: "Mo", email: "mo@example.test" });
+    await makeMember({ name: "Dee", email: "dee@example.test", status: "disabled" });
+    expect([await enrollState("IVY@example.test"), await enrollState("mo@example.test"), await enrollState("dee@example.test")]).toEqual(["invited", "active", "disabled"]);
+    // A snapshot passed straight back as from is accepted.
+    const from = await courseSnapshot("clinic-owners");
+    expect((await E.course_update.validate({ slug: "clinic-owners", from, status: "draft" }, claude(admin))).ok).toBe(true);
   });
 });
