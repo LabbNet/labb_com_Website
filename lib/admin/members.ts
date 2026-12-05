@@ -33,6 +33,9 @@ function isDay(v: string): boolean {
   return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
 }
 
+/** A start date as given: trimmed, and blank or whitespace-only means none. */
+const startDay = (v: unknown): string | null => (typeof v === "string" ? v.trim() || null : null);
+
 // ---- Reads ----
 
 export type MemberSummary = {
@@ -148,7 +151,7 @@ function createFields(i: MemberCreate): CreateFields | { error: string } {
   const clinic = String(i.clinic ?? "").trim().slice(0, 160) || null;
   const role = i.role === "admin" ? "admin" : "member";
   const typed = String(i.username ?? "").trim().slice(0, 40).toLowerCase().trim();
-  const cppStart = i.cppStart ? String(i.cppStart).trim() : null;
+  const cppStart = startDay(i.cppStart);
   if (!name || !EMAIL_RE.test(email)) return { error: `Enter a name and a valid email address (received "${email || "blank"}").` };
   return { name, email, clinic, role, typed, cppStart };
 }
@@ -317,7 +320,7 @@ export async function setMemberRole(ctx: AdminCtx, id: string, role: "admin" | "
 
 /**
  * Saves the CPP program record (start date, active/inactive). Logs only what changed, as the web does.
- * `strict` (the MCP executor) requires a CPP member account (role member).
+ * `strict` (the MCP executor) requires a CPP member account (role member) and a real change.
  */
 export async function setCppProgram(
   ctx: AdminCtx,
@@ -326,14 +329,18 @@ export async function setCppProgram(
   opts: { strict?: boolean } = {},
 ): Promise<Result> {
   if (!isUuid(id)) return fail(MEMBER_NOT_FOUND);
-  const start = i.start ? String(i.start).trim() || null : null;
+  const start = startDay(i.start);
   if (start && !isDay(start)) return fail(BAD_DATE);
   if (i.status !== "active" && i.status !== "inactive") return fail("Choose active or inactive.");
   const status = i.status;
   return begin(async (tx) => {
     const m = await lockMember(tx, id);
     if (!m) return fail(MEMBER_NOT_FOUND);
-    if (opts.strict && m.role !== "member") return fail(`${m.name} isn't a CPP member account.`);
+    if (opts.strict) {
+      if (m.role !== "member") return fail(`${m.name} isn't a CPP member account.`);
+      // The record may have been set to these values since the approval was proposed.
+      if ((m.cpp_start_date || null) === start && m.cpp_status === status) return fail("Already set; nothing to change.");
+    }
     await tx`
       update members set cpp_start_date = ${start}, cpp_status = ${status},
         cpp_status_changed_at = case when cpp_status <> ${status} then now() else cpp_status_changed_at end,
@@ -380,7 +387,7 @@ function parseCreate(input: unknown): MemberCreate | Bad {
   if (i.email.trim().length > 160) return bad("email can be at most 160 characters.");
   if ((i.clinic ?? "").trim().length > 160) return bad("clinic can be at most 160 characters.");
   if ((i.username ?? "").trim().length > 40) return bad("username can be at most 40 characters.");
-  return { name: i.name, email: i.email, clinic: i.clinic ?? null, username: i.username ?? "", cppStart: i.cppStart || null, role: "member" };
+  return { name: i.name, email: i.email, clinic: i.clinic ?? null, username: i.username ?? "", cppStart: startDay(i.cppStart), role: "member" };
 }
 
 const createExecutor: Executor = {
@@ -472,7 +479,7 @@ const enableExecutor: Executor = {
 function parseProgram(input: unknown): { start: string | null; status: "active" | "inactive" } | Bad {
   const i = (input ?? {}) as Record<string, unknown>;
   if (!optString(i.start)) return bad("start must be a date like 2026-03-31, or null to clear it.");
-  const start = i.start ? i.start.trim() : null;
+  const start = startDay(i.start);
   if (start && !isDay(start)) return bad("start must be a date like 2026-03-31, or null to clear it.");
   if (i.status !== "active" && i.status !== "inactive") return bad("status must be active or inactive.");
   return { start, status: i.status };

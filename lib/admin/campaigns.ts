@@ -167,8 +167,9 @@ export function reviewCampaign(c: Pick<Campaign, "audience" | "subject" | "prehe
   const bodyText = toText(cleanHtml(raw));
   if (bodyText.length < 50) warn(`The plain-text version is only ${bodyText.length} characters. Add some real text, not just images.`);
 
+  // buildHtml always appends the unsubscribe footer, so a missing placeholder is only about placement.
   if (!c.wrap && !raw.includes(UNSUB)) {
-    error(`Wrap is off and the HTML has no unsubscribe link. Add a link with href="${UNSUB}".`);
+    warn(`The site adds an unsubscribe footer automatically; add ${UNSUB} to place it yourself.`);
   }
 
   return { ...renderPreview(c), issues };

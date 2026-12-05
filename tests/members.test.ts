@@ -190,6 +190,95 @@ describe("other member writes", () => {
   });
 });
 
+describe("Task 7A fixes", () => {
+  // Makes the COMMIT fail (a deferred constraint trigger) for this admin's admin_events rows, to prove
+  // everything written in the same transaction rolls back with the audit row. Dropped right after.
+  async function withAuditRefused<T>(actorId: string, fn: () => Promise<T>): Promise<T> {
+    const name = `t7_refuse_audit_${actorId.replace(/-/g, "").slice(0, 12)}`;
+    await sql().unsafe(`create function ${name}() returns trigger language plpgsql as $$
+      begin
+        if NEW.actor_id = '${actorId}' then raise exception 'audit refused at commit'; end if;
+        return NEW;
+      end $$`);
+    await sql().unsafe(`create constraint trigger ${name} after insert on admin_events
+      deferrable initially deferred for each row execute function ${name}()`);
+    try {
+      return await fn();
+    } finally {
+      await sql().unsafe(`drop trigger if exists ${name} on admin_events`);
+      await sql().unsafe(`drop function if exists ${name}()`);
+    }
+  }
+
+  it("setCppProgram: a failed audit rolls back the update and every member_events row (cpp_active/inactive too)", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Cee" });
+    await expect(withAuditRefused(admin.id, () => setCppProgram(claude(admin), m.id, { start: "2026-02-01", status: "inactive" }))).rejects.toThrow(
+      "audit refused at commit",
+    );
+    await expect(withAuditRefused(admin.id, () => setCppProgram(claude(admin), m.id, { start: null, status: "inactive" }))).rejects.toThrow(
+      "audit refused at commit",
+    );
+    expect(await row(m.id)).toMatchObject({ cpp_status: "active", cpp_start: null });
+    expect(await events(m.id)).toEqual([]);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("setCppProgram strict: a record that already matches fails and writes nothing; the web still saves it", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Cee" });
+    await sql()`update members set cpp_start_date = '2026-02-01', cpp_status = 'inactive' where id = ${m.id}`;
+    expect(await setCppProgram(claude(admin), m.id, { start: "2026-02-01", status: "inactive" }, { strict: true })).toEqual({
+      ok: false,
+      error: "Already set; nothing to change.",
+    });
+    expect(await events(m.id)).toEqual([]);
+    expect(await audits()).toEqual([]);
+    expect((await setCppProgram(web(admin), m.id, { start: "2026-02-01", status: "inactive" })).ok).toBe(true);
+    expect(await events(m.id)).toEqual([]);
+    expect((await audits()).map((a) => a.action)).toEqual(["cpp_program"]);
+  });
+
+  it("createMember: a whitespace-only cppStart is stored as no start date", async () => {
+    const admin = await makeAdmin();
+    const r = await createMember(web(admin), { name: "Jane", email: "j@example.test", role: "member", cppStart: "   " });
+    expect(r.ok).toBe(true);
+    expect((await row((r as { data: { id: string } }).data.id)).cpp_start).toBeNull();
+    const r2 = await createMember(web(admin), { name: "Jim", email: "jim@example.test", role: "member", cppStart: " 2026-01-15 " });
+    expect((await row((r2 as { data: { id: string } }).data.id)).cpp_start).toBe("2026-01-15");
+  });
+
+  it("member_create: a whitespace-only cppStart is left out of the summary and not stored", async () => {
+    mail.providers = ["Fake"];
+    mail.sendOk = true;
+    const admin = await makeAdmin();
+    const input = { name: "Jane Doe", email: "jane@example.test", cppStart: "  " };
+    expect(await memberExecutors.member_create.validate(input, claude(admin))).toEqual({
+      ok: true,
+      summary: "Create a CPP member account for Jane Doe (jane@example.test), and email them a setup link.",
+    });
+    const r = await memberExecutors.member_create.run(input, claude(admin));
+    expect(r.ok).toBe(true);
+    expect((await row((r as { data: { id: string } }).data.id)).cpp_start).toBeNull();
+  });
+
+  it("member_set_cpp_program: a whitespace-only start means none, in validate and run", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Mo", email: "mo@example.test" });
+    expect(await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: "   ", status: "active" }, claude(admin))).toEqual({
+      ok: false,
+      error: "Nothing to change: Mo's CPP record already says that.",
+    });
+    await sql()`update members set cpp_start_date = '2026-02-01' where id = ${m.id}`;
+    expect(await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: " ", status: "active" }, claude(admin))).toEqual({
+      ok: true,
+      summary: "Set the CPP record for Mo (mo@example.test): start none (now 2026-02-01), program active (now active).",
+    });
+    expect((await memberExecutors.member_set_cpp_program.run({ memberId: m.id, start: " ", status: "active" }, claude(admin))).ok).toBe(true);
+    expect((await row(m.id)).cpp_start).toBeNull();
+  });
+});
+
 describe("reads", () => {
   it("searchMembers filters, caps at 200 and never returns password hashes", async () => {
     await makeAdmin({ name: "Ann Admin" });
@@ -409,6 +498,18 @@ describe("member executors re-check inside the write", () => {
       error: "Mo isn't disabled.",
     });
     expect(await events(m.id)).toEqual([]);
+  });
+
+  it("cpp program: the record is set to the same values after validate → fails, nothing written", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Mo" });
+    expect(
+      await approve("member_set_cpp_program", { memberId: m.id, start: "2026-03-01", status: "inactive" }, admin, () =>
+        sql()`update members set cpp_start_date = '2026-03-01', cpp_status = 'inactive' where id = ${m.id}`,
+      ),
+    ).toEqual({ ok: false, error: "Already set; nothing to change." });
+    expect(await events(m.id)).toEqual([]);
+    expect(await audits()).toEqual([]);
   });
 
   it("cpp program: made an admin after validate → fails; otherwise applies", async () => {

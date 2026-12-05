@@ -179,10 +179,12 @@ describe("reviewCampaign", () => {
     expect(msgs(reviewCampaign(c({ preheader: "p".repeat(111) })), "warning")).toEqual(["The preheader is 111 characters. Over 110 may be cut off."]);
   });
 
-  it("wrap off without the %%unsubscribe_url%% placeholder is an error; with it, fine", () => {
-    expect(msgs(reviewCampaign(c({ wrap: false })), "error")).toEqual([
-      'Wrap is off and the HTML has no unsubscribe link. Add a link with href="%%unsubscribe_url%%".',
-    ]);
+  it("wrap off without the %%unsubscribe_url%% placeholder is a warning (the footer is added anyway); with it, fine", () => {
+    const r = reviewCampaign(c({ wrap: false }));
+    expect(msgs(r, "error")).toEqual([]);
+    expect(msgs(r, "warning")).toEqual(["The site adds an unsubscribe footer automatically; add %%unsubscribe_url%% to place it yourself."]);
+    // buildHtml appends the unsubscribe footer even when wrap is off.
+    expect(r.html).toContain("https://labb.com/unsubscribe?preview=1");
     expect(reviewCampaign(c({ wrap: false, html: c().html + '<a href="%%unsubscribe_url%%">Unsubscribe</a>' })).issues).toEqual([]);
   });
 });
