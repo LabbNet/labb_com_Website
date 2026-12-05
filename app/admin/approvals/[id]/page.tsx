@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminBar, Flash } from "@/components/AdminBar";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
+import "@/lib/admin/executors";
 import { getPending } from "@/lib/pending";
 
 export const metadata: Metadata = { title: "Approve a Claude request", robots: { index: false, follow: false } };

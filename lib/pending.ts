@@ -39,6 +39,11 @@ export function registerExecutor(tool: string, e: Executor): void {
   executors.set(tool, e);
 }
 
+/** True when an executor is registered for this tool in this module instance. */
+export function hasExecutor(tool: string): boolean {
+  return executors.has(tool);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_CLAIMABLE = "This request was already decided, has expired, or belongs to another admin.";
 const changed = (now: string) => `The details changed since Claude asked (now: ${now}). Ask Claude to request it again.`;

@@ -1,6 +1,7 @@
 import { currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { clientIp, field, go } from "@/lib/http";
+import "@/lib/admin/executors";
 import { decidePending } from "@/lib/pending";
 
 // Approve or Cancel a pending Claude action. Only the id and the decision are read from the form; the
