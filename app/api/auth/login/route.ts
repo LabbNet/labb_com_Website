@@ -8,7 +8,8 @@ export async function POST(req: Request) {
   const fd = await req.formData();
   const login = field(fd, "username", 160).toLowerCase();
   const password = String(fd.get("password") ?? "").slice(0, 200);
-  const next = field(fd, "next", 300) || "/members";
+  // Long enough for an /oauth/authorize?... return URL (client, redirect, PKCE challenge, state). go() keeps it on-site.
+  const next = field(fd, "next", 4000) || "/members";
   // The team sign-in (footer "Admin login") sends errors back to itself.
   const team = field(fd, "from", 10) === "team";
   const back = team ? "/admin-login?x=1" : `/login?next=${encodeURIComponent(next)}`;

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
-import { readFlash, requireAdmin } from "@/lib/admin";
+import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
+import { listSessions } from "@/lib/oauth";
 import { notifyAddresses } from "@/lib/leads";
 import { onboardingEmails } from "@/lib/onboardingPdf";
 import { mailProviders } from "@/lib/mail";
@@ -12,8 +13,8 @@ export const metadata: Metadata = { title: "Settings", robots: { index: false, f
 export const dynamic = "force-dynamic";
 
 export default async function AdminSettings() {
-  await requireAdmin("/admin/settings");
-  const [emails, flash, pr, onb] = await Promise.all([notifyAddresses(), readFlash(), getQtPricing(), onboardingEmails()]);
+  const admin = await requireAdmin("/admin/settings");
+  const [emails, flash, pr, onb, sessions] = await Promise.all([notifyAddresses(), readFlash(), getQtPricing(), onboardingEmails(), listSessions(admin.id)]);
   const missing = publishedKits.filter((k) => !pr.kitCents[k.slug]).map((k) => k.code);
   const d = (c: number) => (c / 100).toFixed(2);
   const providers = mailProviders();
@@ -80,6 +81,25 @@ export default async function AdminSettings() {
               </p>
               <button className="btn btn-primary" type="submit">Save pricing</button>
             </form>
+          </div>
+
+          <div className="hero-card lead-actions" style={{ marginTop: 24 }} id="claude">
+            <h3>Connected Claude sessions</h3>
+            <p className="fine" style={{ margin: 0 }}>Claude apps you allowed to use the admin as you. Revoke one you don&apos;t recognize or no longer use, for example on a lost laptop.</p>
+            {sessions.length === 0 ? (
+              <p className="fine" style={{ margin: 0 }}>None connected.</p>
+            ) : (
+              sessions.map((s) => (
+                <form key={s.family} action="/api/admin/claude" method="post">
+                  <input type="hidden" name="family" value={s.family} />
+                  <p style={{ margin: 0 }}>
+                    <strong>{s.clientName.length > 60 ? `${s.clientName.slice(0, 60)}…` : s.clientName}</strong>
+                    <span className="fine"> · connected {fmtDate(s.createdAt)} · {s.lastUsedAt ? `last used ${fmtDate(s.lastUsedAt)}` : "not used yet"}</span>
+                  </p>
+                  <button className="btn btn-outline-dark" type="submit">Revoke</button>
+                </form>
+              ))
+            )}
           </div>
         </div>
       </section>

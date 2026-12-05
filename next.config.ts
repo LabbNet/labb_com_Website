@@ -25,6 +25,16 @@ const config: NextConfig = {
       // Only labb.com is indexed. The Render address (and any other host) tells search engines to stay
       // out, so the draft never competes with the real site and launch needs no setting change.
       { source: "/:path*", missing: [{ type: "host", value: "(www\\.)?labb\\.com" }], headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      // OAuth consent page: never framed (clickjacking on Allow) and never cached. Listed after the global
+      // rule so its X-Frame-Options wins.
+      {
+        source: "/oauth/authorize",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
       ...["/kits/:path*", "/quote-assets/:path*", "/graphics/:path*", "/brand/:path*", "/img/:path*", "/news/:path*", "/data-sheets/:path*"].map((source) => ({ source, headers: cache })),
     ];
   },

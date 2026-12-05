@@ -256,3 +256,53 @@ export async function revokeFamily(memberId: string, family: string): Promise<vo
     update oauth_tokens set revoked_at = now()
     where member_id = ${memberId} and family = ${family} and revoked_at is null`;
 }
+
+const MAX_STATE = 1024;
+const MAX_SCOPE = 200;
+const MAX_REDIRECT = 512;
+
+type AuthorizeParams = Record<string, string | string[] | undefined>;
+export type AuthorizeRequest =
+  | {
+      ok: true;
+      client: { id: string; name: string; redirect_uris: string[] };
+      redirectUri: string;
+      codeChallenge: string;
+      state: string | null;
+      scope: string | null;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Server-side check of an /oauth/authorize request, used by both the consent page and the POST that issues
+ * the code. Every value must be a single string (no repeated keys). The client must exist, redirect_uri must
+ * be exactly one of its registered URIs and still pass redirectAllowed, response_type must be `code`, the
+ * method `S256` and the challenge 43 base64url chars. `state` (optional) and `scope` are length-capped, never
+ * truncated. Unknown parameters (e.g. `resource`) are ignored. When this fails the caller must show an
+ * error and must not redirect anywhere.
+ */
+export async function checkAuthorizeRequest(p: AuthorizeParams): Promise<AuthorizeRequest> {
+  const one = (k: string): string | null | undefined => {
+    const v = p[k];
+    if (v === undefined) return null;
+    return typeof v === "string" ? v : undefined; // undefined = repeated key or non-string: invalid
+  };
+  const clientId = one("client_id");
+  const redirectUri = one("redirect_uri");
+  const state = one("state");
+  const scope = one("scope");
+  if (!clientId || clientId.length > 100) return { ok: false, error: "Missing or invalid client_id." };
+  if (!redirectUri || redirectUri.length > MAX_REDIRECT) return { ok: false, error: "Missing or invalid redirect_uri." };
+  if (one("response_type") !== "code") return { ok: false, error: "response_type must be code." };
+  if (one("code_challenge_method") !== "S256") return { ok: false, error: "code_challenge_method must be S256." };
+  const challenge = one("code_challenge");
+  if (!challenge || !CHALLENGE_RE.test(challenge)) return { ok: false, error: "Missing or invalid code_challenge." };
+  if (state === undefined || (state !== null && state.length > MAX_STATE)) return { ok: false, error: "Invalid state." };
+  if (scope === undefined || (scope !== null && scope.length > MAX_SCOPE)) return { ok: false, error: "Invalid scope." };
+  const client = await getClient(clientId);
+  if (!client) return { ok: false, error: "Unknown client." };
+  if (!client.redirect_uris.includes(redirectUri) || !redirectAllowed(redirectUri)) {
+    return { ok: false, error: "redirect_uri is not registered for this client." };
+  }
+  return { ok: true, client, redirectUri, codeChallenge: challenge, state: state || null, scope: scope || null };
+}
