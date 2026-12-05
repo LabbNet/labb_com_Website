@@ -51,7 +51,7 @@ export async function POST(req: Request): Promise<Response> {
     channel: "claude" as const,
     ip: ip === "unknown" ? null : ip,
   };
-  const server = buildMcpServer(ctx);
+  const server = buildMcpServer(ctx, { tokenId: auth.tokenId });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {

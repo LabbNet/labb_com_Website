@@ -2,8 +2,16 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { isQuoteStatus, QUOTE_STATUSES, quoteStatusLabel, type QuoteItem } from "@/lib/quotes";
 import { clampLimit } from "@/lib/admin/leads";
+import { listCourses as allCourses, type CourseStatus, type CourseType } from "@/lib/courses";
+import { isPriceCategory, money, PRICE_CATEGORIES } from "@/lib/cppPricing";
+import { mailProviders } from "@/lib/mail";
+import { notifyAddresses } from "@/lib/leads";
+import { getQtPricing } from "@/lib/qtPricing";
+import { TS_STATUSES, tsStatusLabel, type BrochureItem } from "@/lib/tradeShows";
+import * as an from "@/lib/analytics";
 
-// Read-only admin data for the MCP tools (quotes now; analytics, catalog and settings reads join later).
+// Read-only admin data for the MCP tools: quotes, analytics, courses, learners, pricing, trade shows
+// and settings.
 // Every query lists its columns: nothing here can return a password hash, token or session version.
 
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -108,5 +116,214 @@ export async function getQuote(id: string): Promise<QuoteDetail | null> {
       unit_price: dollars(i.unit_price_cents),
       line_total: dollars(i.unit_price_cents * i.quantity),
     })),
+  };
+}
+
+// ---- Analytics ----
+// Wrappers over lib/analytics (the queries behind /admin/analytics). Only aggregates and member names
+// are returned, as the page shows them: no visitor or session ids, no IPs.
+
+export type AnalyticsRange = "7" | "30" | "90" | "365";
+export type AnalyticsFilter = { range: AnalyticsRange; staff?: boolean };
+export const ANALYTICS_RANGES = Object.keys(an.RANGES) as AnalyticsRange[];
+export const BREAKDOWNS = ["referrer", "device", "browser", "os", "utm_campaign", "utm_source"] as const;
+export type Breakdown = (typeof BREAKDOWNS)[number];
+
+function filter(f: AnalyticsFilter): { days: number; staff: boolean } {
+  if (!ANALYTICS_RANGES.includes(f.range)) throw new Error(`range must be one of: ${ANALYTICS_RANGES.join(", ")}.`);
+  return { days: Number(f.range), staff: f.staff === true };
+}
+
+/** Page paths come from the public tracker; keep only the path, never a query string or fragment. */
+const pathOnly = (p: string | null) => (p == null ? p : p.split(/[?#]/)[0]);
+
+const pct = (now: number | null, before: number | null) =>
+  now === null || before === null || before === 0 ? null : Math.round((1000 * (now - before)) / before) / 10;
+
+/** Headline numbers for the range, the same numbers for the period before it, and the change in percent. */
+export async function analyticsSummary(f: AnalyticsFilter) {
+  const x = filter(f);
+  const [current, previous, live, total] = await Promise.all([an.kpis(x), an.kpis(x, x.days), an.liveCount(), an.totalRows()]);
+  const keys = Object.keys(current) as (keyof an.Kpis)[];
+  return {
+    range: f.range,
+    label: an.RANGES[f.range],
+    staff_included: x.staff,
+    current: { ...current, pages_per_visit: current.sessions ? Math.round((10 * current.views) / current.sessions) / 10 : 0 },
+    previous,
+    change_pct: Object.fromEntries(keys.map((k) => [k, pct(current[k], previous[k])])),
+    live_visitors: live,
+    tracked_since: total.first,
+    tracked_views: total.n,
+  };
+}
+
+export async function analyticsDaily(f: AnalyticsFilter) {
+  return { range: f.range, days: await an.daily(filter(f)) };
+}
+
+export async function analyticsTopPages(f: AnalyticsFilter & { limit?: number }) {
+  const rows = await an.topPages(filter(f), clampLimit(f.limit, 25));
+  return { range: f.range, pages: rows.map((r) => ({ ...r, path: pathOnly(r.path) })) };
+}
+
+export async function analyticsEntryPages(f: AnalyticsFilter & { limit?: number }) {
+  const rows = await an.entryPages(filter(f), clampLimit(f.limit, 10));
+  return { range: f.range, pages: rows.map((r) => ({ ...r, path: pathOnly(r.path) })) };
+}
+
+export async function analyticsBreakdown(f: AnalyticsFilter & { by: Breakdown; limit?: number }) {
+  if (!(BREAKDOWNS as readonly string[]).includes(f.by)) throw new Error(`by must be one of: ${BREAKDOWNS.join(", ")}.`);
+  return { range: f.range, by: f.by, rows: await an.breakdown(filter(f), f.by, clampLimit(f.limit, 10)) };
+}
+
+/** Visitors in the last 30 minutes (admins left out), and the pages they are on. */
+export async function analyticsLive() {
+  const [visitors, pages] = await Promise.all([an.liveCount(), an.live()]);
+  return { window: "last 30 minutes", visitors, pages: pages.map((r) => ({ ...r, path: pathOnly(r.path) })) };
+}
+
+/** Signed-in people in the range, as the page's "Signed-in activity" table lists them. */
+export async function analyticsSignedIn(f: AnalyticsFilter & { limit?: number }) {
+  const rows = await an.signedIn(filter(f), clampLimit(f.limit, 50));
+  return {
+    range: f.range,
+    people: rows.map((r) => ({
+      member_id: r.id,
+      name: r.name,
+      clinic: r.clinic,
+      role: r.role,
+      views: r.views,
+      sessions: r.sessions,
+      areas: r.areas || "Public pages",
+      top_path: pathOnly(r.top_path),
+      last_seen: r.last_seen,
+    })),
+  };
+}
+
+// ---- Courses and learners ----
+
+export type CourseListItem = {
+  slug: string; title: string; short: string; type: CourseType; status: CourseStatus; overview: string; forWho: string;
+  priceCents: number | null; price: string | null; pages: number | null; sort: number; cppIncluded: boolean; cppDiscountPct: number;
+  hasFile: boolean; forSale: boolean; chapters: number; updatedAt: Date;
+};
+
+/** Every course in the catalog, in list order, with the fields course_update edits. */
+export async function listCourses(): Promise<CourseListItem[]> {
+  return (await allCourses()).map((c) => ({
+    slug: c.slug, title: c.title, short: c.short, type: c.type, status: c.status, overview: c.overview, forWho: c.forWho,
+    priceCents: c.priceCents, price: c.priceCents === null ? null : money(c.priceCents), pages: c.pages, sort: c.sort,
+    cppIncluded: c.cppIncluded, cppDiscountPct: c.cppDiscountPct, hasFile: c.hasFile, forSale: c.forSale, chapters: c.chapters, updatedAt: c.updatedAt,
+  }));
+}
+
+export type LearnerRow = {
+  id: string; course: string; source: string; chapters_done: number; started_at: Date | null; completed_at: Date | null; cert_id: string | null;
+  created_at: Date; amount_cents: number | null; member: { id: string; name: string; email: string; clinic: string | null; role: string; status: string };
+};
+
+/** Course enrollments newest first, as /admin/learners lists them. At most 200. */
+export async function listLearners(s: { course?: string; q?: string; limit?: number } = {}): Promise<LearnerRow[]> {
+  const course = (s.course ?? "").trim();
+  const q = (s.q ?? "").trim().toLowerCase().slice(0, 80);
+  const like = `%${q}%`;
+  const rows = await sql()<(Omit<LearnerRow, "member"> & { member_id: string; name: string; email: string; clinic: string | null; role: string; status: string })[]>`
+    select e.id::text as id, e.course, e.source, e.chapters_done, e.started_at, e.completed_at, e.cert_id, e.created_at, e.amount_cents,
+      m.id as member_id, m.name, m.email, m.clinic, m.role, m.status
+    from course_enrollments e join members m on m.id = e.member_id
+    where (${course} = '' or e.course = ${course})
+      and (${q} = '' or lower(m.name) like ${like} or lower(m.email) like ${like} or lower(coalesce(m.clinic, '')) like ${like})
+    order by e.created_at desc, e.id desc
+    limit ${clampLimit(s.limit)}`;
+  return rows.map(({ member_id, name, email, clinic, role, status, ...r }) => ({ ...r, member: { id: member_id, name, email, clinic, role, status } }));
+}
+
+// ---- CPP price list ----
+
+/** CPP price items by category and list order, with cents and dollars. Throws on an unknown category. */
+export async function listPriceItems(category?: string) {
+  const cat = category ?? "";
+  if (cat && !isPriceCategory(cat)) throw new Error(`category must be one of: ${PRICE_CATEGORIES.map((c) => c.value).join(", ")}.`);
+  const rows = await sql()<{
+    id: string; category: string; name: string; sku: string | null; description: string | null; unit: string | null;
+    sl1Cents: number | null; sl1MsrpCents: number | null; sl3Cents: number | null; sl3MsrpCents: number | null; onlineCents: number | null;
+    productPath: string | null; notes: string | null; sort: number; active: boolean; updated_at: Date;
+  }[]>`
+    select id::text as id, category, name, sku, description, unit, sl1_cents as "sl1Cents", sl1_msrp_cents as "sl1MsrpCents",
+      sl3_cents as "sl3Cents", sl3_msrp_cents as "sl3MsrpCents", online_cents as "onlineCents", product_path as "productPath",
+      notes, sort, active, updated_at
+    from cpp_price_items where (${cat} = '' or category = ${cat})
+    order by category, sort, lower(name), id
+    limit 200`;
+  return rows;
+}
+
+// ---- Trade shows ----
+
+export const TRADE_SHOW_FILTERS = ["open", "all", ...TS_STATUSES.map((s) => s.value)] as const;
+
+export type TradeShowRow = {
+  id: string; status: string; status_label: string; admin_note: string | null; show_name: string; show_city: string; show_state: string;
+  venue: string | null; show_url: string | null; start_date: string; end_date: string | null; need_by: string | null;
+  brochures: number; brochure_items: BrochureItem[]; banner_stands: boolean; other_items: string | null; notes: string | null;
+  ship_to: { name: string | null; line1: string | null; line2: string | null; city: string | null; state: string | null; zip: string | null };
+  created_at: Date; prior_requests: number;
+  member: { id: string; name: string; clinic: string | null; email: string };
+};
+
+/** Trade show requests by show date, as /admin/trade-shows lists them ("open" = requested or approved). At most 200. */
+export async function listTradeShows(s: { status?: string } = {}): Promise<TradeShowRow[]> {
+  const f = s.status ?? "open";
+  if (!(TRADE_SHOW_FILTERS as readonly string[]).includes(f)) throw new Error(`status must be one of: ${TRADE_SHOW_FILTERS.join(", ")}.`);
+  type Row = Omit<TradeShowRow, "ship_to" | "member" | "status_label"> & {
+    ship_name: string | null; ship_line1: string | null; ship_line2: string | null; ship_city: string | null; ship_state: string | null; ship_zip: string | null;
+    member_id: string; name: string; clinic: string | null; email: string;
+  };
+  const rows = await sql()<Row[]>`
+    select t.id::text as id, t.status, t.admin_note, t.show_name, t.show_city, t.show_state, t.venue, t.show_url,
+      to_char(t.start_date, 'YYYY-MM-DD') as start_date, to_char(t.end_date, 'YYYY-MM-DD') as end_date, to_char(t.need_by, 'YYYY-MM-DD') as need_by,
+      t.brochures, t.brochure_items, t.banner_stands, t.other_items, t.notes,
+      t.ship_name, t.ship_line1, t.ship_line2, t.ship_city, t.ship_state, t.ship_zip, t.created_at,
+      (select count(*)::int from trade_show_requests x where x.member_id = t.member_id and x.status <> 'declined' and x.id <> t.id) as prior_requests,
+      m.id as member_id, m.name, m.clinic, m.email
+    from trade_show_requests t join members m on m.id = t.member_id
+    where (${f} = 'all' or (${f} = 'open' and t.status in ('requested', 'approved')) or t.status = ${f})
+    order by t.start_date asc, t.id desc
+    limit 200`;
+  return rows.map(({ ship_name, ship_line1, ship_line2, ship_city, ship_state, ship_zip, member_id, name, clinic, email, ...r }) => ({
+    ...r,
+    status_label: tsStatusLabel(r.status),
+    ship_to: { name: ship_name, line1: ship_line1, line2: ship_line2, city: ship_city, state: ship_state, zip: ship_zip },
+    member: { id: member_id, name, clinic, email },
+  }));
+}
+
+/** A trade show request's current note, so a status change that leaves the note out keeps it. Undefined when not found. */
+export async function tradeShowNote(id: string): Promise<string | null | undefined> {
+  if (!isBigId(id)) return undefined;
+  const [r] = await sql()<{ admin_note: string | null }[]>`select admin_note from trade_show_requests where id = ${id}`;
+  return r ? r.admin_note : undefined;
+}
+
+// ---- Settings ----
+
+/**
+ * What /admin/settings shows: who gets new-lead emails, Quick Test prices, and which mail providers are
+ * set up. Providers are listed by name only; no key, password or address from the environment.
+ */
+export async function getSettings() {
+  const [notify, qt] = await Promise.all([notifyAddresses(), getQtPricing()]);
+  const { kitCents, ...prices } = qt;
+  return {
+    lead_notify_emails: notify,
+    quick_test_pricing: {
+      ...prices,
+      formatted: Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, money(v)])),
+      kit_online_cents: kitCents,
+    },
+    mail_providers: mailProviders(),
+    email_set_up: mailProviders().length > 0,
   };
 }

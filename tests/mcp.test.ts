@@ -20,7 +20,7 @@ const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const REDIRECT = "http://localhost:33418/callback";
 const URL_MCP = "https://labb.test/api/mcp";
 
-const PART_A_TOOLS = [
+const ALL_TOOLS = [
   "leads_search",
   "lead_get",
   "lead_set_status",
@@ -40,6 +40,40 @@ const PART_A_TOOLS = [
   "member_disable",
   "member_enable",
   "member_set_cpp_program",
+  "analytics_summary",
+  "analytics_daily",
+  "analytics_top_pages",
+  "analytics_entry_pages",
+  "analytics_breakdown",
+  "analytics_live",
+  "analytics_signed_in",
+  "campaigns_list",
+  "campaign_get",
+  "campaign_review",
+  "campaign_save",
+  "campaign_duplicate",
+  "campaign_send_test",
+  "audience_counts",
+  "campaign_delete",
+  "courses_list",
+  "learners_list",
+  "price_items_list",
+  "trade_shows_list",
+  "trade_show_set_status",
+  "settings_get",
+  "course_update",
+  "learner_enroll",
+  "price_item_save",
+  "price_item_delete",
+  "settings_set_notify_emails",
+  "settings_set_qt_pricing",
+  "pending_action_get",
+];
+const READ_TOOLS = [
+  "leads_search", "lead_get", "partners_list", "quotes_search", "quote_get", "members_search", "member_get",
+  "analytics_summary", "analytics_daily", "analytics_top_pages", "analytics_entry_pages", "analytics_breakdown", "analytics_live", "analytics_signed_in",
+  "campaigns_list", "campaign_get", "campaign_review", "audience_counts",
+  "courses_list", "learners_list", "price_items_list", "trade_shows_list", "settings_get", "pending_action_get",
 ];
 const FORBIDDEN = ["campaign_send", "member_reset_password", "member_promote", "leads_export", "settings_send_test"];
 
@@ -105,6 +139,10 @@ const leakFree = () => {
     expect(t).not.toMatch(/token=/);
     expect(t).not.toContain("password_hash");
     expect(t).not.toContain("session_version");
+    // Mail provider keys or their variable names (no provider is configured in tests; this guards the shape).
+    expect(t).not.toMatch(/SENDGRID_API_KEY|RESEND_API_KEY|SMTP_PASS|SMTP_USER|SG\.[\w-]{10,}/);
+    // Analytics never exposes visitor or session ids.
+    expect(t).not.toMatch(/"(visitor|session)"\s*:/);
   }
 };
 
@@ -188,25 +226,33 @@ describe("/api/mcp protocol", () => {
     expect((await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, await mint(await makeAdmin()))).status).toBe(200);
   });
 
-  it("tools/list returns exactly this part's tools, none of the forbidden ones, with annotations", async () => {
+  it("tools/list returns exactly the plan's tools, none of the forbidden ones, with annotations", async () => {
     const { tools } = await rpc("tools/list");
     const names = tools.map((t: { name: string }) => t.name);
-    expect([...names].sort()).toEqual([...PART_A_TOOLS].sort());
+    expect(ALL_TOOLS).toHaveLength(47);
+    expect([...names].sort()).toEqual([...ALL_TOOLS].sort());
     for (const f of FORBIDDEN) expect(names).not.toContain(f);
 
     const by = Object.fromEntries(tools.map((t: { name: string }) => [t.name, t])) as Record<
       string,
       { annotations: Record<string, boolean>; inputSchema: { properties?: Record<string, unknown> } }
     >;
-    for (const r of ["leads_search", "lead_get", "partners_list", "quotes_search", "quote_get", "members_search", "member_get"]) {
-      expect(by[r].annotations.readOnlyHint, r).toBe(true);
-    }
-    for (const d of ["lead_archive", "member_disable"]) expect(by[d].annotations.destructiveHint, d).toBe(true);
-    for (const w of ["lead_set_status", "lead_add_note", "lead_set_segment", "lead_unarchive", "lead_pass_to_partner", "lead_return", "member_create", "member_enable"]) {
+    for (const r of READ_TOOLS) expect(by[r].annotations.readOnlyHint, r).toBe(true);
+    expect(names.filter((n: string) => by[n].annotations.readOnlyHint).sort()).toEqual([...READ_TOOLS].sort());
+    const destructive = ["lead_archive", "member_disable", "campaign_delete", "price_item_delete"];
+    expect(names.filter((n: string) => by[n].annotations.destructiveHint).sort()).toEqual([...destructive].sort());
+    for (const w of [
+      "lead_set_status", "lead_add_note", "lead_set_segment", "lead_unarchive", "lead_pass_to_partner", "lead_return", "member_create", "member_enable",
+      "campaign_save", "campaign_duplicate", "campaign_send_test", "trade_show_set_status", "course_update", "learner_enroll", "price_item_save",
+      "settings_set_notify_emails", "settings_set_qt_pricing",
+    ]) {
       expect(by[w].annotations.readOnlyHint, w).toBe(false);
       expect(by[w].annotations.destructiveHint, w).toBe(false);
     }
     expect(Object.keys(by.lead_set_status.inputSchema.properties ?? {}).sort()).toEqual(["leadId", "status"]);
+    // The test send has no recipient input: it always goes to the acting admin.
+    expect(Object.keys(by.campaign_send_test.inputSchema.properties ?? {})).toEqual(["id"]);
+    expect(JSON.stringify(by.campaign_send_test.inputSchema)).not.toMatch(/"to"/);
   });
 });
 
@@ -331,6 +377,262 @@ describe("member tools", () => {
   });
 });
 
+/** True when the call is refused, either by input validation (a JSON-RPC error or isError) or by the tool. */
+async function refused(name: string, args: Record<string, unknown>): Promise<boolean> {
+  const res = await post({ jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name, arguments: args } });
+  const body = await res.json();
+  return body.result?.isError ?? Boolean(body.error);
+}
+
+const approvalId = (r: ToolResult) => String(r.data.approval_url).split("/").pop()!;
+
+async function seedCourse(slug = "clinic-owners", priceCents: number | null = 19900, status = "coming") {
+  await sql()`insert into courses (slug, title, short, type, overview, for_who, price_cents, status, sort, cpp_discount_pct)
+    values (${slug}, 'Clinic Owners Course', 'Clinic Owner', 'position', 'An overview.', 'Owners', ${priceCents}, ${status}, 10, 50)`;
+}
+
+async function seedItem(name = "Cup 12") {
+  const [r] = await sql()<{ id: string }[]>`insert into cpp_price_items (category, name, sl1_cents) values ('rapid-kits', ${name}, 1250) returning id`;
+  return r.id;
+}
+
+async function seedTradeShow(memberId: string) {
+  const [r] = await sql()<{ id: string }[]>`insert into trade_show_requests (member_id, show_name, show_city, show_state, start_date, admin_note)
+    values (${memberId}, 'Expo West', 'Austin', 'TX', '2027-03-01', 'Booth 12') returning id`;
+  return r.id;
+}
+
+async function seedViews(memberId: string) {
+  const db = sql();
+  // This period: 2 visitors, 3 views, one signed in. Paths are kept to 2 characters: lib/analytics's
+  // where() excludes longer paths today (its '/\_\_%' pattern reaches Postgres as '/__%'), a
+  // pre-existing bug reported in the Task 8B handoff, and these tests don't depend on it either way.
+  await db`insert into page_views (path, title, referrer, visitor, session, member_id, role, device, browser, os, ts) values
+    ('/', 'Home', 'google.com', 'v1', 's1', null, null, 'desktop', 'Chrome', 'macOS', now() - interval '1 day'),
+    ('/p', 'Page', null, 'v1', 's1', null, null, 'desktop', 'Chrome', 'macOS', now() - interval '1 day'),
+    ('/m', 'Members', null, 'v2', 's2', ${memberId}, 'member', 'mobile', 'Safari', 'iOS', now() - interval '50 minutes')`;
+  // The period before: 1 view.
+  await db`insert into page_views (path, visitor, session, device, ts) values ('/', 'v0', 's0', 'desktop', now() - interval '40 days')`;
+  // A forged view in the last 30 minutes whose path carries a query string (the tracker endpoint is public).
+  await db`insert into page_views (path, visitor, session, device, ts) values ('/reset-password?token=abc123', 'v3', 's3', 'desktop', now() - interval '5 minutes')`;
+}
+
+describe("analytics tools", () => {
+  it("summary compares with the period before; lists strip query strings and never show visitor or session ids", async () => {
+    const m = await cppPartner("Sam Signed");
+    await seedViews(m.id);
+
+    const s = await call("analytics_summary", { range: "30" });
+    expect(s.isError, s.text).toBeFalsy();
+    expect(s.data).toMatchObject({ range: "30", label: "Last 30 days", staff_included: false, live_visitors: 1 });
+    expect(s.data.current).toMatchObject({ views: 3, visitors: 2, sessions: 2, members: 1, pages_per_visit: 1.5 });
+    expect(s.data.previous).toMatchObject({ views: 1, visitors: 1, sessions: 1 });
+    expect((s.data.change_pct as Record<string, number>).views).toBe(200);
+
+    const def = await call("analytics_summary");
+    expect(def.data.range).toBe("30");
+
+    const daily = await call("analytics_daily", { range: "7" });
+    expect((daily.data.days as unknown[]).length).toBe(7);
+
+    const top = await call("analytics_top_pages", { range: "30", limit: 1000 });
+    expect((top.data.pages as { path: string }[]).map((p) => p.path).sort()).toEqual(["/", "/m", "/p"]);
+
+    const entry = await call("analytics_entry_pages", { range: "30" });
+    expect((entry.data.pages as { path: string; sessions: number }[]).map((p) => p.path).sort()).toEqual(["/", "/m"]);
+
+    const dev = await call("analytics_breakdown", { by: "device", range: "30" });
+    expect(dev.data.rows).toEqual(expect.arrayContaining([{ label: "desktop", visitors: 1, views: 2 }, { label: "mobile", visitors: 1, views: 1 }]));
+    expect(await refused("analytics_breakdown", { by: "visitor", range: "30" })).toBe(true);
+    expect(await refused("analytics_summary", { range: "14" })).toBe(true);
+
+    const live = await call("analytics_live");
+    expect(live.data).toMatchObject({ visitors: 1, pages: [{ path: "/reset-password", visitors: 1 }] });
+
+    const who = await call("analytics_signed_in", { range: "30" });
+    const people = who.data.people as Record<string, unknown>[];
+    expect(people).toHaveLength(1);
+    expect(Object.keys(people[0]).sort()).toEqual(["areas", "clinic", "last_seen", "member_id", "name", "role", "sessions", "top_path", "views"]);
+    expect(people[0]).toMatchObject({ member_id: m.id, name: "Sam Signed", views: 1, sessions: 1, areas: "Public pages", top_path: "/m" });
+    // No visitor or session id value reaches any output.
+    for (const t of outputs) expect(t).not.toMatch(/"[sv][0-3]"/);
+  });
+});
+
+describe("campaign tools", () => {
+  const HTML = '<p>Hello partners, this is a long enough body for the plain text check to pass easily.</p><a href="javascript:alert(1)">x</a><img src="https://example.test/a.png">';
+
+  it("save, list, get (preview link), review, duplicate, audience counts; save keeps the 900 KB limit", async () => {
+    const saved = await call("campaign_save", { audience: "cpp", subject: "Spring update", preheader: "News", html: HTML, wrap: true });
+    expect(saved.isError, saved.text).toBeFalsy();
+    const id = String(saved.data.id);
+    expect(await sql()`select 1 from admin_events where entity = 'campaign' and entity_id = ${id} and action = 'created' and channel = 'claude'`).toHaveLength(1);
+
+    const list = await call("campaigns_list");
+    expect(list.data.count).toBe(1);
+    expect(JSON.stringify(list.data)).not.toContain("<p>Hello");
+
+    const got = await call("campaign_get", { id });
+    expect(got.data).toMatchObject({ id, status: "draft", audience: "cpp", html: HTML });
+    expect(String(got.data.preview_html)).toContain("https://labb.com/unsubscribe?preview=1");
+    expect(String(got.data.preview_html)).not.toContain("javascript:");
+
+    const rev = await call("campaign_review", { id });
+    expect(rev.data.errors).toBe(1);
+    expect((rev.data.issues as { level: string; message: string }[]).some((i) => i.level === "warning" && /alt text/.test(i.message))).toBe(true);
+
+    const dup = await call("campaign_duplicate", { id });
+    expect(dup.data.id).not.toBe(id);
+    expect(await sql()`select 1 from email_campaigns`).toHaveLength(2);
+
+    await sql()`update members set cpp_status = 'active' where id = ${(await makeMember()).id}`;
+    const counts = await call("audience_counts");
+    expect(counts.data).toEqual({ cpp: { label: "CPP members", recipients: 1 }, newsletter: { label: "Newsletter subscribers", recipients: 0 } });
+
+    const big = await call("campaign_save", { audience: "cpp", subject: "Big", html: "x".repeat(900_001), wrap: true });
+    expect(big.isError).toBe(true);
+    expect(big.text).toContain("900 KB");
+  });
+
+  it("campaign_send_test goes only to the acting admin, ignores a to argument, and stops at 10 an hour per token", async () => {
+    const saved = await call("campaign_save", { audience: "newsletter", subject: "Test me", html: HTML, wrap: true });
+    const id = String(saved.data.id);
+    // No mail is configured, so each attempt reports it didn't send; the address used is the admin's.
+    const first = await call("campaign_send_test", { id, to: "someone.else@example.test" });
+    expect(first.isError).toBe(true);
+    expect(first.text).toContain("didn't send");
+    const rows = await sql()<{ detail: string }[]>`select detail from admin_events where entity = 'campaign' and action = 'test_failed'`;
+    expect(rows.map((r) => r.detail)).toEqual([admin.email.toLowerCase()]);
+    for (let i = 2; i <= 10; i++) expect((await call("campaign_send_test", { id })).text, String(i)).toContain("didn't send");
+    const limited = await call("campaign_send_test", { id });
+    expect(limited.isError).toBe(true);
+    expect(limited.text).toContain("10 test emails");
+    expect(await sql()`select 1 from admin_events where action = 'test_failed'`).toHaveLength(10);
+    expect(await sql()`select 1 from admin_events where detail like '%someone.else%'`).toHaveLength(0);
+  });
+
+  it("campaign_delete proposes; the draft stays until approved", async () => {
+    const saved = await call("campaign_save", { audience: "cpp", subject: "Delete me", html: HTML, wrap: true });
+    const id = String(saved.data.id);
+    const r = await call("campaign_delete", { id });
+    expect(r.data.approval_url).toMatch(/^https:\/\/labb\.test\/admin\/approvals\//);
+    expect(await sql()`select 1 from email_campaigns where id = ${id}`).toHaveLength(1);
+    const d = await decidePending(approvalId(r), admin, "approve");
+    expect(d.ok, JSON.stringify(d)).toBe(true);
+    expect(await sql()`select 1 from email_campaigns where id = ${id}`).toHaveLength(0);
+  });
+});
+
+describe("catalog tools", () => {
+  it("course_update: an overview-only edit applies directly; a price change returns approval_url and applies on approval", async () => {
+    await seedCourse();
+    const direct = await call("course_update", { slug: "clinic-owners", overview: "  A new overview.  " });
+    expect(direct.isError, direct.text).toBeFalsy();
+    expect(direct.data.approval_url).toBeUndefined();
+    expect((await sql()`select overview from courses where slug = 'clinic-owners'`)[0].overview).toBe("A new overview.");
+    expect(await sql()`select 1 from admin_pending_actions`).toHaveLength(0);
+    // Same status and price given explicitly is still direct.
+    expect((await call("course_update", { slug: "clinic-owners", status: "coming", priceCents: 19900, title: "Clinic Owners" })).data.approval_url).toBeUndefined();
+
+    const priced = await call("course_update", { slug: "clinic-owners", priceCents: 24900, overview: "Priced." });
+    expect(priced.isError, priced.text).toBeFalsy();
+    expect(priced.data.approval_url).toMatch(/\/admin\/approvals\//);
+    expect(priced.data.summary).toContain("price $199.00 → $249.00");
+    expect((await sql()`select price_cents from courses where slug = 'clinic-owners'`)[0].price_cents).toBe(19900);
+    const [p] = await sql()`select input from admin_pending_actions where id = ${approvalId(priced)}`;
+    expect(p.input).toEqual({ slug: "clinic-owners", from: { status: "coming", priceCents: 19900, overview: "A new overview." }, priceCents: 24900, overview: "Priced." });
+    const d = await decidePending(approvalId(priced), admin, "approve");
+    expect(d.ok, JSON.stringify(d)).toBe(true);
+    expect((await sql()`select price_cents, overview from courses where slug = 'clinic-owners'`)[0]).toEqual({ price_cents: 24900, overview: "Priced." });
+
+    const status = await call("course_update", { slug: "clinic-owners", status: "draft" });
+    expect(status.data.approval_url).toBeDefined();
+    expect((await call("course_update", { slug: "clinic-owners" })).isError).toBe(true);
+    expect((await call("course_update", { slug: "no-such-course", overview: "x" })).text).toBe("Course not found.");
+  });
+
+  it("price_item_save round trip: propose with from, approve, applied; pending_action_get shows the outcome to its owner only", async () => {
+    const id = await seedItem();
+    const r = await call("price_item_save", { id: Number(id), sl1Cents: 1300 });
+    expect(r.isError, r.text).toBeFalsy();
+    expect((await sql()`select sl1_cents from cpp_price_items where id = ${id}`)[0].sl1_cents).toBe(1250);
+    const pid = approvalId(r);
+    const [p] = await sql()`select tool, input from admin_pending_actions where id = ${pid}`;
+    expect(p).toEqual({ tool: "price_item_save", input: { id, from: { sl1Cents: 1250 }, sl1Cents: 1300 } });
+
+    const waiting = await call("pending_action_get", { id: pid });
+    expect(waiting.data).toMatchObject({ id: pid, tool: "price_item_save", status: "pending", result: null });
+    expect(waiting.data.input).toBeUndefined();
+
+    const d = await decidePending(pid, admin, "approve");
+    expect(d.ok, JSON.stringify(d)).toBe(true);
+    expect((await sql()`select sl1_cents from cpp_price_items where id = ${id}`)[0].sl1_cents).toBe(1300);
+    const done = await call("pending_action_get", { id: pid });
+    expect(done.data).toMatchObject({ status: "approved", result: "Saved Cup 12." });
+
+    // Another admin's token can't see it.
+    token = await mint(await makeAdmin());
+    const other = await call("pending_action_get", { id: pid });
+    expect(other.isError).toBe(true);
+    expect(other.text).toBe("Approval request not found.");
+
+    const add = await call("price_item_save", { category: "readers", name: "Reader X", sl1Cents: 9900 });
+    expect(add.data.summary).toContain('Add the CPP price item "Reader X"');
+    expect((await call("price_item_save", { name: "No category" })).isError).toBe(true);
+    const del = await call("price_item_delete", { id });
+    expect(del.data.approval_url).toBeDefined();
+    expect(await sql()`select 1 from cpp_price_items where id = ${id}`).toHaveLength(1);
+  });
+
+  it("learner_enroll refuses a disabled account before proposing, and refuses with no mail", async () => {
+    await seedCourse();
+    const off = await makeMember({ email: "off@example.test", status: "disabled" });
+    const r = await call("learner_enroll", { course: "clinic-owners", name: "Off", email: "OFF@example.test" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("disabled");
+    expect(off.status).toBe("disabled");
+    const n = await call("learner_enroll", { course: "clinic-owners", name: "New Learner", email: "new@example.test" });
+    expect(n.isError).toBe(true);
+    expect(n.text).toContain("Email isn't set up");
+    expect(await sql()`select 1 from admin_pending_actions`).toHaveLength(0);
+  });
+
+  it("settings: get shows provider names only; notify and QT pricing propose with from snapshots; QT approval applies", async () => {
+    const g = await call("settings_get");
+    expect(g.data.mail_providers).toEqual([]);
+    expect(g.data.email_set_up).toBe(false);
+    expect(Array.isArray(g.data.lead_notify_emails)).toBe(true);
+    expect((g.data.quick_test_pricing as Record<string, unknown>).shippingCents).toBe(3900);
+
+    const now = g.data.lead_notify_emails as string[];
+    const ne = await call("settings_set_notify_emails", { emails: ["sales@example.test", "ops@example.test"] });
+    expect(ne.isError, ne.text).toBeFalsy();
+    const [pn] = await sql()`select input from admin_pending_actions where id = ${approvalId(ne)}`;
+    expect(pn.input).toEqual({ emails: ["sales@example.test", "ops@example.test"], from: { emails: now } });
+
+    const qt = await call("settings_set_qt_pricing", { shippingGroundCents: 1700 });
+    expect(qt.isError, qt.text).toBeFalsy();
+    expect(qt.data.summary).toContain("ground shipping $15.00 → $17.00");
+    const [pq] = await sql()`select input from admin_pending_actions where id = ${approvalId(qt)}`;
+    const cur = { shippingCents: 3900, shipping2DayCents: 2500, shippingGroundCents: 1500, proctorNonObservedCents: 3000, proctorObservedCents: 6000 };
+    expect(pq.input).toEqual({ ...cur, shippingGroundCents: 1700, from: cur });
+    expect((await decidePending(approvalId(qt), admin, "approve")).ok).toBe(true);
+    expect(((await call("settings_get")).data.quick_test_pricing as Record<string, unknown>).shippingGroundCents).toBe(1700);
+    expect((await call("settings_set_qt_pricing", {})).isError).toBe(true);
+  });
+
+  it("trade_show_set_status keeps the note when it's left out and clears it with null", async () => {
+    const m = await cppPartner();
+    const id = await seedTradeShow(m.id);
+    const r = await call("trade_show_set_status", { id, status: "approved" });
+    expect(r.isError, r.text).toBeFalsy();
+    expect((await sql()`select status, admin_note from trade_show_requests where id = ${id}`)[0]).toEqual({ status: "approved", admin_note: "Booth 12" });
+    await call("trade_show_set_status", { id: Number(id), status: "shipped", note: null });
+    expect((await sql()`select status, admin_note from trade_show_requests where id = ${id}`)[0]).toEqual({ status: "shipped", admin_note: null });
+    expect((await call("trade_show_set_status", { id: "999", status: "approved" })).text).toBe("Trade show request not found.");
+  });
+});
+
 describe("read tools never leak links or secrets", () => {
   it("every read tool on seeded data, including an invited member with a live invite token", async () => {
     const webCtx: AdminCtx = { actor: { id: admin.id, name: admin.name, email: admin.email }, channel: "web", ip: null };
@@ -378,6 +680,65 @@ describe("read tools never leak links or secrets", () => {
 
     // Proposals made in this test go through the same scan.
     await call("member_resend_invite", { memberId: invitedId });
+    leakFree();
+  });
+});
+
+describe("new read tools never leak links or secrets", () => {
+  it("every analytics, campaign, catalog, settings and approval read on seeded data, including an invited learner", async () => {
+    const webCtx: AdminCtx = { actor: { id: admin.id, name: admin.name, email: admin.email }, channel: "web", ip: null };
+    // An invited member with a live setup token, enrolled in a course.
+    const created = await createMember(webCtx, { name: "Lena Learner", email: "lena@example.test", role: "member" });
+    const invitedId = (created as { data: { id: string; setupLink?: string } }).data.id;
+    expect((created as { data: { setupLink?: string } }).data.setupLink).toMatch(/token=/);
+    await seedCourse();
+    await sql()`insert into course_enrollments (member_id, course, source, stripe_session, amount_cents) values (${invitedId}, 'clinic-owners', 'admin', 'cs_test_made_up', 0)`;
+    const partner = await cppPartner();
+    await seedTradeShow(partner.id);
+    await seedItem();
+    await seedViews(partner.id);
+    const saved = await call("campaign_save", { audience: "cpp", subject: "Leak check", html: '<p>Hi there, this is enough text for a real campaign body.</p><a href="https://labb.com/x">More</a>', wrap: false });
+    const campaignId = String(saved.data.id);
+    const proposal = await call("price_item_delete", { id: "1" });
+
+    const reads: [string, Record<string, unknown>][] = [
+      ["analytics_summary", { range: "30", staff: true }],
+      ["analytics_daily", { range: "30" }],
+      ["analytics_top_pages", { range: "365" }],
+      ["analytics_entry_pages", { range: "90" }],
+      ...["referrer", "device", "browser", "os", "utm_campaign", "utm_source"].map((by): [string, Record<string, unknown>] => ["analytics_breakdown", { by, range: "30" }]),
+      ["analytics_live", {}],
+      ["analytics_signed_in", { range: "30", staff: true }],
+      ["campaigns_list", {}],
+      ["campaign_get", { id: campaignId }],
+      ["campaign_review", { id: campaignId }],
+      ["audience_counts", {}],
+      ["courses_list", {}],
+      ["learners_list", {}],
+      ["learners_list", { course: "clinic-owners", q: "lena" }],
+      ["price_items_list", {}],
+      ["price_items_list", { category: "rapid-kits" }],
+      ["trade_shows_list", {}],
+      ["trade_shows_list", { status: "all" }],
+      ["settings_get", {}],
+      ["pending_action_get", { id: approvalId(proposal) }],
+    ];
+    const out: Record<string, Record<string, unknown>> = {};
+    for (const [name, args] of reads) {
+      const r = await call(name, args);
+      expect(r.isError, `${name}: ${r.text}`).toBeFalsy();
+      out[name] = r.data;
+    }
+    // Together with the Part A leak test, every read tool is covered.
+    const partA = ["leads_search", "lead_get", "partners_list", "quotes_search", "quote_get", "members_search", "member_get"];
+    expect([...new Set([...partA, ...reads.map(([n]) => n)])].sort()).toEqual([...READ_TOOLS].sort());
+
+    const learners = out.learners_list as { learners: unknown[] };
+    expect(learners.learners[0]).toMatchObject({ course: "clinic-owners", member: { id: invitedId, status: "invited" } });
+    expect(JSON.stringify(learners)).not.toContain("cs_test_made_up");
+    expect(out.settings_get.mail_providers).toEqual([]);
+    expect(Object.keys(out.pending_action_get).sort()).toEqual(["created_at", "decided_at", "expires_at", "id", "result", "status", "summary", "tool"]);
+    expect(out.campaign_get.preview_html).toContain("https://labb.com/unsubscribe?preview=1");
     leakFree();
   });
 });

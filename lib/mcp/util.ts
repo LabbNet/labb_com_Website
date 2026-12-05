@@ -10,6 +10,9 @@ import { proposeAction } from "@/lib/pending";
 
 export type Shape = ZodRawShapeCompat;
 
+/** Per-request facts a tool may need beyond the admin context (the token, for per-token limits). */
+export type ServerOpts = { tokenId: string };
+
 export const json = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }] });
 
 export const toolError = (message: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: message }] });
