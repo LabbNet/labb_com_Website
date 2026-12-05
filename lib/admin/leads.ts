@@ -38,17 +38,41 @@ function publicLead(row: LeadRow): PublicLead {
 
 export type LeadSearch = LeadFilters & { from?: string; to?: string; type?: string; limit?: number };
 
-const ISO = /^(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?$/;
 
-/** An ISO date or date-time, or throws. A date-only value is a UTC day; a date-time without an offset is UTC. */
+/**
+ * An ISO date or date-time, or throws. A date-only value is a UTC day; a date-time without an offset is
+ * UTC. Strict: every typed field must survive the round trip (no Feb 30 rolling into March, no hour 24).
+ */
 function parseDate(name: string, v: string): { at: Date; dateOnly: boolean } {
   const m = ISO.exec(v.trim());
+  const at = m ? strictInstant(m) : null;
+  if (!m || !at) throw new Error(`${name} must be an ISO date like 2026-03-31 or 2026-03-31T14:00:00Z.`);
+  return { at, dateOnly: m[4] === undefined };
+}
+
+function strictInstant(m: RegExpExecArray): Date | null {
+  const [y, mo, d, h = 0, mi = 0, sec = 0] = [m[1], m[2], m[3], m[4], m[5], m[6]].map((x) => (x === undefined ? undefined : Number(x)));
+  const ms = m[7] ? Number(m[7].padEnd(3, "0").slice(0, 3)) : 0;
   // No offset means UTC (never the server's local zone), so results don't depend on where this runs.
-  const at = m ? new Date(m[2] ? v.trim() + (m[5] ? "" : "Z") : `${m[1]}T00:00:00Z`) : null;
-  if (!m || !at || Number.isNaN(at.getTime()) || (!m[2] && at.toISOString().slice(0, 10) !== m[1])) {
-    throw new Error(`${name} must be an ISO date like 2026-03-31 or 2026-03-31T14:00:00Z.`);
-  }
-  return { at, dateOnly: !m[2] };
+  const oh = m[10] ? Number(m[10]) : 0;
+  const om = m[11] ? Number(m[11]) : 0;
+  if (oh > 23 || om > 59) return null;
+  const offset = (m[9] === "-" ? -1 : 1) * (oh * 60 + om);
+  // setUTCFullYear, not Date.UTC, which maps years 0-99 to 1900-1999.
+  const local = new Date(0);
+  local.setUTCFullYear(y!, mo! - 1, d!);
+  local.setUTCHours(h!, mi!, sec!, ms);
+  const utc = local.getTime();
+  // Read the instant back in the caller's offset; each field must be exactly what was typed.
+  const same =
+    local.getUTCFullYear() === y &&
+    local.getUTCMonth() === mo! - 1 &&
+    local.getUTCDate() === d &&
+    local.getUTCHours() === h &&
+    local.getUTCMinutes() === mi &&
+    local.getUTCSeconds() === sec;
+  return same ? new Date(utc - offset * 60_000) : null;
 }
 
 export function clampLimit(n: unknown, def = 50, max = 200): number {
@@ -117,8 +141,11 @@ export async function setLeadStatus(ctx: AdminCtx, id: string, status: string): 
 
 export async function addLeadNote(ctx: AdminCtx, id: string, note: string): Promise<Result> {
   if (!isLeadId(id)) return fail(LEAD_NOT_FOUND);
-  const text = String(note ?? "").trim();
-  if (!text) return fail("Write a note first.");
+  // The web route already trimmed then cut the note to 4000 (field()); keep that exact text, so a
+  // cut that ends on a space stores the space as it always has.
+  const raw = String(note ?? "");
+  const text = ctx.channel === "web" ? raw : raw.trim();
+  if (!text.trim()) return fail("Write a note first.");
   if (text.length > NOTE_MAX) return fail(`A note can be at most ${NOTE_MAX} characters.`);
   return begin(async (tx) => {
     if (!(await lockLead(tx, id))) return fail(LEAD_NOT_FOUND);
@@ -148,25 +175,58 @@ type Partner = { id: string; name: string; email: string; clinic: string | null 
 const partnerLabel = (p: { name: string; clinic: string | null }) => (p.clinic ? `${p.clinic} (${p.name})` : p.name);
 
 /**
- * Pass a lead to a CPP member and email them, exactly as the web admin does. The partner must be a
- * non-disabled member (the approval executor additionally requires an active CPP status).
+ * strict: the approval executors' mode. Every precondition their validate checked is checked again
+ * inside the write's transaction, with the lead row locked (and the partner row share-locked), so a
+ * change between validate and run can't slip through. The web path doesn't pass it and keeps its
+ * long-standing checks.
  */
-export async function passLead(ctx: AdminCtx, id: string, partnerId: string): Promise<Result<{ emailed: boolean }>> {
+export type LeadWriteOptions = { strict?: boolean };
+
+const archivedMsg = (id: string) => `Lead #${id} is archived. Restore it first.`;
+const withLabbMsg = (id: string) => `Lead #${id} is already with Labb.`;
+
+/**
+ * Pass a lead to a CPP member and email them, exactly as the web admin does. The partner must be a
+ * non-disabled member. With strict (approvals): the lead must also be unarchived and with Labb, and
+ * the partner must have an active CPP status.
+ */
+export async function passLead(
+  ctx: AdminCtx,
+  id: string,
+  partnerId: string,
+  opts: LeadWriteOptions = {},
+): Promise<Result<{ emailed: boolean }>> {
   if (!isLeadId(id)) return fail(LEAD_NOT_FOUND);
   const actor = leadActor(ctx);
   type Passed = { ok: true; lead: LeadRow; partner: Partner; label: string } | { ok: false; error: string };
   const done = await begin<Passed>(async (tx) => {
-    const [lead] = await tx<LeadRow[]>`select * from leads where id = ${id} for update`;
+    const [lead] = await tx<(LeadRow & { cur_name: string | null; cur_clinic: string | null })[]>`
+      select l.*, m.name as cur_name, m.clinic as cur_clinic
+      from leads l left join members m on m.id = l.partner_id where l.id = ${id} for update of l`;
     if (!lead) return bad(LEAD_NOT_FOUND);
+    if (opts.strict) {
+      if (lead.archived) return bad(archivedMsg(id));
+      if (lead.owner !== "labb") {
+        const cur = lead.cur_name ? partnerLabel({ name: lead.cur_name, clinic: lead.cur_clinic }) : "a partner";
+        return bad(`Lead #${id} is already passed to ${cur}. Return it to Labb first.`);
+      }
+    }
     if (!isUuid(partnerId)) return bad(NO_PARTNER);
-    const [partner] = await tx<Partner[]>`
-      select id, name, email, clinic from members where id = ${partnerId} and role = 'member' and status <> 'disabled'`;
+    const [partner] = opts.strict
+      ? await tx<Partner[]>`
+          select id, name, email, clinic from members
+          where id = ${partnerId} and role = 'member' and status <> 'disabled' and cpp_status = 'active' for share`
+      : await tx<Partner[]>`
+          select id, name, email, clinic from members where id = ${partnerId} and role = 'member' and status <> 'disabled'`;
     if (!partner) return bad(NO_PARTNER);
     await tx`update leads set owner = 'partner', partner_id = ${partner.id}, passed_at = now(), passed_by = ${ctx.actor.id}, updated_at = now() where id = ${id}`;
     const label = partnerLabel(partner);
     await logLeadEvent(id, "passed", label, actor, tx);
     await audit(ctx, "lead", id, "passed", label, tx);
-    return { ok: true, lead, partner, label };
+    const { cur_name: _n, cur_clinic: _c, ...row } = lead;
+    void _n;
+    void _c;
+    return { ok: true, lead: row, partner, label };
   });
   if (!done.ok) return done;
   const { lead, partner, label } = done;
@@ -179,21 +239,36 @@ export async function passLead(ctx: AdminCtx, id: string, partnerId: string): Pr
   );
 }
 
-export async function returnLead(ctx: AdminCtx, id: string): Promise<Result> {
+/**
+ * Pass a lead back to Labb. With strict (approvals): the lead must be unarchived, with a partner, and
+ * with exactly opts.partnerId; a Labb-owned lead is a failure rather than an ok no-op.
+ */
+export async function returnLead(
+  ctx: AdminCtx,
+  id: string,
+  opts: LeadWriteOptions & { partnerId?: string } = {},
+): Promise<Result> {
   if (!isLeadId(id)) return fail(LEAD_NOT_FOUND);
   return begin(async (tx) => {
-    const [lead] = await tx<{ owner: string; partner_name: string | null; partner_clinic: string | null }[]>`
-      select l.owner, m.name as partner_name, m.clinic as partner_clinic
+    const [lead] = await tx<{ owner: string; archived: boolean; partner_id: string | null; partner_name: string | null; partner_clinic: string | null }[]>`
+      select l.owner, l.archived, l.partner_id, m.name as partner_name, m.clinic as partner_clinic
       from leads l left join members m on m.id = l.partner_id where l.id = ${id} for update of l`;
     if (!lead) return fail(LEAD_NOT_FOUND);
+    const label = lead.partner_name ? partnerLabel({ name: lead.partner_name, clinic: lead.partner_clinic }) : null;
+    if (opts.strict) {
+      if (lead.archived) return fail(archivedMsg(id));
+      if (lead.owner !== "partner") return fail(withLabbMsg(id));
+      if (!opts.partnerId || lead.partner_id !== opts.partnerId) return fail(notThatPartner(id, label));
+    }
     if (lead.owner !== "partner") return ok("Lead is already with Labb.");
     await tx`update leads set owner = 'labb', partner_id = null, updated_at = now() where id = ${id}`;
     await logLeadEvent(id, "returned", null, leadActor(ctx), tx);
-    const from = lead.partner_name ? `From ${partnerLabel({ name: lead.partner_name, clinic: lead.partner_clinic })}` : null;
-    await audit(ctx, "lead", id, "returned", from, tx);
+    await audit(ctx, "lead", id, "returned", label ? `From ${label}` : null, tx);
     return ok("Lead passed back to Labb.");
   });
 }
+
+const notThatPartner = (id: string, label: string | null) => `Lead #${id} is with ${label ?? "a partner"}, not the partner given.`;
 
 export async function setLeadArchived(ctx: AdminCtx, id: string, archived: boolean): Promise<Result> {
   if (!isLeadId(id)) return fail(LEAD_NOT_FOUND);
@@ -215,17 +290,17 @@ function parseLeadId(input: unknown): string | Bad {
   return isLeadId(id) ? id : bad("leadId must be a lead number.");
 }
 
-type LeadForSummary = Pick<LeadRow, "id" | "first_name" | "last_name" | "company" | "email" | "owner" | "archived"> & {
+type LeadForSummary = Pick<LeadRow, "id" | "first_name" | "last_name" | "company" | "email" | "owner" | "archived" | "partner_id"> & {
   partner_name: string | null;
   partner_clinic: string | null;
 };
 
 async function leadForSummary(id: string): Promise<LeadForSummary | Bad> {
   const [lead] = await sql()<LeadForSummary[]>`
-    select l.id, l.first_name, l.last_name, l.company, l.email, l.owner, l.archived, m.name as partner_name, m.clinic as partner_clinic
+    select l.id, l.first_name, l.last_name, l.company, l.email, l.owner, l.archived, l.partner_id, m.name as partner_name, m.clinic as partner_clinic
     from leads l left join members m on m.id = l.partner_id where l.id = ${id}`;
   if (!lead) return bad(`Lead #${id} was not found.`);
-  if (lead.archived) return bad(`Lead #${id} is archived. Restore it first.`);
+  if (lead.archived) return bad(archivedMsg(id));
   return lead;
 }
 
@@ -259,7 +334,8 @@ const passExecutor: Executor = {
   async run(input, ctx) {
     const id = parseLeadId(input);
     if (typeof id !== "string") return id;
-    return passLead(ctx, id, String((input as { partnerId?: unknown }).partnerId ?? ""));
+    // strict: re-check everything validate checked, inside the write's own transaction.
+    return passLead(ctx, id, String((input as { partnerId?: unknown }).partnerId ?? ""), { strict: true });
   },
 };
 
@@ -267,15 +343,20 @@ const returnExecutor: Executor = {
   async validate(input) {
     const id = parseLeadId(input);
     if (typeof id !== "string") return id;
+    // The partner the lead is with now; run refuses if it has moved since.
+    const partnerId = (input as { partnerId?: unknown }).partnerId;
+    if (!isUuid(partnerId)) return bad("partnerId must be the id of the partner the lead is with.");
     const lead = await leadForSummary(id);
     if ("ok" in lead) return lead;
-    if (lead.owner !== "partner") return bad(`Lead #${id} is already with Labb.`);
+    if (lead.owner !== "partner") return bad(withLabbMsg(id));
+    if (lead.partner_id !== partnerId) return bad(notThatPartner(id, lead.partner_name ? currentPartner(lead) : null));
     return { ok: true, summary: `Pass lead #${id} (${leadTitle(lead)}) back to Labb from ${currentPartner(lead)}.` };
   },
   async run(input, ctx) {
     const id = parseLeadId(input);
     if (typeof id !== "string") return id;
-    return returnLead(ctx, id);
+    const partnerId = (input as { partnerId?: unknown }).partnerId;
+    return returnLead(ctx, id, { strict: true, partnerId: typeof partnerId === "string" ? partnerId : undefined });
   },
 };
 

@@ -102,6 +102,16 @@ describe("POST /api/admin/leads (web behavior)", () => {
     expect(e.detail).toBe("x".repeat(4000));
   });
 
+  it("note: when the 4000th char is a space, the stored note keeps it (cut after trimming, as before)", async () => {
+    const { lead } = await setup();
+    const note = "  " + "x".repeat(3999) + " tail";
+    await post({ id: lead.id, action: "note", note });
+    expect(flash()).toMatchObject({ msg: "Note saved.", kind: "ok" });
+    const [e] = await events(lead.id);
+    expect(e.detail).toBe("x".repeat(3999) + " ");
+    expect(e.detail).toHaveLength(4000);
+  });
+
   it("segment: changes it with 'Employer to TPA' detail; unchanged or invalid does nothing", async () => {
     const { admin, lead } = await setup();
     await post({ id: lead.id, action: "segment", segment: "employer" });
@@ -149,6 +159,18 @@ describe("POST /api/admin/leads (web behavior)", () => {
     }
     expect((await leadRow(lead.id)).owner).toBe("labb");
     expect(await events(lead.id)).toEqual([]);
+  });
+
+  it("pass: a malformed partner id flashes the friendly error (not a 500) and changes nothing", async () => {
+    const { lead } = await setup();
+    for (const partner of ["not-a-uuid", ""]) {
+      scope.cookies.delete("labb_flash");
+      expect(await post({ id: lead.id, action: "pass", partner })).toBe(`/admin/leads/${lead.id}`);
+      expect(flash()).toMatchObject({ msg: "Choose an active CPP member.", kind: "error" });
+    }
+    expect((await leadRow(lead.id)).owner).toBe("labb");
+    expect(await events(lead.id)).toEqual([]);
+    expect(await webAudits()).toEqual([]);
   });
 
   it("return: passes a partner lead back to Labb; on a Labb lead it does nothing", async () => {
@@ -211,6 +233,15 @@ describe("POST /api/admin/leads (web behavior)", () => {
     expect((await leadRow(lead.id)).status).toBe("new");
     expect(await events(lead.id)).toEqual([]);
   });
+  it("signed-out AND cross-site still goes to login (auth is checked before same-origin)", async () => {
+    const { lead } = await setup();
+    scope.cookies = new Map();
+    scope.headers = new Headers({ host: "labb.test", origin: "https://evil.example", "cf-connecting-ip": "10.1.2.3" });
+    expect(await post({ id: lead.id, action: "status", status: "won" })).toBe("/login?next=/admin/leads");
+    expect((await leadRow(lead.id)).status).toBe("new");
+    expect(await events(lead.id)).toEqual([]);
+  });
+
   it("each web write adds one channel 'web' audit row; no-ops add none", async () => {
     const { admin, lead } = await setup();
     const partner = await makeMember({ name: "Pat Lee" });

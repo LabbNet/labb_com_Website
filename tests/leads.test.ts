@@ -14,6 +14,7 @@ import {
   setLeadStatus,
 } from "@/lib/admin/leads";
 import { findLeads } from "@/lib/leadQuery";
+import { decidePending, proposeAction, registerExecutor, type Executor } from "@/lib/pending";
 import { makeAdmin, makeLead, makeMember, resetDb } from "./helpers";
 
 beforeEach(resetDb);
@@ -221,6 +222,30 @@ describe("searchLeads", () => {
     await expect(searchLeads({ to: "2026-13-45" })).rejects.toThrow(/to/);
   });
 
+  it("refuses date-times whose fields don't exist (no rollover), and hour 24", async () => {
+    for (const bad of ["2026-02-29T00:00:00Z", "2026-02-30T12:00Z", "2026-11-31T00:00:00+05:00", "2026-03-31T24:00:00Z", "2026-03-31T23:60Z", "2026-03-31T12:00:60Z", "2026-02-30", "2026-03-31T14:00+24:00"]) {
+      await expect(searchLeads({ from: bad }), bad).rejects.toThrow(/from must be an ISO date/);
+    }
+  });
+
+  it("accepts real dates at the right instant", async () => {
+    const t = (iso: string) => new Date(iso);
+    const lead = await makeLead({ created_at: t("2026-03-31T14:00:00Z") });
+    const hit = async (from: string, to: string) => (await searchLeads({ from, to })).map((l) => l.id);
+    expect(await hit("2026-03-31T14:00", "2026-03-31T14:00")).toEqual([lead.id]);
+    expect(await hit("2026-03-31T14:00:01", "2026-03-31T15:00")).toEqual([]);
+    // 19:30+05:30 is 14:00Z.
+    expect(await hit("2026-03-31T19:30+05:30", "2026-03-31T19:30+05:30")).toEqual([lead.id]);
+    // 14:00+05:30 is 08:30Z.
+    const early = await makeLead({ created_at: t("2026-03-31T08:30:00Z") });
+    expect(await hit("2026-03-31T14:00+05:30", "2026-03-31T14:00+05:30")).toEqual([early.id]);
+    // Years 0-99 are real years, not 19xx.
+    expect(await searchLeads({ from: "0050-01-01T00:00Z", to: "0050-01-01" })).toEqual([]);
+    const leap = await makeLead({ created_at: t("2024-02-29T00:00:00Z") });
+    expect(await hit("2024-02-29T00:00:00Z", "2024-02-29T00:00:00Z")).toEqual([leap.id]);
+    expect(await hit("2024-02-29", "2024-02-29")).toEqual([leap.id]);
+  });
+
   it("filters by type and by the existing filters", async () => {
     const q = await makeLead({ type: "quick-test", company: "Zebra Labs" });
     await makeLead({ type: "contact" });
@@ -328,14 +353,157 @@ describe("leadExecutors", () => {
     const { admin, lead } = await setup();
     const ctx = claude(admin);
     const p = await partner();
-    expect((await returnEx.validate({ leadId: lead.id }, ctx)).ok).toBe(false);
-    expect((await returnEx.validate({ leadId: "999999" }, ctx)).ok).toBe(false);
+    expect((await returnEx.validate({ leadId: lead.id, partnerId: p.id }, ctx)).ok).toBe(false);
+    expect((await returnEx.validate({ leadId: "999999", partnerId: p.id }, ctx)).ok).toBe(false);
     await passLead(ctx, lead.id, p.id);
-    expect(await returnEx.validate({ leadId: lead.id }, ctx)).toEqual({
+    expect(await returnEx.validate({ leadId: lead.id, partnerId: p.id }, ctx)).toEqual({
       ok: true,
       summary: `Pass lead #${lead.id} (Jane Doe, Acme) back to Labb from Clinic X (Pat Lee).`,
     });
-    const r = await returnEx.run({ leadId: lead.id }, ctx);
+    const r = await returnEx.run({ leadId: lead.id, partnerId: p.id }, ctx);
     expect(r).toEqual({ ok: true, message: "Lead passed back to Labb." });
+  });
+
+  it("return: input must name the current partner", async () => {
+    const { admin, lead } = await setup();
+    const ctx = claude(admin);
+    const p = await partner();
+    const other = await partner({ name: "Other One", clinic: "Clinic Y" });
+    await passLead(ctx, lead.id, p.id);
+    const v = await returnEx.validate({ leadId: lead.id }, ctx);
+    expect(v.ok).toBe(false);
+    expect(await returnEx.validate({ leadId: lead.id, partnerId: other.id }, ctx)).toEqual({
+      ok: false,
+      error: `Lead #${lead.id} is with Clinic X (Pat Lee), not the partner given.`,
+    });
+  });
+});
+
+// The approval re-validates, then runs. Anything that changes between those two steps must be caught
+// inside run's own transaction, so these wrappers change the DB right after validate passes.
+describe("leadExecutors: preconditions are re-checked inside the write", () => {
+  const race: { after?: () => Promise<unknown> } = {};
+  const wrap = (e: Executor): Executor => ({
+    async validate(input, ctx) {
+      const v = await e.validate(input, ctx);
+      if (race.after) await race.after();
+      return v;
+    },
+    run: (input, ctx) => e.run(input, ctx),
+  });
+  registerExecutor("t6_race_pass", wrap(leadExecutors.lead_pass_to_partner));
+  registerExecutor("t6_race_return", wrap(leadExecutors.lead_return));
+  beforeEach(() => void (race.after = undefined));
+
+  const approve = async (tool: string, input: unknown, admin: Member, change: () => Promise<unknown>) => {
+    const ctx = claude(admin);
+    const proposed = await proposeAction(ctx, tool, input);
+    expect(proposed.ok).toBe(true);
+    race.after = change;
+    return decidePending(proposed.ok ? proposed.data!.id : "", admin, "approve");
+  };
+
+  async function nothingWritten(leadId: string) {
+    // No lead event at all, so no partner_emailed (the email is only tried after a committed pass).
+    expect(await events(leadId)).toEqual([]);
+    const a = await audits();
+    expect(a.filter((x) => x.entity === "lead")).toEqual([]);
+  }
+
+  it("pass: lead archived after validate → run fails, nothing written, no email", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    const r = await approve("t6_race_pass", { leadId: lead.id, partnerId: p.id }, admin, () => sql()`update leads set archived = true where id = ${lead.id}`);
+    expect(r).toEqual({ ok: false, error: `Lead #${lead.id} is archived. Restore it first.` });
+    expect(await leadRow(lead.id)).toMatchObject({ owner: "labb", partner_id: null, passed_by: null });
+    await nothingWritten(lead.id);
+  });
+
+  it("pass: partner made CPP-inactive after validate → run fails, nothing written", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    const r = await approve("t6_race_pass", { leadId: lead.id, partnerId: p.id }, admin, () => sql()`update members set cpp_status = 'inactive' where id = ${p.id}`);
+    expect(r).toEqual({ ok: false, error: "Choose an active CPP member." });
+    const row = await leadRow(lead.id);
+    expect(row).toMatchObject({ owner: "labb", partner_id: null, passed_by: null });
+    await nothingWritten(lead.id);
+  });
+
+  it("pass: partner disabled after validate → run fails", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    const r = await approve("t6_race_pass", { leadId: lead.id, partnerId: p.id }, admin, () => sql()`update members set status = 'disabled' where id = ${p.id}`);
+    expect(r).toEqual({ ok: false, error: "Choose an active CPP member." });
+    await nothingWritten(lead.id);
+  });
+
+  it("pass: lead re-passed to someone else after validate → run fails, keeps the other partner", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    const other = await partner({ name: "Other One", clinic: "Clinic Y" });
+    const r = await approve("t6_race_pass", { leadId: lead.id, partnerId: p.id }, admin, () =>
+      sql()`update leads set owner = 'partner', partner_id = ${other.id} where id = ${lead.id}`);
+    expect(r).toEqual({ ok: false, error: `Lead #${lead.id} is already passed to Clinic Y (Other One). Return it to Labb first.` });
+    const row = await leadRow(lead.id);
+    expect(row).toMatchObject({ owner: "partner", partner_id: other.id });
+    await nothingWritten(lead.id);
+  });
+
+  it("return: lead archived after validate → run fails", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    await sql()`update leads set owner = 'partner', partner_id = ${p.id} where id = ${lead.id}`;
+    const r = await approve("t6_race_return", { leadId: lead.id, partnerId: p.id }, admin, () => sql()`update leads set archived = true where id = ${lead.id}`);
+    expect(r).toEqual({ ok: false, error: `Lead #${lead.id} is archived. Restore it first.` });
+    const row = await leadRow(lead.id);
+    expect(row).toMatchObject({ owner: "partner", partner_id: p.id });
+    await nothingWritten(lead.id);
+  });
+
+  it("return: lead re-passed to another partner after validate → run fails", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    const other = await partner({ name: "Other One", clinic: "Clinic Y" });
+    await sql()`update leads set owner = 'partner', partner_id = ${p.id} where id = ${lead.id}`;
+    const r = await approve("t6_race_return", { leadId: lead.id, partnerId: p.id }, admin, () =>
+      sql()`update leads set partner_id = ${other.id} where id = ${lead.id}`);
+    expect(r).toEqual({ ok: false, error: `Lead #${lead.id} is with Clinic Y (Other One), not the partner given.` });
+    const row = await leadRow(lead.id);
+    expect(row).toMatchObject({ owner: "partner", partner_id: other.id });
+    await nothingWritten(lead.id);
+  });
+
+  it("return: lead already returned after validate → run fails", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    await sql()`update leads set owner = 'partner', partner_id = ${p.id} where id = ${lead.id}`;
+    const r = await approve("t6_race_return", { leadId: lead.id, partnerId: p.id }, admin, () =>
+      sql()`update leads set owner = 'labb', partner_id = null where id = ${lead.id}`);
+    expect(r).toEqual({ ok: false, error: `Lead #${lead.id} is already with Labb.` });
+    await nothingWritten(lead.id);
+  });
+
+  it("run called directly after a change also refuses (strict mode)", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    await sql()`update members set cpp_status = 'inactive' where id = ${p.id}`;
+    expect(await leadExecutors.lead_pass_to_partner.run({ leadId: lead.id, partnerId: p.id }, claude(admin))).toEqual({
+      ok: false,
+      error: "Choose an active CPP member.",
+    });
+    expect(await leadExecutors.lead_return.run({ leadId: lead.id, partnerId: p.id }, claude(admin))).toEqual({
+      ok: false,
+      error: `Lead #${lead.id} is already with Labb.`,
+    });
+    expect(await events(lead.id)).toEqual([]);
+  });
+
+  it("the web path is unchanged: passLead without strict still passes to a CPP-inactive member", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    await sql()`update members set cpp_status = 'inactive' where id = ${p.id}`;
+    expect((await passLead(web(admin), lead.id, p.id)).ok).toBe(true);
+    expect((await returnLead(web(admin), lead.id)).ok).toBe(true);
+    expect(await returnLead(web(admin), lead.id)).toEqual({ ok: true, message: "Lead is already with Labb." });
   });
 });
