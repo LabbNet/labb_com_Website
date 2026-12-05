@@ -35,6 +35,14 @@ const config: NextConfig = {
           { key: "Cache-Control", value: "no-store" },
         ],
       },
+      // Claude approval pages: never framed (clickjacking on Approve). The proxy already sends no-store.
+      ...["/admin/approvals", "/admin/approvals/:path*"].map((source) => ({
+        source,
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      })),
       ...["/kits/:path*", "/quote-assets/:path*", "/graphics/:path*", "/brand/:path*", "/img/:path*", "/news/:path*", "/data-sheets/:path*"].map((source) => ({ source, headers: cache })),
     ];
   },

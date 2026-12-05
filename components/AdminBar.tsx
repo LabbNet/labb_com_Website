@@ -53,7 +53,7 @@ const SECTIONS = [
       { href: "/admin/learners", label: "Learners" },
     ],
   },
-  { label: "Settings", links: [{ href: "/admin/settings", label: "Settings" }, { href: "/admin/access", label: "Admin users" }] },
+  { label: "Settings", links: [{ href: "/admin/settings", label: "Settings" }, { href: "/admin/access", label: "Admin users" }, { href: "/admin/approvals", label: "Claude approvals" }] },
 ];
 
 export async function AdminBar({ title, current }: { title: string; current: string }) {
