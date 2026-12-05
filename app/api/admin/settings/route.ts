@@ -1,10 +1,13 @@
-import { currentMember, EMAIL_RE, sameOrigin } from "@/lib/auth";
+import { currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { field, go } from "@/lib/http";
-import { notifyAddresses, setSetting } from "@/lib/leads";
+import { notifyAddresses } from "@/lib/leads";
 import { emailLayout, esc, sendMail } from "@/lib/mail";
-import { saveQtPricing } from "@/lib/qtPricing";
+import { webCtx, type Result } from "@/lib/admin/context";
+import { setNotifyEmails, setQtPricing } from "@/lib/admin/catalog";
 
+// Notify emails and Quick Test pricing are saved by lib/admin/catalog.ts (shared with the MCP tools).
+// The test email is web only and stays here.
 export async function POST(req: Request) {
   const admin = await currentMember();
   if (!admin || admin.role !== "admin") return go(req, "/login?next=/admin/settings");
@@ -12,6 +15,7 @@ export async function POST(req: Request) {
   const fd = await req.formData();
   const action = field(fd, "action", 20);
   const flash = (m: string, k: "ok" | "error" = "ok") => setFlash(m, k, undefined, "/admin");
+  const show = (r: Result) => (r.ok ? flash(r.message) : flash(r.error, "error"));
 
   if (action === "notify") {
     const list = field(fd, "emails", 600).split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -37,19 +41,15 @@ export async function POST(req: Request) {
     }
   } else if (action === "pricing") {
     const dollars = (k: string) => Math.round(Number(field(fd, k, 12).replace(/[$,\s]/g, "")) * 100);
-    const p = {
-      shippingCents: dollars("shipping"),
-      shipping2DayCents: dollars("shipping2"),
-      shippingGroundCents: dollars("shippingGround"),
-      proctorNonObservedCents: dollars("proctorNon"),
-      proctorObservedCents: dollars("proctorObs"),
-    };
-    const bad = Object.values(p).some((v) => !Number.isFinite(v) || v < 0);
-    if (bad) await flash("Check the prices: every field needs a number of 0 or more.", "error");
-    else {
-      await saveQtPricing(p, admin.id);
-      await flash("Quick Test pricing saved.");
-    }
+    await show(
+      await setQtPricing(await webCtx(admin), {
+        shippingCents: dollars("shipping"),
+        shipping2DayCents: dollars("shipping2"),
+        shippingGroundCents: dollars("shippingGround"),
+        proctorNonObservedCents: dollars("proctorNon"),
+        proctorObservedCents: dollars("proctorObs"),
+      }),
+    );
   } else if (action === "test") {
     const to = await notifyAddresses();
     const ok = await sendMail(to, "Test: Labb website lead notification",

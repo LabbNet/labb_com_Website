@@ -30,6 +30,7 @@ describe("no audience send outside the web email route", () => {
       "lib/admin/members.ts",
       "lib/admin/leads.ts",
       "lib/admin/context.ts",
+      "lib/admin/catalog.ts",
     ];
     for (const f of scanned) expect(existsSync(join(ROOT, f)), f).toBe(true);
     const hits = scanned.filter((f) => SEND.test(read(f)));
