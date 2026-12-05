@@ -16,6 +16,7 @@ vi.mock("next/headers", () => ({
 
 import { sql } from "@/lib/db";
 import type { Member } from "@/lib/auth";
+import { mailProviders } from "@/lib/mail";
 import { COOKIE, sign } from "@/lib/session";
 import { POST } from "@/app/api/admin/members/route";
 import { POST as CPP } from "@/app/api/admin/members/cpp/route";
@@ -25,6 +26,7 @@ const SITE = "https://labb.test";
 const IP = "10.1.2.3";
 
 beforeEach(async () => {
+  expect(mailProviders()).toEqual([]);
   await resetDb();
   scope.headers = new Headers({ host: "labb.test", origin: SITE, "cf-connecting-ip": IP });
   scope.cookies = new Map();
@@ -310,6 +312,11 @@ describe("POST /api/admin/members/cpp", () => {
       select filename, content_type, note, uploaded_by from member_contracts where member_id = ${m.id}`;
     expect(rows).toEqual([{ filename: "Signed contract _1.pdf", content_type: "application/pdf", note: "countersigned", uploaded_by: admin.id }]);
     expect(await events(m.id)).toEqual([{ event: "contract_uploaded", detail: "Signed contract _1.pdf", actor_id: admin.id, ip: IP }]);
+    // Added with the refactor: one web audit row for the upload, none for the refusals.
+    const [{ id: cid }] = await sql()<{ id: string }[]>`select id from member_contracts where member_id = ${m.id}`;
+    expect(await audits()).toEqual([
+      { actor_id: admin.id, channel: "web", entity: "member", entity_id: m.id, action: "contract_uploaded", detail: `Signed contract _1.pdf (#${cid})` },
+    ]);
   });
 
   it("delete-contract: deletes and logs; a bad or other member's contract id does nothing", async () => {
@@ -327,6 +334,10 @@ describe("POST /api/admin/members/cpp", () => {
     const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from member_contracts`;
     expect(n).toBe(1);
     expect(await events(m.id)).toEqual([{ event: "contract_deleted", detail: "a.pdf", actor_id: admin.id, ip: IP }]);
+    // Added with the refactor: one web audit row for the delete, none for the no-ops.
+    expect(await audits()).toEqual([
+      { actor_id: admin.id, channel: "web", entity: "member", entity_id: m.id, action: "contract_deleted", detail: `a.pdf (#${c.id})` },
+    ]);
   });
 
   it("a missing member goes to the list; an unknown action goes back; auth and origin as the members route", async () => {
