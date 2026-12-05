@@ -137,11 +137,13 @@ export async function decidePending(
     return fail(error);
   };
 
-  let r: Result<unknown>;
+  // Only the executor calls are inside the try, so a failure while recording an outcome is never
+  // re-recorded as a second "failed".
+  let v: Awaited<ReturnType<Executor["validate"]>>;
+  let r: Result<unknown> | null = null;
   try {
-    const v = await e.validate(input, ctx);
-    if (!v.ok) return await failed(v.error);
-    r = await e.run(input, ctx);
+    v = await e.validate(input, ctx);
+    if (v.ok) r = await e.run(input, ctx);
   } catch (err) {
     // Log which request failed and the error type, never the input values (the message can echo them).
     const name = err instanceof Error ? err.name : typeof err;
@@ -150,6 +152,8 @@ export async function decidePending(
     console.error(`[pending] ${tool} ${id} threw: ${name}${typeof code === "string" ? ` (${code})` : ""} ${at}`.trim());
     return await failed(RUN_ERROR);
   }
+  if (!v.ok) return await failed(v.error);
+  if (!r) return await failed(RUN_ERROR);
   if (!r.ok) return await failed(r.error);
   await finish(id, "approved", r.message);
   await audit(ctx, "pending_action", id, "approved", tool);
