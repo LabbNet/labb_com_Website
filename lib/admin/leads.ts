@@ -40,10 +40,11 @@ export type LeadSearch = LeadFilters & { from?: string; to?: string; type?: stri
 
 const ISO = /^(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
-/** An ISO date or date-time, or throws. A date-only value is a UTC day. */
+/** An ISO date or date-time, or throws. A date-only value is a UTC day; a date-time without an offset is UTC. */
 function parseDate(name: string, v: string): { at: Date; dateOnly: boolean } {
   const m = ISO.exec(v.trim());
-  const at = m ? new Date(m[2] ? v.trim() : `${m[1]}T00:00:00Z`) : null;
+  // No offset means UTC (never the server's local zone), so results don't depend on where this runs.
+  const at = m ? new Date(m[2] ? v.trim() + (m[5] ? "" : "Z") : `${m[1]}T00:00:00Z`) : null;
   if (!m || !at || Number.isNaN(at.getTime()) || (!m[2] && at.toISOString().slice(0, 10) !== m[1])) {
     throw new Error(`${name} must be an ISO date like 2026-03-31 or 2026-03-31T14:00:00Z.`);
   }

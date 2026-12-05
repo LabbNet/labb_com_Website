@@ -211,6 +211,9 @@ describe("searchLeads", () => {
     expect(await ids({ from: "2026-02-01" })).toEqual([b.id, c.id].sort());
     expect(await ids({ to: "2026-02-15" })).toEqual([a.id, b.id].sort());
     expect(await ids({ from: "2026-02-15T23:00:00Z", to: "2026-02-15T23:45:00Z" })).toEqual([b.id]);
+    // No offset reads as UTC, whatever the machine's time zone.
+    expect(await ids({ from: "2026-02-15T23:00", to: "2026-02-15T23:45" })).toEqual([b.id]);
+    expect(await ids({ from: "2026-02-15T23:31", to: "2026-02-15T23:45" })).toEqual([]);
   });
 
   it("refuses a malformed date instead of ignoring it", async () => {
