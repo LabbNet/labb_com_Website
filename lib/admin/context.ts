@@ -31,15 +31,22 @@ export function viaDetail(ctx: AdminCtx, detail?: string | null): string | null 
   return detail ? `${detail} ${VIA_CLAUDE}` : VIA_CLAUDE;
 }
 
-/** One admin_events row per admin write, from either channel. */
+/** A connection or an open transaction (postgres.js `sql()` or the `tx` from `sql().begin`). */
+export type Db = ReturnType<typeof sql>;
+
+/**
+ * One admin_events row per admin write, from either channel. Pass `db` (a transaction) to make the
+ * audit row commit or roll back together with the change it records.
+ */
 export async function audit(
   ctx: AdminCtx,
   entity: string,
   entityId: string | null,
   action: string,
   detail?: string | null,
+  db: Db = sql(),
 ): Promise<void> {
-  await sql()`
+  await db`
     insert into admin_events (actor_id, actor_name, channel, entity, entity_id, action, detail)
     values (${ctx.actor.id}, ${ctx.actor.name}, ${ctx.channel}, ${entity}, ${entityId}, ${action}, ${detail ?? null})`;
 }

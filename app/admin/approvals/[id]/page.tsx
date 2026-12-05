@@ -24,6 +24,10 @@ export default async function AdminApproval({ params }: { params: Promise<{ id: 
 
   const mine = row.actor_id === admin.id;
   const open = row.status === "pending";
+  // An approved row with no result means the claim was saved but the outcome wasn't (see decidePending).
+  const label = row.status === "approved" && row.result === null
+    ? "Approved, outcome not recorded. Check the record before trying again"
+    : (LABEL[row.status] ?? row.status);
   const left = Math.max(0, Math.ceil((new Date(row.expires_at).getTime() - Date.now()) / 60_000));
 
   return (
@@ -37,7 +41,7 @@ export default async function AdminApproval({ params }: { params: Promise<{ id: 
             <h3>{row.summary}</h3>
             <p className="fine" style={{ margin: 0 }}>
               Requested through Claude by {row.actor_name} on {fmtDate(row.created_at)}.{" "}
-              {open ? <>Expires in {left} min.</> : <>Status: {LABEL[row.status] ?? row.status}.</>}
+              {open ? <>Expires in {left} min.</> : <>Status: {label}.</>}
             </p>
             {row.result && <p style={{ margin: 0 }}>{row.result}</p>}
             <p className="fine" style={{ margin: 0 }}>Tool: <code>{row.tool}</code></p>

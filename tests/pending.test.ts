@@ -35,6 +35,8 @@ const t = {
   runThrows: false,
   runFails: false,
   delayMs: 0,
+  summaryOverride: null as string | null,
+  mutateInput: false,
   lastCtx: null as AdminCtx | null,
   lastInput: null as unknown,
 };
@@ -44,7 +46,8 @@ registerExecutor("test_tool", {
     if (t.failValidate) return { ok: false, error: "The lead changed since this was requested." };
     const name = (input as { name?: unknown })?.name;
     if (typeof name !== "string") return { ok: false, error: "name is required" };
-    return { ok: true, summary: `Do the test thing for ${name}` };
+    if (t.mutateInput) (input as { name: string }).name = "Mutated By Validate";
+    return { ok: true, summary: t.summaryOverride ?? `Do the test thing for ${name}` };
   },
   async run(input, ctx) {
     if (t.delayMs) await new Promise((r) => setTimeout(r, t.delayMs));
@@ -59,7 +62,7 @@ registerExecutor("test_tool", {
 
 beforeEach(async () => {
   await resetDb();
-  Object.assign(t, { count: 0, failValidate: false, validateThrows: false, runThrows: false, runFails: false, delayMs: 0, lastCtx: null, lastInput: null });
+  Object.assign(t, { count: 0, failValidate: false, validateThrows: false, runThrows: false, runFails: false, delayMs: 0, summaryOverride: null, mutateInput: false, lastCtx: null, lastInput: null });
   scope.headers = new Headers({ host: "labb.test", origin: SITE, "cf-connecting-ip": "10.9.8.7" });
   scope.cookies = new Map();
 });
@@ -76,6 +79,37 @@ const statusOf = async (id: string) => (await getPending(id))?.status;
 const auditRows = () =>
   sql()<{ actor_id: string; channel: string; entity: string; entity_id: string; action: string; detail: string }[]>`
     select actor_id, channel, entity, entity_id, action, detail from admin_events where action <> 'proposed' order by id`;
+
+// Temporarily make admin_events refuse one pending_action audit action, to prove the status change it
+// belongs to rolls back with it. Scoped to entity 'pending_action' and dropped right after.
+async function withAuditRefused<T>(action: string, fn: () => Promise<T>): Promise<T> {
+  const name = `t5_refuse_${action}`;
+  await sql().unsafe(`alter table admin_events add constraint ${name} check (entity <> 'pending_action' or action <> '${action}') not valid`);
+  try {
+    return await fn();
+  } finally {
+    await sql().unsafe(`alter table admin_events drop constraint if exists ${name}`);
+  }
+}
+
+// Temporarily make the COMMIT fail (a deferred constraint trigger) for this admin's pending rows matching
+// `when`, to prove the audit row written in the same transaction rolls back too. Dropped right after.
+async function withCommitRefused<T>(actorId: string, when: string, fn: () => Promise<T>): Promise<T> {
+  const name = `t5_refuse_commit_${actorId.replace(/-/g, "").slice(0, 12)}`;
+  await sql().unsafe(`create function ${name}() returns trigger language plpgsql as $$
+    begin
+      if NEW.actor_id = '${actorId}' and (${when}) then raise exception 'refused at commit'; end if;
+      return NEW;
+    end $$`);
+  await sql().unsafe(`create constraint trigger ${name} after insert or update on admin_pending_actions
+    deferrable initially deferred for each row execute function ${name}()`);
+  try {
+    return await fn();
+  } finally {
+    await sql().unsafe(`drop trigger if exists ${name} on admin_pending_actions`);
+    await sql().unsafe(`drop function if exists ${name}()`);
+  }
+}
 
 describe("registerExecutor", () => {
   it("throws when the same tool is registered twice", () => {
@@ -243,6 +277,82 @@ describe("decidePending", () => {
     expect(await statusOf(row.id)).toBe("pending");
   });
 
+  it("does not run when the summary changed since it was shown, and says what it is now", async () => {
+    const admin = await makeAdmin();
+    const p = await propose(admin);
+    t.summaryOverride = "Do the test thing for Someone Else";
+    const r = await decidePending(p.id, admin, "approve");
+    const msg = "The details changed since Claude asked (now: Do the test thing for Someone Else). Ask Claude to request it again.";
+    expect(r).toEqual({ ok: false, error: msg });
+    expect(t.count).toBe(0);
+    expect(await getPending(p.id)).toMatchObject({ status: "failed", result: msg });
+    expect((await auditRows()).map((a) => a.action)).toEqual(["failed"]);
+  });
+
+  it("runs the stored input even if validate mutates the object it was given", async () => {
+    const admin = await makeAdmin();
+    const p = await propose(admin);
+    t.mutateInput = true;
+    const r = await decidePending(p.id, admin, "approve");
+    expect(r.ok).toBe(true);
+    expect(t.count).toBe(1);
+    expect(t.lastInput).toEqual({ name: "Jane Doe" });
+  });
+
+  it("stores no proposal when its audit row can't be written", async () => {
+    const admin = await makeAdmin();
+    await withAuditRefused("proposed", async () => {
+      await expect(proposeAction(claudeCtx(admin), "test_tool", { name: "Jane Doe" })).rejects.toThrow();
+    });
+    const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from admin_pending_actions where actor_id = ${admin.id}`;
+    expect(n).toBe(0);
+  });
+
+  it("leaves the request pending when the cancel audit can't be written", async () => {
+    const admin = await makeAdmin();
+    const p = await propose(admin);
+    await withAuditRefused("cancelled", async () => {
+      await expect(decidePending(p.id, admin, "cancel")).rejects.toThrow();
+    });
+    expect(await statusOf(p.id)).toBe("pending");
+  });
+
+  it("does not record a result without its audit row (approved or failed)", async () => {
+    const admin = await makeAdmin();
+    const a = await propose(admin);
+    await withAuditRefused("approved", async () => {
+      await expect(decidePending(a.id, admin, "approve")).rejects.toThrow();
+    });
+    expect(await getPending(a.id)).toMatchObject({ status: "approved", result: null });
+
+    const f = await propose(admin, { name: "Other Person" });
+    t.runFails = true;
+    await withAuditRefused("failed", async () => {
+      await expect(decidePending(f.id, admin, "approve")).rejects.toThrow();
+    });
+    expect(await getPending(f.id)).toMatchObject({ status: "approved", result: null });
+    expect(await auditRows()).toEqual([]);
+  });
+
+  it("writes no audit row when the change it records fails to commit", async () => {
+    const admin = await makeAdmin();
+    await withCommitRefused(admin.id, "TG_OP = 'INSERT'", async () => {
+      await expect(proposeAction(claudeCtx(admin), "test_tool", { name: "Jane Doe" })).rejects.toThrow();
+    });
+    const c = await propose(admin);
+    await withCommitRefused(admin.id, "NEW.status = 'cancelled'", async () => {
+      await expect(decidePending(c.id, admin, "cancel")).rejects.toThrow();
+    });
+    const a = await propose(admin, { name: "Other Person" });
+    await withCommitRefused(admin.id, "NEW.result is not null", async () => {
+      await expect(decidePending(a.id, admin, "approve")).rejects.toThrow();
+    });
+    expect(await getPending(c.id)).toMatchObject({ status: "pending" });
+    expect(await getPending(a.id)).toMatchObject({ status: "approved", result: null });
+    const rows = await sql()<{ action: string }[]>`select action from admin_events where actor_id = ${admin.id} order by id`;
+    expect(rows.map((r) => r.action)).toEqual(["proposed", "proposed"]);
+  });
+
   it("treats a malformed id as not found instead of throwing", async () => {
     const admin = await makeAdmin();
     expect(await getPending("not-a-uuid")).toBeNull();
@@ -382,6 +492,27 @@ describe("approval pages", () => {
     const html = await renderOne(p.id);
     expect(html).toMatch(/[Ee]xpired/);
     expect(html).not.toContain('value="approve"');
+  });
+
+  it("says an approved request with no recorded outcome was not confirmed", async () => {
+    const admin = await makeAdmin();
+    await signIn(admin);
+    const p = await propose(admin);
+    await sql()`update admin_pending_actions set status = 'approved', decided_at = now(), result = null where id = ${p.id}`;
+    const html = await renderOne(p.id);
+    expect(html).toContain("Approved, outcome not recorded. Check the record before trying again.");
+    expect(html).not.toContain("Approved and done");
+    expect(html).not.toContain('value="approve"');
+  });
+
+  it("says approved and done when the outcome was recorded", async () => {
+    const admin = await makeAdmin();
+    await signIn(admin);
+    const p = await propose(admin);
+    await decidePending(p.id, admin, "approve");
+    const html = await renderOne(p.id);
+    expect(html).toContain("Approved and done");
+    expect(html).toContain("Done for Jane Doe.");
   });
 
   it("lists the admin's open requests", async () => {
