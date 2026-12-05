@@ -116,6 +116,35 @@ describe("updateCourse", () => {
   });
 });
 
+describe("updateCourse instant (the non-gated tool path)", () => {
+  it("refuses a status or price change, and writes nothing", async () => {
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    const NEEDS = { ok: false, error: "This changes the course's status or price, so it needs approval." };
+    expect(await updateCourse(claude(admin), "clinic-owners", { status: "draft" }, { instant: true })).toEqual(NEEDS);
+    expect(await updateCourse(claude(admin), "clinic-owners", { priceCents: 1 }, { instant: true })).toEqual(NEEDS);
+    expect((await course("clinic-owners")).status).toBe("coming");
+    expect(await audits()).toEqual([]);
+    expect(await updateCourse(claude(admin), "clinic-owners", { overview: "New.", status: "coming", priceCents: 19900 }, { instant: true })).toEqual({
+      ok: true,
+      message: "Saved Clinic Owner. It is listed as coming soon.",
+    });
+  });
+
+  it("a status read before someone else changed it can't be written back without approval", async () => {
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    // Claude read "coming"; the course went to draft before the instant edit arrived.
+    await sql()`update courses set status = 'draft' where slug = 'clinic-owners'`;
+    expect(await updateCourse(claude(admin), "clinic-owners", { status: "coming", overview: "New." }, { instant: true })).toEqual({
+      ok: false,
+      error: "This changes the course's status or price, so it needs approval.",
+    });
+    expect(await course("clinic-owners")).toMatchObject({ status: "draft", overview: "An overview." });
+    expect(await audits()).toEqual([]);
+  });
+});
+
 describe("enrollLearner", () => {
   it("web with no mail: the result carries the setup link; strict refuses before any write", async () => {
     const admin = await makeAdmin();

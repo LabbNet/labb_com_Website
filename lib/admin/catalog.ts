@@ -98,13 +98,15 @@ function courseChanges(from: CourseEdit, to: CourseEdit): string {
 /**
  * Saves a course's catalog listing. Fields left out keep their current values (the web sends all of
  * them). `expect` (the approval executor) refuses unless the course still has the status and price
- * the approval was based on. The row is locked, checked and saved in one transaction.
+ * the approval was based on. `instant` (the MCP tool's no-approval path) refuses any edit that would
+ * change the status or price, judged against the locked row. The row is locked, checked and saved in
+ * one transaction.
  */
 export async function updateCourse(
   ctx: AdminCtx,
   slug: string,
   i: Partial<CourseEdit>,
-  opts: { expect?: { status: string; priceCents: number | null } } = {},
+  opts: { expect?: { status: string; priceCents: number | null }; instant?: boolean } = {},
 ): Promise<Result> {
   if (typeof slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(slug)) return fail(COURSE_NOT_FOUND);
   return begin(async (tx) => {
@@ -119,6 +121,9 @@ export async function updateCourse(
     const e: CourseEdit = { ...from };
     for (const k of COURSE_KEYS) if (i[k] !== undefined) (e as Record<string, unknown>)[k] = i[k];
     for (const k of ["title", "short", "overview", "forWho"] as const) e[k] = text(ctx, String(e[k]));
+    if (opts.instant && (e.status !== from.status || e.priceCents !== from.priceCents)) {
+      return fail("This changes the course's status or price, so it needs approval.");
+    }
     const err = courseError(cur.slug, e);
     if (err) return fail(`${cur.short}: ${err}`);
     await tx`update courses set title = ${e.title}, short = ${e.short}, type = ${e.type}, status = ${e.status}, overview = ${e.overview},
