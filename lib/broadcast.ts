@@ -156,7 +156,8 @@ export async function suppress(email: string, audience: Audience) {
 }
 
 // ---- Building the message ----
-const UNSUB = "%%unsubscribe_url%%";
+/** SendGrid substitution for each recipient's unsubscribe link in a broadcast. */
+export const UNSUB = "%%unsubscribe_url%%";
 const LK = "%%lk%%"; // per-recipient token on labb.com links (lib/visitors)
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
