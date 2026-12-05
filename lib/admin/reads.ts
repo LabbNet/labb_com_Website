@@ -210,9 +210,9 @@ export type CourseListItem = {
   hasFile: boolean; forSale: boolean; chapters: number; updatedAt: Date;
 };
 
-/** Every course in the catalog, in list order, with the fields course_update edits. */
+/** Every course in the catalog (at most 200), in list order, with the fields course_update edits. */
 export async function listCourses(): Promise<CourseListItem[]> {
-  return (await allCourses()).map((c) => ({
+  return (await allCourses()).slice(0, 200).map((c) => ({
     slug: c.slug, title: c.title, short: c.short, type: c.type, status: c.status, overview: c.overview, forWho: c.forWho,
     priceCents: c.priceCents, price: c.priceCents === null ? null : money(c.priceCents), pages: c.pages, sort: c.sort,
     cppIncluded: c.cppIncluded, cppDiscountPct: c.cppDiscountPct, hasFile: c.hasFile, forSale: c.forSale, chapters: c.chapters, updatedAt: c.updatedAt,
