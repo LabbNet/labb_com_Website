@@ -109,8 +109,9 @@ export async function notifyAddresses(): Promise<string[]> {
 }
 
 // ---- History ----
-export async function logLeadEvent(leadId: string | number, event: string, detail?: string | null, actor?: { id: string; name: string } | null) {
-  await sql()`insert into lead_events (lead_id, actor_id, actor_name, event, detail)
+// Pass `db` (an open transaction) to commit the event together with the change it records.
+export async function logLeadEvent(leadId: string | number, event: string, detail?: string | null, actor?: { id: string; name: string } | null, db = sql()) {
+  await db`insert into lead_events (lead_id, actor_id, actor_name, event, detail)
     values (${leadId}, ${actor?.id ?? null}, ${actor?.name ?? "Website"}, ${event}, ${detail ?? null})`;
 }
 

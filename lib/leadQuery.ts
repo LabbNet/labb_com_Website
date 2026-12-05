@@ -5,8 +5,13 @@ import { isSegment, isStatus } from "@/lib/segments";
 
 export type LeadFilters = { q?: string; segment?: string; owner?: string; partner?: string; status?: string; archived?: string; client?: string; type?: string };
 
+// Extra filters used only by lib/admin/leads searchLeads (the MCP lead search). Kept out of LeadFilters
+// so the web list and CSV export, which pass raw query params, behave exactly as before.
+// `from` is inclusive, `until` exclusive; both are already-validated dates. `type` is a validated form type.
+export type LeadRange = { from?: Date; until?: Date; type?: string };
+
 // Shared by the admin lead list and the CSV export so both always show the same rows.
-export async function findLeads(f: LeadFilters, limit = 500) {
+export async function findLeads(f: LeadFilters, limit = 500, x: LeadRange = {}) {
   const db = sql();
   const q = (f.q || "").toLowerCase().slice(0, 80);
   const like = `%${q}%`;
@@ -34,6 +39,9 @@ export async function findLeads(f: LeadFilters, limit = 500) {
       ${partner ? db`and l.partner_id = ${partner}` : db``}
       ${archived === null ? db`` : db`and l.archived = ${archived}`}
       ${client === null ? db`` : db`and l.existing_client = ${client}`}
+      ${x.from ? db`and l.created_at >= ${x.from}` : db``}
+      ${x.until ? db`and l.created_at < ${x.until}` : db``}
+      ${x.type ? db`and l.type = ${x.type}` : db``}
     order by l.created_at desc
     limit ${limit}`;
 }
