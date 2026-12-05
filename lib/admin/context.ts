@@ -53,10 +53,17 @@ export async function audit(
 
 /**
  * member_events row for a change an admin made to a member. Writes the table directly (not
- * lib/auth logEvent, which reads request headers) so it also works for Claude calls.
+ * lib/auth logEvent, which reads request headers) so it also works for Claude calls. Pass `db` (a
+ * transaction) to commit it together with the change.
  */
-export async function memberEvent(ctx: AdminCtx, memberId: string, event: string, detail?: string | null): Promise<void> {
-  await sql()`
+export async function memberEvent(
+  ctx: AdminCtx,
+  memberId: string,
+  event: string,
+  detail?: string | null,
+  db: Db = sql(),
+): Promise<void> {
+  await db`
     insert into member_events (member_id, actor_id, event, detail, ip)
     values (${memberId}, ${ctx.actor.id}, ${event}, ${viaDetail(ctx, detail)}, ${ctx.ip})`;
 }
