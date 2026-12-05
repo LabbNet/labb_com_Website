@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { clientIp, RateLimiter } from "@/lib/http";
+import { clientIp } from "@/lib/http";
+import { allowMcpCall } from "@/lib/mcp/limits";
 import { buildMcpServer } from "@/lib/mcp/server";
 import { verifyAccessToken } from "@/lib/oauth";
 import { site } from "@/lib/site";
@@ -10,7 +11,6 @@ import { site } from "@/lib/site";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const limiter = new RateLimiter(120, 60_000);
 const MAX_BODY = 2_000_000;
 
 function unauthorized(): Response {
@@ -34,13 +34,12 @@ export async function POST(req: Request): Promise<Response> {
   const auth = token ? await verifyAccessToken(token) : null;
   if (!auth) return unauthorized();
 
-  if (limiter.blocked(auth.tokenId)) {
+  if (!allowMcpCall(auth.tokenId)) {
     return new Response(JSON.stringify({ error: "Too many requests. Wait a minute." }), {
       status: 429,
       headers: { "Content-Type": "application/json", "Retry-After": "60" },
     });
   }
-  limiter.record(auth.tokenId);
 
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) {
     return new Response(JSON.stringify({ error: "Request too large." }), { status: 413, headers: { "Content-Type": "application/json" } });

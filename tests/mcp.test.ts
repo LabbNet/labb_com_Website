@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { sql } from "@/lib/db";
 import type { Member } from "@/lib/auth";
@@ -8,6 +8,7 @@ import { createMember, createResetLink } from "@/lib/admin/members";
 import { mailProviders } from "@/lib/mail";
 import { createCode, exchangeCode, registerClient } from "@/lib/oauth";
 import { decidePending } from "@/lib/pending";
+import { resetMcpLimits } from "@/lib/mcp/limits";
 import { DELETE, GET, POST } from "@/app/api/mcp/route";
 import { makeAdmin, makeLead, makeMember, resetDb } from "./helpers";
 
@@ -92,6 +93,7 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<T
 
 beforeEach(async () => {
   await resetDb();
+  resetMcpLimits();
   expect(mailProviders()).toEqual([]);
   outputs = [];
   admin = await makeAdmin({ name: "Ada Admin" });
@@ -105,6 +107,9 @@ const leakFree = () => {
     expect(t).not.toContain("session_version");
   }
 };
+
+// Every test's tool outputs (reads, writes and proposals) go through the same scan.
+afterEach(leakFree);
 
 async function cppPartner(name = "Pat Partner") {
   const p = await makeMember({ name });
@@ -161,6 +166,26 @@ describe("/api/mcp protocol", () => {
     expect(r.instructions).toContain(
       "Some tools return an approval link. Show it to the user; the change only happens after they approve it in the browser.",
     );
+  });
+
+  it("accepts the initialized notification (202) and a no-argument tool call without an arguments key", async () => {
+    const res = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(res.status).toBe(202);
+    await cppPartner();
+    const r = await rpc("tools/call", { name: "partners_list" });
+    expect(r.isError).toBeFalsy();
+    expect(JSON.parse(r.content[0].text).count).toBe(1);
+  });
+
+  it("rate-limits a token at 120 requests a minute", async () => {
+    for (let i = 0; i < 120; i++) {
+      expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, String(i)).toBe(202);
+    }
+    const res = await post({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    // Another token is not affected.
+    expect((await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, await mint(await makeAdmin()))).status).toBe(200);
   });
 
   it("tools/list returns exactly this part's tools, none of the forbidden ones, with annotations", async () => {
