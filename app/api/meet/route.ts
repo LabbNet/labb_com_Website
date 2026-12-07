@@ -2,7 +2,7 @@ import { sameOrigin } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import { logLeadEvent, type LeadRow } from "@/lib/leads";
-import { bookMeeting, emailBooked, emailCancelled, fmtWhen, openSlots, readTestToken, roomFor, SLOT_MIN, testLead } from "@/lib/meetings";
+import { bookMeeting, emailBooked, emailCancelled, fmtWhen, openSlots, labbRoom, readTestToken, SLOT_MIN, testLead } from "@/lib/meetings";
 
 // A prospect books, reschedules or cancels a Labb call from their private /meet/<token> page.
 export async function POST(req: Request) {
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     if (!slot) return go(req, `${page}?m=taken`);
     const me = await testLead(test.adminId);
     const [host] = await db<{ name: string; email: string; meeting_url: string | null }[]>`select name, email, meeting_url from members where id = ${slot.hostId}`;
-    if (me && host) await emailBooked(me, { id: `test-${Date.now()}`, starts_at: slot.start, ends_at: new Date(slot.start.getTime() + SLOT_MIN * 60000), room_url: roomFor(host) }, host, token, true);
+    if (me && host) await emailBooked(me, { id: `test-${Date.now()}`, starts_at: slot.start, ends_at: new Date(slot.start.getTime() + SLOT_MIN * 60000), room_url: labbRoom() }, host, token, true);
     return go(req, `${page}?m=testbooked`);
   }
   const [lead] = await db<LeadRow[]>`select * from leads where book_token = ${token} and not archived and owner = 'labb'`;

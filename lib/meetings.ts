@@ -160,13 +160,14 @@ export const PLATFORMS = [
 export type Platform = (typeof PLATFORMS)[number]["value"];
 export const isPlatform = (v: string): v is Platform => PLATFORMS.some((p) => p.value === v);
 export const labbRoom = () => `https://meet.jit.si/Labb-${randomBytes(9).toString("base64url").replace(/[^A-Za-z0-9]/g, "")}`;
-// The host's own Microsoft Teams link, until a Teams meeting is created for this meeting (see attachTeams).
-export const roomFor = (host: { meeting_url: string | null }) => host.meeting_url || "";
+// Calls booked from the public booking pages always use a fresh Labb video room (Jitsi); no Microsoft needed.
+// Other meetings fall back to the host's saved link, then to a Labb video room, so a meeting never lacks a link.
+export const roomFor = (host: { meeting_url: string | null }) => host.meeting_url || labbRoom();
 
-// Join button and link lines for emails. A meeting can briefly have no link if Microsoft 365 isn't connected.
+// Join button and link lines for emails.
 const joinCta = (url: string) => (url ? { href: url, label: /teams\.(microsoft|live)\.com/i.test(url) ? "Join the Microsoft Teams meeting" : "Join the video meeting" } : undefined);
-const joinLine = (url: string) => (url ? `Meeting link: <a href="${esc(url)}" style="color:#CF743C">${esc(url)}</a>` : "Your Microsoft Teams link will be emailed before the meeting.");
-const joinText = (url: string) => (url ? `Join: ${url}` : "Your Microsoft Teams link will be emailed before the meeting.");
+const joinLine = (url: string) => (url ? `Meeting link: <a href="${esc(url)}" style="color:#CF743C">${esc(url)}</a>` : "The meeting link will be emailed before the meeting.");
+const joinText = (url: string) => (url ? `Join: ${url}` : "The meeting link will be emailed before the meeting.");
 
 // With Microsoft 365 connected: create a Teams meeting in the host's Outlook calendar. Outlook sends the
 // invitation to the prospect, and the meeting is saved with its Teams link.
@@ -321,7 +322,7 @@ export async function bookMeeting(lead: LeadRow, token: string, startIso: string
   try {
     [mt] = await db<Mtg[]>`
       insert into lead_meetings (lead_id, host_id, starts_at, ends_at, room_url, notes, kind)
-      values (${lead.id}, ${host.id}, ${start}, ${end}, ${roomFor(host)}, ${notes}, ${await nextKind(String(lead.id))}) returning id, starts_at, ends_at, room_url`;
+      values (${lead.id}, ${host.id}, ${start}, ${end}, ${labbRoom()}, ${notes}, ${await nextKind(String(lead.id))}) returning id, starts_at, ends_at, room_url`;
   } catch {
     return "taken";
   }
@@ -332,8 +333,8 @@ export async function bookMeeting(lead: LeadRow, token: string, startIso: string
   if (phone && phone !== lead.phone) await db`update leads set phone = ${phone}, updated_at = now() where id = ${lead.id}`;
   await db`update leads set status = case when status in ('new', 'contacted') then 'qualified' else status end, updated_at = now() where id = ${lead.id}`;
   const fresh = { ...lead, phone: phone || lead.phone };
-  const outlook = await attachTeams(mt, host, fresh, `Labb: call with ${host.name}`,
-    `<p>Video call with ${esc(host.name)} from Labb.</p>${notes ? `<p>Note: ${esc(notes)}</p>` : ""}<p>Need a different time? <a href="${absoluteUrl(`/meet/${token}`)}">Reschedule or cancel</a>.</p>`);
+  // Booked calls use the Labb video room (Jitsi). Outlook busy times still decide which slots are open.
+  const outlook = false;
   const sent = await emailBooked(fresh, mt, host, token, false, outlook);
   await emailHostBooked(fresh, mt, host, notes, outlook);
   await logLeadEvent(lead.id, "meeting", `${old ? "Rescheduled to" : "Booked"} ${fmtWhen(mt.starts_at)} with ${host.name}${sent ? "; confirmation and video link emailed" : "; confirmation email did not send"}${notes ? `. Note: ${notes}` : ""}`, null);
