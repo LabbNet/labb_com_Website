@@ -5,7 +5,7 @@ import { busyTimes, graphOn } from "@/lib/msgraph";
 
 // Reads each team member's published Outlook calendar (free/busy link) and stores their busy times,
 // so the booking page never offers a time they're already booked in Outlook.
-const DAYS_AHEAD = 60;
+const DAYS_AHEAD = 95;
 
 export async function syncHostCalendar(hostId: string): Promise<{ ok: boolean; count: number; error?: string }> {
   const db = sql();

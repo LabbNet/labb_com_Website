@@ -186,7 +186,7 @@ export default async function Meetings({ searchParams }: { searchParams: Promise
           )}
           <form action="/api/admin/meetings" method="post" className="hero-card" style={{ maxWidth: 720 }}>
             <input type="hidden" name="who" value={editId} />
-            <p className="fine" style={{ textAlign: "left", marginTop: 0 }}>Eastern time. Prospects can book any open {30} minute time inside these hours, up to 3 weeks out. Today and the next two business days are always closed to prospects (book on Tuesday and the earliest day offered is Friday); you can still schedule those days yourself from a lead. 15 minutes stay free before and after every meeting and Outlook appointment.</p>
+            <p className="fine" style={{ textAlign: "left", marginTop: 0 }}>Eastern time. Prospects can book any open {30} minute time inside these hours, up to 90 days out. Today and the next two business days are always closed to prospects (book on Tuesday and the earliest day offered is Friday); you can still schedule those days yourself from a lead. 15 minutes stay free before and after every meeting and Outlook appointment.</p>
             <div className="hours-grid">
               {DAYS.map((d, i) => {
                 const r = dayRange(i);

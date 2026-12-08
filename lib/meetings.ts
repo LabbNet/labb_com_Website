@@ -15,7 +15,7 @@ export const SLOT_MIN = 30;
 // Prospects book no sooner than the day after the next two business days (today and the next two business days are closed).
 export const BUSINESS_DAYS_CLOSED = 2;
 export const BUFFER_MIN = 15; // kept free before and after every meeting and Outlook appointment
-const WINDOW_DAYS = 21;
+const WINDOW_DAYS = 90;
 export const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 // ---- Time helpers (Eastern) ----
