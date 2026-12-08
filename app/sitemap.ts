@@ -36,6 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     page("/employers", 0.9),
     page("/employers/in-house", 0.8),
     page("/employers/clinic", 0.8),
+    page("/in-house-vs-clinic", 0.8),
     page("/laboratories", 0.8),
     page("/tpas", 0.8),
     page("/treatment-recovery", 0.8),

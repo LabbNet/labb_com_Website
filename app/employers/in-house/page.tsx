@@ -69,7 +69,7 @@ export default function InHouse() {
           { t: "Confirm with one button", b: "Non-negative screens go to the lab for confirmation and medical review without extra paperwork." },
           { t: "Keep every record", b: "Each test is documented electronically, so results and chain of custody are easy to find and defend." },
         ],
-        link: { href: "/labb-station", label: "See how Labb Station works" },
+        link: { href: "/in-house-vs-clinic", label: "10 reasons in-house beats the clinic" },
       }}
       kits={{
         title: "Workplace kits for in-house testing",
