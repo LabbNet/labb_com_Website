@@ -36,7 +36,11 @@ export const QUOTE_PRICE_CATEGORIES = [
 
 export const QUOTE_STATUS: Record<string, string> = {
   draft: "Draft", sent: "Sent", viewed: "Opened", signed: "Signed, awaiting payment", paid: "Accepted and paid", declined: "Declined", expired: "Expired",
+  scheduled: "Scheduled (card saved)", started: "Started", handover_failed: "Setup failed",
 };
+// Every status a signed quote can be in. A quote in any of them can no longer be edited.
+export const SIGNED_STATES = ["signed", "paid", "scheduled", "started", "handover_failed"] as const;
+export const isLockedStatus = (s: string) => (SIGNED_STATES as readonly string[]).includes(s);
 export const BILLING_LABEL: Record<string, string> = { once: "One time", monthly: "Monthly", invoiced: "Billed as used" };
 
 // CPP member quotes: who collects the amount due at acceptance, and which CPP service level sets the member's cost.
@@ -92,6 +96,13 @@ export type SalesQuote = {
   signed_hash: string | null; paid_at: Date | null; paid_cents: number | null; stripe_session: string | null; created_at: Date; updated_at: Date;
   member_id: string | null; payment_mode: PaymentMode; service_level: ServiceLevel; saas_term?: SaasTerm;
   expires_manual?: boolean; countersigned_at?: Date | null; stripe_subscription?: string | null; stripe_customer?: string | null; subscription_status?: string | null; countersign_png?: string | null; countersign_name?: string | null; countersign_title?: string | null; billing?: Billing | null; ship_per_box?: number;
+  // Lead to client (migration 109). flow NULL = signed before release (checkout).
+  flow: "checkout" | "lead-to-client" | null; start_date: Date | null; stripe_payment_method: string | null; card_session: string | null;
+  consent_text: string | null; consent_at: Date | null; handover_body: string | null; handover_attempts: number;
+  handover_next_at: Date | null; handover_claimed_at: Date | null;
+  handover_error: { step: string | null; error: string; message: string; retryable: boolean } | null;
+  handover_result: { client_id: number; order_id: number | null; subscription_id: number | null } | null;
+  handover_alerted_at: Date | null; started_at: Date | null;
 };
 export type QuoteItem = {
   id: string; quote_id: string; price_item_id: string | null; name: string; sku: string | null; category: string | null; description: string | null; unit: string | null;
