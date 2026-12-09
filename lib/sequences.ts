@@ -201,16 +201,30 @@ export function sendCapFor(now = new Date()) {
   const day = Math.floor((Date.parse(today) - Date.parse(SEND_CAP_START)) / 86_400_000);
   return day < 30 ? 800 : day < 60 ? 1600 : day < 120 ? 2400 : null;
 }
+// Transportation sequence's own daily cap (inside the overall cap): 150 on the start day, 450 a weekday through
+// day 30, 750 a weekday through day 60, then no cap of its own. Follow-ups go first here too.
+export const TRANSPORT_CAP_START = "2026-12-09";
+export function transportCapFor(now = new Date()) {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const day = Math.floor((Date.parse(today) - Date.parse(TRANSPORT_CAP_START)) / 86_400_000);
+  return day <= 0 ? 150 : day < 30 ? 450 : day < 60 ? 750 : null;
+}
+async function sentTodayFor(seq: string) {
+  const [r] = await sql()<{ n: number }[]>`select count(*)::int as n from sequence_sends s join sequence_runs r on r.id = s.run_id
+    where r.sequence = ${seq} and s.status in ('sent', 'sending') and s.sent_at >= (date_trunc('day', now() at time zone 'America/New_York') at time zone 'America/New_York')`;
+  return r?.n ?? 0;
+}
 async function sentToday() {
   const [r] = await sql()<{ n: number }[]>`select count(*)::int as n from sequence_sends
     where status in ('sent', 'sending') and sent_at >= (date_trunc('day', now() at time zone 'America/New_York') at time zone 'America/New_York')`;
   return r?.n ?? 0;
 }
-async function deferDue() {
+async function deferDue(onlySeq: string | null = null) {
   const db = sql();
   const runs = await db<{ run_id: string }[]>`
     with d as (select s.run_id, min(s.due_at) as first_due from sequence_sends s join sequence_runs r on r.id = s.run_id
       where s.status = 'queued' and s.due_at <= now() and not exists (select 1 from email_sequences e where e.slug = r.sequence and e.paused)
+        and (${onlySeq}::text is null or r.sequence = ${onlySeq})
       group by s.run_id)
     update sequence_sends s set due_at = send_slot(s.due_at + (send_slot(now() + interval '1 day') - d.first_due))
     from d where s.run_id = d.run_id and s.status = 'queued' returning s.run_id`;
@@ -228,11 +242,17 @@ export async function dispatchSequences(force = false) {
     room = Math.min(50, cap - (await sentToday()));
     if (room <= 0) { await deferDue(); return 0; }
   }
+  // The transportation sequence's own cap: when it's full, its due emails move to the next weekday.
+  const tCap = transportCapFor();
+  let tRoom = tCap === null ? Infinity : tCap - (await sentTodayFor(TRANSPORT_CAMPAIGN));
+  if (tRoom <= 0) await deferDue(TRANSPORT_CAMPAIGN);
   // Paused sequences send nothing. Follow-ups first, then first emails, oldest first.
-  const due = await sql()<{ id: string }[]>`select s.id from sequence_sends s join sequence_runs r on r.id = s.run_id
+  const rows = await sql()<{ id: string; sequence: string }[]>`select s.id, r.sequence from sequence_sends s join sequence_runs r on r.id = s.run_id
     where s.status = 'queued' and s.due_at <= now()
       and not exists (select 1 from email_sequences e where e.slug = r.sequence and e.paused)
+      and (r.sequence <> ${TRANSPORT_CAMPAIGN} or ${tRoom > 0})
     order by exists (select 1 from sequence_sends p where p.run_id = s.run_id and p.status = 'sent') desc, s.due_at limit ${room}`;
+  const due = rows.filter((d) => d.sequence !== TRANSPORT_CAMPAIGN || tRoom-- > 0);
   for (const d of due) {
     try {
       await sendOne(d.id);
@@ -669,6 +689,36 @@ export async function runTransportAssign() {
     console.log(`[transport assign] ${msg}`);
   } catch (e) {
     console.error("[transport assign] failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
+  }
+}
+
+// One-time (2026-12-09): the transportation sequence starts today for everyone not yet emailed. Their schedules
+// shift so the first email is due today at 1 PM Eastern; the sequence's own daily cap (transportCapFor) then paces
+// them: 150 today, 450 a weekday to day 30, 750 to day 60. Migration 115 sets the flag.
+export async function runTransportStartToday() {
+  const db = sql();
+  const key = "transport_start_2026_12_09";
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const today = atEt(new Date(), 13);
+    const runs = await db<{ run_id: string }[]>`
+      with d as (select s.run_id, min(s.due_at) as first_due from sequence_sends s join sequence_runs r on r.id = s.run_id
+        where r.sequence = ${TRANSPORT_CAMPAIGN} and r.status = 'active' and s.status = 'queued'
+          and not exists (select 1 from sequence_sends p where p.run_id = s.run_id and p.status in ('sent', 'sending'))
+        group by s.run_id)
+      update sequence_sends s set due_at = s.due_at + (${today}::timestamptz - d.first_due)
+      from d where s.run_id = d.run_id and s.status = 'queued' returning s.run_id`;
+    const ids = [...new Set(runs.map((r) => r.run_id))];
+    if (ids.length) await db`update sequence_runs set start_at = ${today}, updated_at = now() where id = any(${ids})`;
+    for (const id of ids) await spaceRun(id);
+    const msg = `done: ${ids.length} people due from today`;
+    await db`update site_settings set value = ${msg}, updated_at = now() where key = ${key}`;
+    console.log(`[transport start] ${msg}`);
+    void dispatchSequences(true).catch((e) => console.error("[sequences] dispatch", e));
+  } catch (e) {
+    console.error("[transport start] failed", e);
     await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
   }
 }

@@ -14,8 +14,9 @@ export async function register() {
   const { runMeetingJobs } = await import("@/lib/meetings");
   setInterval(() => runMeetingJobs(), 60_000);
   // Guidebook sequence and employer campaign emails whose day has come.
-  const { dispatchSequences, runSequenceRestart, runLeadCatchUp, runClinicBatchEnroll, runTransportAssign } = await import("@/lib/sequences");
+  const { dispatchSequences, runSequenceRestart, runLeadCatchUp, runClinicBatchEnroll, runTransportAssign, runTransportStartToday } = await import("@/lib/sequences");
   setTimeout(() => runTransportAssign().catch((e) => console.error("[transport assign]", e)), 55_000);
+  setTimeout(() => runTransportStartToday().catch((e) => console.error("[transport start]", e)), 20_000);
   setTimeout(() => runClinicBatchEnroll().catch((e) => console.error("[clinic batch]", e)), 50_000);
   setTimeout(() => runLeadCatchUp().catch((e) => console.error("[lead catch-up]", e)), 40_000);
   setTimeout(() => runSequenceRestart().catch((e) => console.error("[sequence restart]", e)), 10_000);
