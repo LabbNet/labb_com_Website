@@ -15,6 +15,7 @@ npm install
 DATABASE_URL=postgres://... SESSION_SECRET=<32+ random chars> npm run dev
 npm run create-admin      # first admin account
 npm run lint              # TypeScript check
+TEST_DATABASE_URL=postgres://labb:labbtest@127.0.0.1:55433/labb_lc_test npm test   # vitest; local throwaway Postgres only (tests/dbGuard.ts)
 ```
 
 ## Environment (Render dashboard)
@@ -29,6 +30,7 @@ npm run lint              # TypeScript check
 | `MAIL_FROM`, `LEAD_FROM_EMAIL`, `MAIL_REPLY_TO` | Sender and reply-to overrides |
 | `LEAD_TO_EMAIL`, `CPP_LEAD_TO_EMAIL` | Where new leads are sent |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Payments. The webhook must send `checkout.session.completed` and `checkout.session.async_payment_succeeded` |
+| `FREDDY_PRICE_LIST_SECRET` | Shared secret (32+ chars) Freddy sends in `X-Labb-Price-List-Secret` to read the active quote price list at `GET /api/freddy/price-items`. Unset or short: the route returns 503. Use it on this link only |
 | `SHOW_GRAPHIC_SLOTS` | `1` shows labeled placeholders where a graphic file is missing (drafts only) |
 
 ## Layout
