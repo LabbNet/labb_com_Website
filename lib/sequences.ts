@@ -389,9 +389,14 @@ export async function removeStepFromRuns(stepId: number) {
 export const CLINIC_CAMPAIGN = "clinic-guidebook-campaign";
 const CLINIC_SEGMENTS = ["collection-site", "tpa", "laboratory", "drug-testing-business"];
 export const campaignForSegment = (segment: string) => (segment === "employer" ? CAMPAIGN : CLINIC_SEGMENTS.includes(segment) ? CLINIC_CAMPAIGN : null);
+// Delivery (DSPs and freight partners) and transportation employers get the transportation sequence instead of
+// the employer guidebook campaign.
+export const TRANSPORT_CAMPAIGN = "transportation-non-regulated";
+export const TRANSPORT_INDUSTRIES = ["Delivery (DSP and AFP)", "Transportation and trucking"];
 export async function campaignOnLead(lead: { type: string; segment: string; email: string; resource?: string }, leadId: string) {
   if (lead.type === "quick-test") return;
-  const seq = campaignForSegment(lead.segment);
+  let seq = campaignForSegment(lead.segment);
+  if (seq === CAMPAIGN && TRANSPORT_INDUSTRIES.includes((await industryFor(lead.email, leadId)) ?? "")) seq = TRANSPORT_CAMPAIGN;
   if (!seq) return;
   const db = sql();
   const [l] = await db<{ id: string; email: string; first_name: string | null; last_name: string | null; company: string | null; owner: string; status: string; existing_client: boolean }[]>`
@@ -633,6 +638,37 @@ export async function runClinicBatchEnroll() {
     console.log(`[clinic batch] ${r.started} DOA clinic contacts enrolled over ${r.days} weekdays`);
   } catch (e) {
     console.error("[clinic batch] failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
+  }
+}
+
+// One-time (2026-12-09): DSPs, freight partners and transportation employers move to the transportation sequence.
+// Their active employer guidebook runs are stopped so nobody gets both, then they are enrolled 250 a weekday
+// starting the next weekday. Migration 114 sets the flag.
+export async function runTransportAssign() {
+  const db = sql();
+  const key = "transport_assign_2026_12_09";
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const [exists] = await db`select 1 from sequence_steps where sequence = ${TRANSPORT_CAMPAIGN} and kind = 'email'`;
+    if (!exists) throw new Error("the transportation sequence has no emails");
+    const [by] = await db<Starter[]>`select id, name, email, null::text as clinic, role from members where superadmin order by created_at limit 1`;
+    const keys = new Set<string>();
+    for (const industry of TRANSPORT_INDUSTRIES) {
+      const { rows } = await recipientsFor(TRANSPORT_CAMPAIGN, { industry }, 50000);
+      for (const r of rows) keys.add(r.key);
+    }
+    const list = [...keys];
+    const runs = await db<{ id: string }[]>`select id from sequence_runs where sequence = ${CAMPAIGN} and status = 'active' and lower(email) = any(${list})`;
+    for (const r of runs) await stopSequence(r.id);
+    const r = await enrollPeople(TRANSPORT_CAMPAIGN, list, { start: nineAmEt(addWeekdays(new Date(), 1)), perDay: 250, by });
+    if (list.length && !r.started) throw new Error(`none of ${list.length} could start`);
+    const msg = `done: ${r.started} enrolled over ${r.days} weekdays; ${runs.length} employer campaign runs stopped`;
+    await db`update site_settings set value = ${msg}, updated_at = now() where key = ${key}`;
+    console.log(`[transport assign] ${msg}`);
+  } catch (e) {
+    console.error("[transport assign] failed", e);
     await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
   }
 }
