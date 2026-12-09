@@ -5,7 +5,7 @@ import { field, go } from "@/lib/http";
 import { logLeadEvent, type LeadRow } from "@/lib/leads";
 import { isSegment } from "@/lib/segments";
 import {
-  cppCanQuote, createQuote, getQuote, isPaymentMode, isServiceLevel, partnerReprice, sendQuote, snapshot, syncCatalogLines,
+  cppCanQuote, createQuote, getQuote, isLockedStatus, isPaymentMode, isServiceLevel, partnerReprice, sendQuote, snapshot, syncCatalogLines,
 } from "@/lib/salesQuotes";
 
 // CPP members build, price and send quotes to their own clients. Only quotes they own, for leads assigned to them.
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   if (!data || data.q.member_id !== m.id) return go(req, "/members/quotes");
   const { q, items } = data;
   const back = `/members/sales-quotes/${q.id}`;
-  const locked = ["signed", "paid"].includes(q.status);
+  const locked = isLockedStatus(q.status);
 
   if (action === "save") {
     if (locked) { await flash("This quote is signed and can't be changed.", "error"); return go(req, back); }

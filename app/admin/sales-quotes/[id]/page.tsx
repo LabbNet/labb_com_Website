@@ -9,7 +9,7 @@ import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
-  aiReady, BILLING_LABEL, SAAS_TERMS, termChoice, termInfo, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, syncCatalogLines, KIT_BOX, leadCanEdit, lineCents, packOf, billingFor, priceFor, type PriceRow, getQuote, money, PRICE_LEVELS, QUOTE_KINDS, QUOTE_PRICE_CATEGORIES, QUOTE_STATUS, quoteNumber, quoteUrl, repFor, totals, shipRate } from "@/lib/salesQuotes";
+  aiReady, BILLING_LABEL, SAAS_TERMS, termChoice, termInfo, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, syncCatalogLines, KIT_BOX, leadCanEdit, lineCents, packOf, billingFor, priceFor, type PriceRow, getQuote, money, PRICE_LEVELS, QUOTE_KINDS, QUOTE_PRICE_CATEGORIES, QUOTE_STATUS, quoteNumber, quoteUrl, repFor, totals, shipRate, isLockedStatus } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Quote", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -40,7 +40,7 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
   type Row = { kind: "item"; i: (typeof items)[number]; cat: string | null };
   const secOrder = (k: string) => QUOTE_SECTIONS.findIndex((x) => x.key === k);
   const rows: Row[] = items.map((i, n) => ({ kind: "item" as const, i, cat: sectionOf(i) as string, n })).sort((a, b) => secOrder(a.cat) - secOrder(b.cat) || a.n - b.n);
-  const locked = q.status === "signed" || q.status === "paid";
+  const locked = isLockedStatus(q.status);
   const kind = QUOTE_KINDS.find((k) => k.value === q.kind)!;
   const expires = new Date(q.expires_on).toISOString().slice(0, 10);
   const act = (action: string, children: React.ReactNode, cls = "") => (

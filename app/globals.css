@@ -2239,7 +2239,8 @@ td.acts { white-space: nowrap; }
 .qs { display: inline-block; font-size: .74rem; font-weight: 700; border-radius: 999px; padding: 2px 9px; background: #e8ecef; color: #404951; }
 .qs-sent, .qs-viewed { background: #fdf1e9; color: #8a4a22; }
 .qs-signed { background: #fff3cd; color: #7a5a00; }
-.qs-paid { background: #404951; color: #fff; }
+.qs-paid, .qs-scheduled, .qs-started { background: #404951; color: #fff; }
+.qs-handover_failed { background: #fdecef; color: #b42318; }
 .qs-declined, .qs-expired { background: #f3f3f3; color: #7a7a7a; }
 .copy-row { display: flex; gap: 6px; }
 .copy-row .copy-link { flex: 1; min-width: 0; font-size: .8rem; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--gray); }

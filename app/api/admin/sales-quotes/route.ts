@@ -5,7 +5,7 @@ import { field, go } from "@/lib/http";
 import type { PriceRow } from "@/lib/salesQuotes";
 import { logLeadEvent, type LeadRow } from "@/lib/leads";
 import {
-  aiEdit, billingFor, isSaasTerm, cleanHtml, createQuote, extractImages, getQuote, isPriceLevel, isQuoteKind, priceFor, quoteNumber, restoreVersion, sendQuote, snapshot,
+  aiEdit, billingFor, isSaasTerm, cleanHtml, createQuote, extractImages, getQuote, isLockedStatus, isPriceLevel, isQuoteKind, priceFor, quoteNumber, restoreVersion, sendQuote, snapshot,
 } from "@/lib/salesQuotes";
 
 // Labb admin actions for sales quotes and quote templates.
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
   if (!data) { await flash("Quote not found.", "error"); return go(req, "/admin/sales-quotes"); }
   const { q, items } = data;
   const back = backRaw.startsWith("/admin/") ? backRaw : `/admin/sales-quotes/${q.id}`;
-  const locked = q.status === "signed" || q.status === "paid";
+  const locked = isLockedStatus(q.status);
   if (locked && !["duplicate"].includes(action)) { await flash("This quote has been signed, so it can't be changed. Duplicate it to make a new version.", "error"); return go(req, back); }
 
   if (action === "save") {

@@ -10,7 +10,7 @@ import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
-  getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, type ServiceLevel } from "@/lib/salesQuotes";
+  getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, isLockedStatus, type ServiceLevel } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Quote", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -35,7 +35,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
   if (!lead) notFound();
   const t = totals(items, q.saas_term, shipRate(q));
   const emailDraft = await quoteEmailDraft(id);
-  const locked = ["signed", "paid"].includes(q.status);
+  const locked = isLockedStatus(q.status);
   const expires = new Date(q.expires_on).toISOString().slice(0, 10);
   const lines = items.map((i) => ({
     id: String(i.id), name: i.name, description: shownDescription(i) || null, section: QUOTE_SECTIONS.find((x) => x.key === sectionOf(i))!.title, sectionOrder: QUOTE_SECTIONS.findIndex((x) => x.key === sectionOf(i)), category: i.category, unit: i.unit, billing: i.billing,

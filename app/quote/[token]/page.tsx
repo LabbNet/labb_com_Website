@@ -7,7 +7,7 @@ import { SignaturePad } from "@/components/SignaturePad";
 import { currentAccount } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
-import { drugsFor, termChoice, getQuoteByToken, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
+import { drugsFor, termChoice, getQuoteByToken, isLockedStatus, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Your Labb quote", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -27,11 +27,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   if (q.status === "draft" && !staff) notFound();
   const cardPay = q.payment_mode === "labb-card" && stripeEnabled;
   const biller = q.payment_mode === "partner" ? rep?.clinic || rep?.name || "Your Labb partner" : q.member_id ? "Labb" : "Your Labb rep";
-  const expired = new Date(q.expires_on) < new Date(new Date().toISOString().slice(0, 10)) && !["signed", "paid"].includes(q.status);
+  const expired = new Date(q.expires_on) < new Date(new Date().toISOString().slice(0, 10)) && !isLockedStatus(q.status);
   const t = totals(items, q.saas_term, shipRate(q));
   // Rep preview: exactly what the lead sees after opening, with the order form and signing shown but switched off.
-  const preview = staff && sp.preview === "1" && !["signed", "paid"].includes(q.status);
-  const open = preview || sp.open === "1" || sp.paid === "1" || sp.signed === "1" || q.status === "signed" || q.status === "paid";
+  const preview = staff && sp.preview === "1" && !isLockedStatus(q.status);
+  const open = preview || sp.open === "1" || sp.paid === "1" || sp.signed === "1" || isLockedStatus(q.status);
   const editable = (preview || ["sent", "viewed"].includes(q.status)) && !expired;
   const who = lead.company || leadName(lead);
   const det = ((lead.data as { details?: Record<string, string> } | null)?.details) || {};
