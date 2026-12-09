@@ -136,8 +136,9 @@ export async function POST(req: Request) {
   } else if (action === "accept-labb" || action === "resend-invite") {
     // Labb keeps the lead: assign it to a team member (or anyone available) and email the prospect a booking link.
     if (lead.owner !== "labb") {
-      await flash("This lead is with a CPP member. Pass it back to Labb first.", "error");
-      return go(req, back);
+      // Sending a Labb calendar link takes the lead back from the CPP member.
+      await db`update leads set owner = 'labb', partner_id = null, accepted_at = null, accepted_by = null, updated_at = now() where id = ${id}`;
+      await logLeadEvent(id, "returned", "Taken back to Labb to send a calendar link", actor);
     }
     const hostField = action === "accept-labb" ? field(fd, "host", 40) : lead.meeting_host || "any";
     let host: { id: string; name: string; email: string; hours: number } | null = null;

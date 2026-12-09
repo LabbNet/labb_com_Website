@@ -96,7 +96,10 @@ export async function POST(req: Request) {
       await db`insert into crm_people (key) values (${email}) on conflict do nothing`;
       [lead] = await db<LeadRow[]>`select * from leads where id = ${id}`;
     }
-    if (lead.owner !== "labb") { await flash("This lead is with a CPP member. Pass it back to Labb first.", "error"); return go(req, back); }
+    if (lead.owner !== "labb") {
+      await db`update leads set owner = 'labb', partner_id = null, accepted_at = null, accepted_by = null, updated_at = now() where id = ${lead.id}`;
+      await logLeadEvent(lead.id, "returned", "Taken back to Labb to send a discovery call link", { id: admin.id, name: admin.name });
+    }
     const [host] = await db<{ id: string; name: string; email: string; hours: number }[]>`
       select m.id, m.name, m.email, (select count(*)::int from meeting_hours h where h.member_id = m.id) as hours from members m where m.id = ${admin.id}`;
     const token = lead.book_token || newToken();

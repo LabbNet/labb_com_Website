@@ -213,10 +213,10 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                 <p>{nextStep.text}</p>
                 {nextStep.tab && tab !== nextStep.tab && <Link href={tabHref(nextStep.tab)} className="fine">Go to {TABS.find(([k]) => k === nextStep.tab)![1]} →</Link>}
               </div>
-              {lead.owner === "labb" && !blocked && post("accept-labb", <>
+              {post("accept-labb", <>
                 <input type="hidden" name="host" value={me.id} />
                 <button className="btn btn-primary btn-sm" type="submit" style={{ width: "100%", marginTop: 8 }}>Send discovery call link</button>
-                <p className="fine" style={{ margin: "4px 0 0", textAlign: "left" }}>Emails {lead.email} a link to pick a time on your calendar.{lead.book_token ? " One was sent before; this sends it again." : ""}</p>
+                <p className="fine" style={{ margin: "4px 0 0", textAlign: "left" }}>Emails {lead.email} a link to pick a time on your calendar.{lead.book_token ? " One was sent before; this sends it again." : ""}{lead.owner === "partner" ? " Takes the lead back from the CPP member." : ""}{blocked ? " This address is on Do not send." : ""}</p>
               </>)}
               {post("status", <div className="lp-status">
                 <label htmlFor="l-status">Status</label>
@@ -404,8 +404,8 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                 })}
               </ul>
             )}
-            {lead.owner === "labb" && (
-              <details className="sm-pick" open={!sales.some((g) => g.status === "booked" && new Date(g.ends_at) > new Date())}>
+            {(
+              <details className="sm-pick" open>
                 <summary><strong>Let {lead.first_name || "the lead"} pick a time</strong> <span className="fine">Email a link to your calendar. They choose an open time; the invite and reminders follow automatically.{lead.book_token ? " A link was sent before; this sends it again." : ""}</span></summary>
                 {post("accept-labb", <div className="sm-pickform">
                   <div className="field"><label htmlFor="bk-host">Whose calendar</label>
@@ -417,8 +417,10 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                   <div className="field sm-wide"><label htmlFor="bk-sub">Subject</label><input id="bk-sub" name="subject" defaultValue={bookingInviteDraft(lead, hosts.find((h) => h.id === (lead.meeting_host || me.id)) ?? null).subject} maxLength={200} required /></div>
                   <div className="field sm-wide"><label htmlFor="bk-msg">Message</label><textarea id="bk-msg" name="message" rows={10} defaultValue={bookingInviteDraft(lead, hosts.find((h) => h.id === (lead.meeting_host || me.id)) ?? null).message} maxLength={5000} required /></div>
                   <div className="qe-cta sm-wide" aria-hidden="true"><span>Choose a meeting time</span> button with the calendar link goes here</div>
+                  {lead.owner === "partner" && <p className="fine sm-wide" style={{ textAlign: "left", margin: 0, color: "#9a3412" }}>This lead is with CPP member {lead.partner_clinic || lead.partner_name}. Sending the link takes it back to Labb.</p>}
+                  {blocked && <p className="fine sm-wide" style={{ textAlign: "left", margin: 0, color: "#9a3412" }}>This address is on Do not send. Only send if they asked for a call.</p>}
                   <div className="sm-wide sm-btns">
-                    <button className="btn btn-primary btn-sm" type="submit">Send the calendar link</button>
+                    <button className="btn btn-primary btn-sm" type="submit">{lead.owner === "partner" ? "Take back to Labb and send the calendar link" : "Send the calendar link"}</button>
                     <button className="btn btn-outline-dark btn-sm" type="submit" name="test" value="1">Send me a test</button>
                     <a className="btn btn-outline-dark btn-sm" href={`/meet/${testToken(me.id, lead.meeting_host || me.id)}`} target="_blank" rel="noreferrer">Preview the booking page</a>
                   </div>
