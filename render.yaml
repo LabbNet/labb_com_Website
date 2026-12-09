@@ -38,6 +38,9 @@ services:
       # https://labb.com in production. Canonical tags, the sitemap and email links are built from it.
       - key: NEXT_PUBLIC_SITE_URL
         value: https://labb.com
+      # Labb's billing system reads the quote price list with this (header X-Labb-Price-List-Secret). 32+ chars, used on this link only.
+      - key: FREDDY_PRICE_LIST_SECRET
+        sync: false
 
 databases:
   - name: labb-com-db
