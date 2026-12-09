@@ -6,6 +6,8 @@ import { clientIp, field, go } from "@/lib/http";
 import { leadName, logLeadEvent } from "@/lib/leads";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
 import { sendOnboarding } from "@/lib/onboardingPdf";
+import { AUTOPAY_CONSENT_TEXT, todayEt, usesHandoverFlow, validStartDate } from "@/lib/leadToClient";
+import { startCardSetup } from "@/lib/leadToClientCard";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import {
   billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
@@ -51,15 +53,28 @@ export async function POST(req: Request) {
     if (name.length < 3 || fd.get("agree") !== "1" || fd.get("esign") !== "1") return go(req, `${page}?open=1&e=sign#accept`);
     const billing = billingFrom(fd);
     if (!billing) return go(req, `${page}?open=1&e=billing#accept`);
+    // Lead to client: a start date and the autopay consent, then the card is saved (nothing charged).
+    const handover = usesHandoverFlow(q);
+    const startDate = field(fd, "start_date", 10);
+    if (handover && !validStartDate(startDate, todayEt())) return go(req, `${page}?open=1&e=start#accept`);
+    if (handover && fd.get("autopay") !== "1") return go(req, `${page}?open=1&e=consent#accept`);
     const png = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig) && sig.length < 300_000 ? sig : null;
     const h = await headers();
     const t = totals(items, q.saas_term, shipRate(q));
     if (t.dueToday === 0 && !items.some((i) => i.billing === "invoiced")) return go(req, `${page}?open=1&e=empty#accept`);
     await sql()`update sales_quotes set status = 'signed', signed_at = now(), signed_name = ${name}, signed_title = ${title || null}, signature_png = ${png}, billing = ${sql().json(JSON.parse(JSON.stringify(billing)))},
-      signed_ip = ${clientIp(h)}, signed_agent = ${(h.get("user-agent") || "").slice(0, 300)}, signed_hash = ${signatureHash(q, items)}, updated_at = now()
+      signed_ip = ${clientIp(h)}, signed_agent = ${(h.get("user-agent") || "").slice(0, 300)}, signed_hash = ${signatureHash(q, items)}, updated_at = now(),
+      flow = ${handover ? "lead-to-client" : "checkout"}, start_date = ${handover ? startDate : null},
+      consent_text = ${handover ? AUTOPAY_CONSENT_TEXT : null}, consent_at = case when ${handover}::boolean then now() end
       where id = ${q.id} and status in ('sent', 'viewed')`;
     await countersign(String(q.id)).catch((e) => console.error("[quote] countersign", e));
     await sendOnboarding(token).catch((e) => console.error("[quote] onboarding sheet", e));
+    if (handover) {
+      // Nothing is charged at signing: the lead saves a card next, and account setup runs on the start date.
+      await logLeadEvent(q.lead_id, "quote", `Signed quote ${quoteNumber(q)} as ${name}${title ? `, ${title}` : ""} (card to be saved; starts ${startDate})`, null);
+      await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> as ${esc(name)}${title ? `, ${esc(title)}` : ""}.</p><p>Nothing is charged at signing; they're saving a card now. Account setup runs on ${esc(startDate)}.</p>${billingHtml(billing)}`);
+      try { return Response.redirect(await startCardSetup({ ...q, billing, status: "signed", flow: "lead-to-client" }, lead), 303); } catch (e) { console.error("[quote] card setup", e); return go(req, `${page}?signed=1&e=card`); }
+    }
     await logLeadEvent(q.lead_id, "quote", `Signed quote ${quoteNumber(q)} as ${name}${title ? `, ${title}` : ""} (due at acceptance ${money(t.dueToday)})`, null);
     await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> as ${esc(name)}${title ? `, ${esc(title)}` : ""}.</p><p>Due at acceptance: <strong>${money(t.dueToday)}</strong>. ${!t.dueToday ? "Nothing is due today." : cardPay ? "They're being sent to checkout now." : q.payment_mode === "partner" ? "You invoice the client for this amount." : "Labb will invoice the client for this amount."}</p>${billingHtml(billing)}`);
     if (q.member_id) await sendMail(cppEmail, `CPP quote ${quoteNumber(q)} signed`, emailLayout(`CPP quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> from ${esc(rep?.clinic || rep?.name || "a CPP member")}.</p><p>Due at acceptance: <strong>${money(t.dueToday)}</strong>. Payment: ${esc(PAYMENT_MODES.find((m) => m.value === q.payment_mode)?.label || "")}.</p>${billingHtml(billing)}`, { href: absoluteUrl(`/admin/sales-quotes/${q.id}`), label: "Open the quote" }), `CPP quote ${quoteNumber(q)} signed by ${leadName(lead)}. Due ${money(t.dueToday)}.`).catch(() => {});
@@ -69,6 +84,12 @@ export async function POST(req: Request) {
       return go(req, `${page}?signed=1`);
     }
     try { return Response.redirect(await quoteCheckout({ ...q, billing }, items, lead), 303); } catch (e) { console.error("[quote] checkout", e); return go(req, `${page}?signed=1&e=pay`); }
+  }
+
+  // Lead to client: save the card for a signed quote whose card step didn't finish.
+  if (action === "card") {
+    if (q.status !== "signed" || q.flow !== "lead-to-client") return go(req, `${page}?open=1`);
+    try { return Response.redirect(await startCardSetup(q, lead), 303); } catch (e) { console.error("[quote] card setup", e); return go(req, `${page}?signed=1&e=card`); }
   }
 
   if (action === "pay") {

@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { NEW_FLOW_BILLING_NOTE } from "@/lib/leadToClientCopy";
 
 type Item = { id: string; name: string; description: string | null; sku: string | null; unit: string | null; unit_cents: number; qty: number; min_qty: number; adjustable: boolean; billing: "once" | "monthly" | "invoiced"; category?: string | null; drugs?: string; section?: GroupKey };
 const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -33,7 +34,7 @@ const TERMS = [
   { value: "yearly", label: "Yearly", months: 12, discount: 0.15, period: "year" },
 ] as const;
 
-export function QuoteOrder({ token, items, editable, preview = false, repLabel = "your Labb rep", termChoice = false, term: term0 = "monthly", shipPerBox = 1476 }: { token: string; items: Item[]; editable: boolean; preview?: boolean; repLabel?: string; termChoice?: boolean; term?: string; shipPerBox?: number }) {
+export function QuoteOrder({ token, items, editable, preview = false, repLabel = "your Labb rep", termChoice = false, term: term0 = "monthly", shipPerBox = 1476, handover = false }: { token: string; items: Item[]; editable: boolean; preview?: boolean; repLabel?: string; termChoice?: boolean; term?: string; shipPerBox?: number; handover?: boolean }) {
   const router = useRouter();
   const [qty, setQty] = useState<Record<string, number>>(Object.fromEntries(items.map((i) => [i.id, i.qty])));
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -83,7 +84,7 @@ export function QuoteOrder({ token, items, editable, preview = false, repLabel =
         if (!rows.length) return null;
         return (
           <section key={g.key} className={`qo-group qo-${g.key}`}>
-            <header className="qo-ghead"><h3>{g.title}</h3><p>{g.note}</p></header>
+            <header className="qo-ghead"><h3>{g.title}</h3><p>{handover && g.key === "mrc" ? "Software bills per your term. Set-up items are one time." : g.note}</p></header>
             {g.key !== "lab" && (
               <div className="qo-row qo-cols" aria-hidden="true"><span>Item</span><span>Price</span><span>Quantity</span><span>Total</span></div>
             )}
@@ -145,17 +146,17 @@ export function QuoteOrder({ token, items, editable, preview = false, repLabel =
       <div className="qo-summary">
         <div className="qo-lines">
           <div><span>One-time items</span><strong>{money(t.once)}</strong></div>
-          {t.shipping > 0 && <div><span>Shipping ({t.boxes} {t.boxes === 1 ? "box" : "boxes"} of test kits at {money(shipPerBox)} each)</span><strong>{money(t.shipping)}</strong></div>}
+          {t.shipping > 0 && !handover && <div><span>Shipping ({t.boxes} {t.boxes === 1 ? "box" : "boxes"} of test kits at {money(shipPerBox)} each)</span><strong>{money(t.shipping)}</strong></div>}
           {t.monthly > 0 && <div><span>Software, first {tm.period}{tm.discount ? ` (${Math.round(tm.discount * 100)}% off)` : ""}</span><strong>{money(t.saas)}</strong></div>}
-          {t.monthly > 0 && <p>Software then renews automatically at {money(t.saas)} {tm.months > 1 ? `every ${tm.period}` : "a month"}. Taxes, if any, are added at checkout.</p>}
+          {t.monthly > 0 && !handover && <p>Software then renews automatically at {money(t.saas)} {tm.months > 1 ? `every ${tm.period}` : "a month"}. Taxes, if any, are added at checkout.</p>}
         </div>
-        <div className="qo-due"><span>Due at acceptance</span><strong>{money(t.due)}</strong></div>
+        {handover ? <div className="qo-due"><span>{NEW_FLOW_BILLING_NOTE}</span></div> : <div className="qo-due"><span>Due at acceptance</span><strong>{money(t.due)}</strong></div>}
       </div>
 
       {editable && (dirty || state !== "idle") && (
         <div className="qo-save">
           <button type="button" className="btn btn-primary" onClick={save} disabled={!dirty || state === "saving"}>{state === "saving" ? "Saving…" : "Update my quote"}</button>
-          <span>{preview && state === "saved" ? "Preview: in the live quote this saves the new quantities." : state === "saved" && !dirty ? "Saved. Your rep can see the new quantities." : state === "error" ? "That didn't save. Try again." : dirty ? `New total due: ${money(t.due)}. Update the quote before you sign.` : ""}</span>
+          <span>{preview && state === "saved" ? "Preview: in the live quote this saves the new quantities." : state === "saved" && !dirty ? "Saved. Your rep can see the new quantities." : state === "error" ? "That didn't save. Try again." : dirty ? (handover ? "Update the quote before you sign." : `New total due: ${money(t.due)}. Update the quote before you sign.`) : ""}</span>
         </div>
       )}
     </div>

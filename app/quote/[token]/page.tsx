@@ -7,6 +7,7 @@ import { SignaturePad } from "@/components/SignaturePad";
 import { currentAccount } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
+import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, START_DATE_MAX_DAYS, addDays, isNewFlowQuote, todayEt, usesHandoverFlow } from "@/lib/leadToClient";
 import { drugsFor, termChoice, getQuoteByToken, isLockedStatus, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Your Labb quote", robots: { index: false, follow: false } };
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 const day = (d: Date) => new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 // A lead's quote: open it, adjust quantities, sign and pay what's due today.
-export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ open?: string; paid?: string; signed?: string; e?: string; preview?: string }> }) {
+export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ open?: string; paid?: string; signed?: string; scheduled?: string; e?: string; preview?: string }> }) {
   const { token } = await params;
   const sp = await searchParams;
   const data = await getQuoteByToken(token);
@@ -25,6 +26,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const owner = !!q.member_id && me?.id === q.member_id;
   const staff = me?.role === "admin" || owner;
   if (q.status === "draft" && !staff) notFound();
+  // Lead to client: before signing, whether signing would use it; after signing, the flow it was signed under.
+  const handover = isLockedStatus(q.status) ? q.flow === "lead-to-client" : usesHandoverFlow(q);
+  const newFlow = isNewFlowQuote(q);
+  const today = todayEt();
+  const startDay = q.start_date ? day(q.start_date) : null;
   const cardPay = q.payment_mode === "labb-card" && stripeEnabled;
   const biller = q.payment_mode === "partner" ? rep?.clinic || rep?.name || "Your Labb partner" : q.member_id ? "Labb" : "Your Labb rep";
   const expired = new Date(q.expires_on) < new Date(new Date().toISOString().slice(0, 10)) && !isLockedStatus(q.status);
@@ -54,7 +60,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
             <p>Prepared for {lead.company || leadName(lead)} by {rep?.name || "the Labb team"}{q.member_id ? `, ${rep?.clinic ? `${rep.clinic}, ` : ""}Labb Authorized Channel Partner` : ""}.</p>
             {expired ? <p className="form-error">This quote expired on {day(q.expires_on)}. Contact {rep?.email || "info@labb.com"} for an updated quote.</p> : (
               <>
-                <p className="qp-due">Due at acceptance: <strong>{money(t.dueToday)}</strong></p>
+                {newFlow ? <p className="qp-due">{NEW_FLOW_BILLING_NOTE}</p> : <p className="qp-due">Due at acceptance: <strong>{money(t.dueToday)}</strong></p>}
                 <form action="/api/quote" method="post">
                   <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="open" />
                   <button className="btn btn-primary" type="submit">Open your quote</button>
@@ -65,7 +71,18 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
           </div>
         ) : (
           <>
-            {sp.paid === "1" || q.status === "paid" ? (
+            {handover && (q.status === "scheduled" || sp.scheduled === "1") ? (
+              <div className="qp-banner ok"><strong>Your card is saved and nothing was charged.</strong> Your Labb account starts on {startDay || "your start date"}.</div>
+            ) : handover && q.status === "started" ? (
+              <div className="qp-banner ok"><strong>Your Labb account is set up.</strong> Check your email for your login.</div>
+            ) : handover && q.status === "handover_failed" ? (
+              <div className="qp-banner"><strong>We&apos;re setting up your account.</strong> Your Labb team will contact you.</div>
+            ) : handover && q.status === "signed" ? (
+              <div className="qp-banner"><strong>Signed by {q.signed_name}.</strong> Save your card to finish.
+                <form action="/api/quote" method="post" style={{ display: "inline" }}><input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="card" /> <button className="btn btn-primary btn-sm" type="submit">Save your card</button></form>
+                {sp.e === "card" && <span className="form-error"> The card wasn&apos;t saved. Try again.</span>}
+              </div>
+            ) : sp.paid === "1" || q.status === "paid" ? (
               <div className="qp-banner ok"><strong>Thank you. Your order is confirmed.</strong> {q.paid_cents != null ? `We received ${money(q.paid_cents)}. ` : "Your payment is being confirmed. "}{q.member_id ? `${rep?.clinic || rep?.name || "Your Labb partner"} will contact you about onboarding and shipping.` : "Your Labb team will contact you about onboarding and shipping."}</div>
             ) : q.status === "signed" ? (
               <div className="qp-banner"><strong>Signed by {q.signed_name}.</strong> {cardPay ? <>Complete payment of <strong>{money(t.dueToday)}</strong> to finalize your order.</> : <>{biller} will send an invoice for {money(t.dueToday)} to finalize your order.</>}
@@ -86,26 +103,32 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
             <div className="hero-card qp-order">
               <h2>{editable ? "Review and adjust your order" : "Your order"}</h2>
               {editable && <p className="qo-intro">Use the <strong>−</strong> and <strong>+</strong> buttons to change test kits, equipment and other products. Software is set by {repLabel}. Totals update as you go. Select <strong>Update my quote</strong> before you sign.</p>}
-              <QuoteOrder token={token} shipPerBox={shipRate(q)} editable={editable} preview={preview} repLabel={repLabel} termChoice={termChoice(q, lead)} term={q.saas_term || "monthly"} items={items.map((i) => ({ id: String(i.id), name: i.name, description: shownDescription(i) || null, drugs: drugsFor(i), section: sectionOf(i), sku: i.sku, unit: i.unit, unit_cents: i.unit_cents, qty: i.qty, min_qty: i.min_qty, adjustable: leadCanEdit(i), billing: i.billing, category: i.category ?? null }))} />
+              <QuoteOrder token={token} handover={newFlow} shipPerBox={shipRate(q)} editable={editable} preview={preview} repLabel={repLabel} termChoice={termChoice(q, lead)} term={q.saas_term || "monthly"} items={items.map((i) => ({ id: String(i.id), name: i.name, description: shownDescription(i) || null, drugs: drugsFor(i), section: sectionOf(i), sku: i.sku, unit: i.unit, unit_cents: i.unit_cents, qty: i.qty, min_qty: i.min_qty, adjustable: leadCanEdit(i), billing: i.billing, category: i.category ?? null }))} />
             </div>
 
             {editable && (
               <form id="accept" action={preview ? undefined : "/api/quote"} method="post" className="hero-card qp-accept">
                 <h2>Accept and sign</h2>
-                <p>Sign to accept quote {quoteNumber(q)} for {who}. {t.dueToday > 0 ? (cardPay ? <>You&apos;ll then pay <strong>{money(t.dueToday)}</strong> by card or bank on a secure checkout page to finalize your order.</> : <>{biller} will then send an invoice for <strong>{money(t.dueToday)}</strong> to finalize your order.</>) : null}</p>
+                {handover ? <p>Sign to accept quote {quoteNumber(q)} for {who}. {NEW_FLOW_BILLING_NOTE}</p> : <p>Sign to accept quote {quoteNumber(q)} for {who}. {t.dueToday > 0 ? (cardPay ? <>You&apos;ll then pay <strong>{money(t.dueToday)}</strong> by card or bank on a secure checkout page to finalize your order.</> : <>{biller} will then send an invoice for <strong>{money(t.dueToday)}</strong> to finalize your order.</>) : null}</p>}
                 {sp.e === "sign" && <p className="form-error">Type your full name and check both boxes to sign.</p>}
                 {sp.e === "empty" && <p className="form-error">Add at least one item before you accept.</p>}
                 {sp.e === "billing" && <p className="form-error">Complete the billing email, phone and address{" "}(and the shipping address, if different) before you sign.</p>}
+                {sp.e === "start" && <p className="form-error">Choose a start date from today to {START_DATE_MAX_DAYS} days from now.</p>}
+                {sp.e === "consent" && <p className="form-error">Check the card authorization box to sign.</p>}
                 <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="accept" />
                 <div className="qp-fields">
                   <div className="field"><label htmlFor="s-name">Full name<span className="req">*</span></label><input id="s-name" name="name" required minLength={3} maxLength={120} autoComplete="name" defaultValue={leadName(lead) !== lead.email ? leadName(lead) : ""} /></div>
                   <div className="field"><label htmlFor="s-title">Title</label><input id="s-title" name="title" maxLength={120} autoComplete="organization-title" /></div>
                 </div>
                 <QuoteBilling d={billDefaults} />
+                {handover && (
+                  <div className="field" id="start"><label htmlFor="s-start">When do you want to begin?<span className="req">*</span></label><input id="s-start" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={today} /></div>
+                )}
                 <div className="field"><label>Signature (draw with your mouse or finger)</label><SignaturePad /></div>
-                <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
+                <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 && !handover ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
+                {handover && <label className="qp-check"><input type="checkbox" name="autopay" value="1" required /> {AUTOPAY_CONSENT_TEXT}</label>}
                 <label className="qp-check"><input type="checkbox" name="esign" value="1" required /> I agree to sign electronically. My typed name and signature have the same effect as a handwritten signature.</label>
-                <button className="btn btn-primary" type={preview ? "button" : "submit"} disabled={preview} title={preview ? "Switched off in preview" : undefined}>{t.dueToday > 0 && cardPay ? `Sign and continue to payment (${money(t.dueToday)})` : "Sign and accept"}</button>
+                <button className="btn btn-primary" type={preview ? "button" : "submit"} disabled={preview} title={preview ? "Switched off in preview" : undefined}>{handover ? "Sign and save your card" : t.dueToday > 0 && cardPay ? `Sign and continue to payment (${money(t.dueToday)})` : "Sign and accept"}</button>
                 <p className="fine" style={{ textAlign: "left" }}>We record your name, the date and time, and your IP address with your signature. Questions first? Email {rep?.email || "info@labb.com"}{rep?.phone ? ` or call ${rep.phone}` : ""}.</p>
               </form>
             )}
