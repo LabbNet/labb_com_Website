@@ -6,50 +6,50 @@ import { PageHero } from "@/components/PageHero";
 export const metadata: Metadata = {
   title: "Clinic vs In-House Drug Testing: 8 Reasons to Test In-House",
   description:
-    "Clinic vs in-house drug testing for company-policy (non-DOT) programs: 8 reasons in-house testing wins, from time and cost to Independent interpretation and Third-party reviewed results with MRO review on every test.",
+    "Clinic vs in-house drug testing for company-policy (non-DOT) programs: 8 reasons in-house testing wins, from hiring faster and lower hiring costs to a legally defensible program where Labb is responsible for the result.",
   alternates: { canonical: "/in-house-vs-clinic" },
 };
 
 const reasons: { n: number; t: string; b: string }[] = [
   {
     n: 1,
+    t: "Hire faster",
+    b: "Waiting days on a clinic result is how good candidates end up working for someone else. In-house rapid results come back in minutes, so you can make the offer and put a new hire to work the same day, before a competitor calls them.",
+  },
+  {
+    n: 2,
+    t: "Reduce hiring costs",
+    b: "Every candidate who walks while waiting on a test means paying to recruit, screen and interview all over again, and covering the empty seat with overtime in the meantime. Add clinic fees and the paid hours spent getting there. Testing in-house and hiring faster cuts those costs where they start.",
+  },
+  {
+    n: 3,
+    t: "Labb is responsible for the result, not you",
+    b: "The usual worry with in-house testing is that your staff end up making the call, and you end up owning it. With Labb, your team collects the sample and Labb is responsible for the result. Your supervisors don't interpret anything.",
+  },
+  {
+    n: 4,
+    t: "A legally defensible program",
+    b: "No program is beyond a challenge. What matters is having a defense when one comes. Labb gives you a documented program behind every result: chain of custody, the kit image, independent interpretation and MRO review, ready to show an insurer, an attorney or an unemployment hearing.",
+  },
+  {
+    n: 5,
+    t: "Independent interpretation and Third-party reviewed results",
+    b: "The kit is captured on a phone or tablet and the result is interpreted by the digital reader, not by whoever is in the room. Then an MRO reviews every test, negative rapid tests included, and non-negatives go to the lab for confirmation before you act on anything.",
+  },
+  {
+    n: 6,
     t: "Test the moment it matters",
     b: "After an accident or a reasonable-suspicion call, every hour spent driving to a clinic is an hour the test can't account for. In-house, the test happens on the spot, while it still means something.",
   },
   {
-    n: 2,
-    t: "Hire the same day",
-    b: "A clinic result can take days, and good candidates take other offers while they wait. In-house rapid results come back in minutes, so a new hire can start the same day.",
-  },
-  {
-    n: 3,
+    n: 7,
     t: "Save time",
     b: "A five-minute test at a clinic costs half a shift: the drive, the waiting room, the drive back. In-house, your people test where they already are and are back to work in minutes.",
   },
   {
-    n: 4,
-    t: "Independent interpretation and Third-party reviewed results",
-    b: "At a clinic, the person holding the cup usually decides what a faint line means, and negatives are rarely looked at again. With Labb, the kit is captured on a phone or tablet and the result is interpreted by the digital reader, not by whoever is in the room. Then an MRO reviews every test, negative rapid tests included, and non-negatives go to the lab for confirmation before you act on anything.",
-  },
-  {
-    n: 5,
-    t: "Cut the hidden costs",
-    b: "The clinic fee is only part of the bill. Add paid travel time, lost production and the shifts that go uncovered while people wait. In-house testing removes most of that.",
-  },
-  {
-    n: 6,
+    n: 8,
     t: "Your schedule, not the clinic's hours",
     b: "Nights, weekends, early starts and random selections happen when you need them, not when the clinic is open and has room.",
-  },
-  {
-    n: 7,
-    t: "A record of every test",
-    b: "Each test is documented electronically with chain of custody, the result and an image of the kit attached. When an insurer, an attorney or an unemployment claim asks how a decision was made, you can show them in seconds.",
-  },
-  {
-    n: 8,
-    t: "One standard at every location",
-    b: "Clinics vary from town to town. In-house, every site follows the same guided steps and the same standard, and every result lands in one place you control.",
   },
 ];
 
@@ -92,12 +92,13 @@ export default function InHouseVsClinic() {
               </thead>
               <tbody>
                 <tr><th scope="row">Time away from work</th><td>Often half a shift</td><td className="hl">Minutes</td></tr>
-                <tr><th scope="row">Rapid result</th><td>Same day to several days</td><td className="hl">Minutes</td></tr>
+                <tr><th scope="row">Time to a hiring decision</th><td>Same day to several days</td><td className="hl">Minutes</td></tr>
                 <tr><th scope="row">Post-accident timing</th><td>After the drive and the wait</td><td className="hl">On the spot</td></tr>
                 <tr><th scope="row">Who interprets the result</th><td>The collector, by eye</td><td className="hl">Independent interpretation by the digital reader</td></tr>
                 <tr><th scope="row">MRO review of negative rapid tests</th><td>Rarely</td><td className="hl">Every test</td></tr>
                 <tr><th scope="row">Image of the kit kept</th><td>Usually not</td><td className="hl">Every test</td></tr>
                 <tr><th scope="row">Hours</th><td>The clinic&apos;s</td><td className="hl">Yours</td></tr>
+                <tr><th scope="row">Who is responsible for the result</th><td>The clinic</td><td className="hl">Labb, not your staff</td></tr>
               </tbody>
             </table>
           </div>
@@ -113,7 +114,7 @@ export default function InHouseVsClinic() {
       </section>
       <CtaBand
         title="See what in-house testing looks like for your locations."
-        body="30 minutes: how much time comes back, how Independent interpretation and Third-party reviewed results work, and what it costs per test compared with your clinic."
+        body="30 minutes: how fast you could hire, what it saves in hiring costs, and how Labb stands behind every result."
         topic="In-house vs clinic"
         segment="employer"
         products={["Labb Station", "Test kits"]}
