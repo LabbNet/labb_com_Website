@@ -41,6 +41,15 @@ services:
       # Labb's billing system reads the quote price list with this (header X-Labb-Price-List-Secret). 32+ chars, used on this link only.
       - key: FREDDY_PRICE_LIST_SECRET
         sync: false
+      # "on" turns on the lead-to-client flow (card saved at signing, handover to the billing system on the start date). Off by default.
+      - key: LEAD_TO_CLIENT
+        sync: false
+      # The billing system's API base URL for the onboarding handover. https only.
+      - key: FREDDY_API_BASE_URL
+        sync: false
+      # Sent with each handover (header X-Labb-Onboarding-Secret). 32+ chars, used on this link only.
+      - key: FREDDY_ONBOARDING_SECRET
+        sync: false
 
 databases:
   - name: labb-com-db
