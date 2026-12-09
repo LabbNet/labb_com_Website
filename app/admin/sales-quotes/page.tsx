@@ -38,7 +38,7 @@ export default async function SalesQuotes({ searchParams }: { searchParams: Prom
           </div>
           <p style={{ marginTop: 6 }}>Start a quote from a lead&apos;s <strong>Quotes</strong> tab. Leads open it on labb.com, adjust quantities, sign and pay what&apos;s due today.</p>
           <div className="stats" style={{ margin: "16px 0" }}>
-            {(["draft", "sent", "viewed", "signed", "paid"] as const).map((s) => (
+            {(["draft", "sent", "viewed", "signed", "scheduled", "started", "handover_failed", "paid"] as const).map((s) => (
               <Link key={s} href={`/admin/sales-quotes?status=${s}`} className="stat" style={{ textDecoration: "none", color: "inherit" }}><strong>{n(s)}</strong><span>{QUOTE_STATUS[s]}</span></Link>
             ))}
           </div>

@@ -5,7 +5,7 @@ import { field, go } from "@/lib/http";
 import { logLeadEvent, type LeadRow } from "@/lib/leads";
 import { isSegment } from "@/lib/segments";
 import {
-  applyPlatform, cppCanQuote, createQuote, getQuote, isPaymentMode, isServiceLevel, partnerReprice, providerFrom, sendQuote, snapshot, syncCatalogLines,
+  applyPlatform, cppCanQuote, createQuote, getQuote, isLockedStatus, isPaymentMode, isServiceLevel, partnerReprice, providerFrom, sendQuote, snapshot, syncCatalogLines,
 } from "@/lib/salesQuotes";
 import { setQuoteContract } from "@/lib/quoteContracts";
 import { isPlatform, isProspect } from "@/lib/quoteDocument";
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
   if (!data || data.q.member_id !== m.id) return go(req, "/members/quotes");
   const { q, items } = data;
   const back = `/members/sales-quotes/${q.id}`;
-  const locked = ["signed", "paid"].includes(q.status);
+  const locked = isLockedStatus(q.status);
 
   if (action === "save") {
     if (locked) { await flash("This quote is signed and can't be changed.", "error"); return go(req, back); }

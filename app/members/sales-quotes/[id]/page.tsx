@@ -12,7 +12,7 @@ import { addableContracts, contractLink, contractsForQuote } from "@/lib/quoteCo
 import { PLATFORMS, PROSPECTS, docSectionOf, type Provider } from "@/lib/quoteDocument";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
-  getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, type ServiceLevel } from "@/lib/salesQuotes";
+  getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, isLockedStatus, type ServiceLevel } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Quote", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
   if (!lead) notFound();
   const t = totals(items, q.saas_term, shipRate(q));
   const emailDraft = await quoteEmailDraft(id);
-  const locked = ["signed", "paid"].includes(q.status);
+  const locked = isLockedStatus(q.status);
   const v2 = q.design === "v2";
   const contracts = v2 ? await contractsForQuote(q, items) : [];
   const addable = v2 && !locked ? await addableContracts(q, contracts) : [];
