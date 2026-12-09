@@ -1,3 +1,4 @@
+import { CopyLink } from "@/components/CopyLink";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
@@ -147,7 +148,7 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
   const needsOutcome = sales.find((g) => g.status === "booked" && new Date(g.ends_at) <= now);
   const nextStep: { text: React.ReactNode; tab?: Tab } =
     needsOutcome ? { text: <>Record how the <strong>{kindInfo(needsOutcome.kind).label.toLowerCase()}</strong> on {fmtWhen(needsOutcome.starts_at)} went.</>, tab: "meetings" }
-    : upcoming ? { text: <><strong>{kindInfo(upcoming.kind).label}</strong> {fmtWhen(upcoming.starts_at)} with {upcoming.host_name}{upcoming.room_url && <>. <a href={upcoming.room_url} target="_blank" rel="noreferrer">Join Teams</a></>}</>, tab: "meetings" }
+    : upcoming ? { text: <><strong>{kindInfo(upcoming.kind).label}</strong> {fmtWhen(upcoming.starts_at)} with {upcoming.host_name}{upcoming.room_url ? <>. Meeting link: <a href={upcoming.room_url} target="_blank" rel="noreferrer">{upcoming.room_url}</a></> : <>. <strong>No meeting link yet.</strong></>}</>, tab: "meetings" }
     : lead.status === "existing-client" || lead.status === "won" || lead.status === "lost" || lead.status === "not-qualified" ? { text: <>No next step. This lead is marked <strong>{statusLabel(lead.status)}</strong>.</> }
     : lead.owner === "partner" ? { text: lead.accepted_at ? <>With <strong>{lead.partner_clinic || lead.partner_name}</strong>. They accepted it {fmtDate(lead.accepted_at)}.</> : <>Waiting for <strong>{lead.partner_clinic || lead.partner_name}</strong> to accept it.</> }
     : !lead.accepted_at && !sales.length ? { text: <>Keep it at Labb and send a booking link, schedule the initial discussion, or pass it to a CPP member.</> }
@@ -355,8 +356,9 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                       <div className="sm-row">
                         <span><strong>{k.label}</strong> · {fmtWhen(g.starts_at)} · {g.host_name} <span className={`sm-badge sm-${g.status}`}>{MEETING_STATUS[g.status]}</span>
                           {opened.get(g.id) && <span className="fine"> · invite {opened.get(g.id)!.clicked ? "opened and link clicked" : opened.get(g.id)!.opened ? "opened" : "delivered"}</span>}</span>
-                        {live && g.room_url && <a href={g.room_url} target="_blank" rel="noreferrer" className="fine">Join {/teams\.(microsoft|live)\.com/.test(g.room_url) ? "Teams" : "meeting"}</a>}{g.notify_lead === false && <span className="fine"> · lead not emailed</span>}
+                        {g.notify_lead === false && <span className="fine"> · lead not emailed</span>}
                       </div>
+                      {live && (g.room_url ? <CopyLink url={g.room_url} label="Meeting link" /> : <p className="fine sm-note"><strong>No meeting link yet.</strong></p>)}
                       {g.notes && <p className="fine sm-note">Agenda: {g.notes}</p>}
                       {g.outcome && <p className="fine sm-note">Outcome: {g.outcome}</p>}
                       {(live || g.status === "completed" || g.status === "no-show") && (
@@ -600,7 +602,7 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                   )}
                   {meetings.filter((g) => g.status === "booked" && new Date(g.starts_at) > new Date(Date.now() - 3600_000)).map((g) => (
                     <div key={g.id} className="accept-lead" style={{ marginTop: 4 }}>
-                      <span className="fine"><strong>Booked:</strong> {fmtWhen(g.starts_at)} with {g.host_name}. {g.room_url && <a href={g.room_url} target="_blank" rel="noreferrer">Join Teams meeting</a>}</span>
+                      <span className="fine"><strong>Booked:</strong> {fmtWhen(g.starts_at)} with {g.host_name}. {g.room_url ? <>Meeting link: <a href={g.room_url} target="_blank" rel="noreferrer">{g.room_url}</a></> : <strong>No meeting link yet.</strong>}</span>
                       {post("meeting-cancel", <><input type="hidden" name="meeting" value={g.id} /><button className="linkish" type="submit">Cancel</button></>)}
                     </div>
                   ))}
