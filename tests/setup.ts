@@ -26,5 +26,10 @@ if (!g.__labbTestMigrated) {
     env: { ...process.env, DATABASE_URL: url },
     stdio: "pipe",
   });
+  // Data migrations (101, 107, 108) load contact rows; empty every table once per process so no
+  // test ever sees them. Imported here, after DATABASE_URL is set.
+  const { sql } = await import("@/lib/db");
+  const { resetDbUsing } = await import("./dbReset");
+  await resetDbUsing(sql());
   g.__labbTestMigrated = true;
 }

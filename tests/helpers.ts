@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import type { Member } from "@/lib/auth";
 import type { LeadRow } from "@/lib/leads";
 import { billingFor, type PriceRow, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
-import { TEST_DB_NAME } from "./dbGuard";
+import { assertConnectedToTestDb, resetDbUsing } from "./dbReset";
 
 type MemberOver = Partial<{ name: string; email: string; role: string; status: string }>;
 
@@ -124,13 +124,7 @@ export async function makeQuote(
   return { q, items: out, lead };
 }
 
-/** Throws unless the live connection is to the local test database (checked by the server, not the URL). */
-export async function assertConnectedToTestDb(db: ReturnType<typeof sql> = sql()): Promise<void> {
-  const [row] = await db<{ db: string }[]>`select current_database() as db`;
-  if (row?.db !== TEST_DB_NAME) {
-    throw new Error(`Refusing to touch database "${row?.db}": tests may only use ${TEST_DB_NAME}`);
-  }
-}
+export { assertConnectedToTestDb, resetDbUsing };
 
 /**
  * Empties every app table (keeps schema_migrations) and restarts identity sequences.
@@ -138,14 +132,4 @@ export async function assertConnectedToTestDb(db: ReturnType<typeof sql> = sql()
  */
 export function resetDb(): Promise<void> {
   return resetDbUsing(sql());
-}
-
-/** resetDb against an explicit connection; refuses before any TRUNCATE unless it is the test DB. */
-export async function resetDbUsing(db: ReturnType<typeof sql>): Promise<void> {
-  await assertConnectedToTestDb(db);
-  const rows = await db<{ tablename: string }[]>`
-    select tablename from pg_tables where schemaname = 'public' and tablename <> 'schema_migrations'`;
-  if (!rows.length) return;
-  const list = rows.map((r) => `"${r.tablename}"`).join(", ");
-  await db.unsafe(`truncate table ${list} restart identity cascade`);
 }
