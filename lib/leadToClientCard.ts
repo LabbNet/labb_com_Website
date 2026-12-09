@@ -5,16 +5,28 @@ import "server-only";
 import type Stripe from "stripe";
 import { stripe } from "@/lib/commerce";
 import { sql } from "@/lib/db";
-import { leadName, type LeadRow } from "@/lib/leads";
-import { AUTOPAY_CONSENT_TEXT, LC_KIND } from "@/lib/leadToClient";
-import type { SalesQuote } from "@/lib/salesQuotes";
+import { scheduledEmail } from "@/lib/handoverJobs";
+import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
+import { AUTOPAY_CONSENT_TEXT, LC_KIND, ymd } from "@/lib/leadToClient";
+import { esc, sendMail } from "@/lib/mail";
+import { getQuote, notifyRep, quoteNumber, type SalesQuote } from "@/lib/salesQuotes";
 import { absoluteUrl } from "@/lib/site";
 
 const metaFor = (q: Pick<SalesQuote, "id" | "lead_id">) => ({ kind: LC_KIND, quoteId: String(q.id), leadId: String(q.lead_id) });
 
-/** Runs once per signed → scheduled transition (confirmation email, lead event, rep notice). */
+/** Runs once per signed → scheduled transition: confirmation email to the lead, lead event, rep notice. */
 export async function onScheduled(quoteId: string): Promise<void> {
-  void quoteId; // Filled in by the signing-page task.
+  const data = await getQuote(quoteId);
+  if (!data) return;
+  const { q } = data;
+  const [lead] = await sql()<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
+  if (!lead) return;
+  const start = q.start_date ? ymd(new Date(q.start_date)) : "no date";
+  const m = scheduledEmail(q, lead);
+  await sendMail(q.billing?.email || lead.email, m.subject, m.html, m.text).catch((e) => console.error("[quote] scheduled email", e));
+  await logLeadEvent(q.lead_id, "quote", `Card saved for quote ${quoteNumber(q)}; starts ${start}`, null);
+  await notifyRep(q, lead, `Quote ${quoteNumber(q)}: card saved`,
+    `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} saved a card for <strong>${esc(q.title)}</strong>. Nothing was charged. Account setup runs on ${esc(start)}.</p>`);
 }
 
 /** Indirection so the transition hook can be observed in tests. */

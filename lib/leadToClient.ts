@@ -1,6 +1,7 @@
 // Lead to client (LC-1): a card-paid quote saves its card at signing, picks a start date and is handed
 // to Labb's billing system on that date. This module holds the release flag, the consent wording and
 // the America/New_York date rules. Client-facing copy says "Labb", never the billing system's name.
+import { NEW_FLOW_BILLING_NOTE, NEW_FLOW_SHIPPING } from "@/lib/leadToClientCopy";
 import { configuredSecret } from "@/lib/sharedSecret";
 import type { SalesQuote } from "@/lib/salesQuotes";
 
@@ -17,9 +18,8 @@ export const START_DATE_MAX_DAYS = 90;
 export const AUTOPAY_CONSENT_TEXT =
   "I authorize Ramsey Diagnostics Corporation d.b.a. Labb to save this card and charge it for the full balance of each future Labb invoice, when the invoice is created. This continues until I turn autopay off, which I can do at any time from the link in any autopay receipt or by emailing billing@labb.com. I'll get a receipt by email for every payment.";
 
-/** Contract O4: replaces "Due at acceptance", the per-box shipping line and "taxes at checkout" on new-flow quotes. */
-export const NEW_FLOW_BILLING_NOTE =
-  "Nothing is charged today. Your card on file is billed on your start date: software per your term, and equipment when it ships, with shipping at standard UPS rates. Taxes are added where they apply.";
+// Contract O4 wording lives in an import-free module so client components can use it too.
+export { NEW_FLOW_BILLING_NOTE, NEW_FLOW_SHIPPING };
 
 /** Base URL and secret for the handover link, or null when either is missing or unsafe. */
 export function freddyConfig(): { baseUrl: string; secret: string } | null {
@@ -96,4 +96,33 @@ export function addDays(s: string, days: number): string {
 export function validStartDate(s: string, today: string): boolean {
   if (!parseYmd(s) || !parseYmd(today)) return false;
   return s >= today && s <= addDays(today, START_DATE_MAX_DAYS);
+}
+
+
+/**
+ * New-flow wording for a quote document (contract O4): the "Due at acceptance" (or station template
+ * "Total due at order") row becomes one row holding NEW_FLOW_BILLING_NOTE, the flat per-box shipping and
+ * "taxes at checkout" sentences go, the tax row goes, and shipping reads "Standard UPS rates".
+ * Works on a template with placeholders. Stored quote html is never changed, only what is shown.
+ */
+export function newFlowCopy(html: string): string {
+  let placed = false;
+  let out = html.replace(
+    /<tr class="(due|grand)">\s*<td>\s*(?:Due at acceptance|Total due at order[^<]*)<\/td>\s*<td class="num">[^<]*<\/td>\s*<\/tr>/g,
+    (_m, cls: string) => {
+      if (placed) return "";
+      placed = true;
+      return `<tr class="${cls}"><td colspan="2">${NEW_FLOW_BILLING_NOTE}</td></tr>`;
+    },
+  );
+  out = out
+    .replace(/\s*<tr>\s*<td>\s*Tax\s*<\/td>\s*<td class="num">\s*Added at checkout\s*<\/td>\s*<\/tr>/gi, "")
+    .replace(/(<td>\s*Shipping\s*<\/td>\s*<td class="num">)\s*Added at checkout\s*(<\/td>)/gi, `$1${NEW_FLOW_SHIPPING}$2`)
+    .replace(/\{\{\s*shipping_total\s*\}\}/g, NEW_FLOW_SHIPPING)
+    .replace(/Shipping on test kits is \$[\d.]+ per box of 25\.?\s*/g, "")
+    .replace(/Shipping is \$[\d.]+ per box of 25 test kits and is included in the total\.?\s*/g, "")
+    .replace(/Shipping and applicable taxes are shown separately\.?\s*/g, "")
+    .replace(/Applicable taxes are added at checkout\.?\s*/g, "")
+    .replace(/\s*<li>\s*<\/li>/g, "");
+  return out;
 }

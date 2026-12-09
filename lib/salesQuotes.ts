@@ -8,6 +8,7 @@ import { kits, type Kit } from "@/lib/kits";
 import { kitFor } from "@/lib/cppPricing";
 import { renderQuoteV2, softwareFits, prospectFor, type Provider } from "@/lib/quoteDocument";
 import type { QuoteContract, SignedContract } from "@/lib/quoteContracts";
+import { isNewFlowQuote, newFlowCopy } from "@/lib/leadToClient";
 
 // ---- Labb sales quotes ----
 // A rep builds a quote for a lead (clinic, employer or custom) from an HTML template and the price list,
@@ -585,6 +586,8 @@ export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow,
   out = out.replace(/<section class="page">\s*(?:<!--[^>]*-->\s*)*\{\{\s*product_modules\s*\}\}\s*<\/section>/, modules);
   if (!modules) out = out.replace(/\s*<div><span>\d+<\/span>Products in this quote<\/div>/, "");
   out = out.replace(/\{\{\s*product_modules\s*\}\}/, modules);
+  // Lead-to-client quotes: nothing is due at signing, so the due row and checkout wording change (contract O4).
+  if (isNewFlowQuote(q)) out = newFlowCopy(out);
   out = out.replace(/\{\{\s*[a-z_]+\s*\}\}/g, (m) => vals[m.replace(/\s/g, "")] ?? m);
   // A pricing section with nothing in it disappears entirely: its card, and the pricing note under it.
   out = out.replace(/<div class="card pricecard">(?:(?!<div class="card pricecard">)[\s\S])*?<!--empty-section-->[\s\S]*?<\/div>(\s*<div class="banner">\s*<div class="micro">All-inclusive rapid test pricing<\/div>[\s\S]*?<\/div>)?/g, "");

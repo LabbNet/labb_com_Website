@@ -1,0 +1,241 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Signing a quote on labb.com: the lead-to-client branch (start date, autopay consent, card step) and
+// today's checkout branch. Stripe, Checkout and the card step are faked; no mail provider is set.
+const scope = vi.hoisted(() => ({ headers: new Headers(), cookies: new Map<string, string>() }));
+vi.mock("next/headers", () => ({
+  headers: async () => scope.headers,
+  cookies: async () => ({
+    get: (n: string) => (scope.cookies.has(n) ? { name: n, value: scope.cookies.get(n)! } : undefined),
+    has: (n: string) => scope.cookies.has(n),
+    set: (n: string, v: string) => void scope.cookies.set(n, v),
+    delete: (n: string) => void scope.cookies.delete(n),
+  }),
+}));
+vi.mock("@/lib/commerce", async (orig) => ({ ...(await orig<object>()), stripe: () => { throw new Error("no Stripe in tests"); }, stripeEnabled: true }));
+const fakes = vi.hoisted(() => ({ startCardSetup: vi.fn(), markPaid: vi.fn(), quoteCheckout: vi.fn() }));
+vi.mock("@/lib/leadToClientCard", async (orig) => ({ ...(await orig<object>()), startCardSetup: fakes.startCardSetup }));
+vi.mock("@/lib/salesQuotes", async (orig) => ({ ...(await orig<object>()), markPaid: fakes.markPaid, quoteCheckout: fakes.quoteCheckout }));
+
+import { sql } from "@/lib/db";
+import { mailProviders } from "@/lib/mail";
+import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, addDays, newFlowCopy, todayEt } from "@/lib/leadToClient";
+import { scheduledEmail, startDateLink } from "@/lib/handoverJobs";
+import { onScheduled } from "@/lib/leadToClientCard";
+import { DEFAULT_TEMPLATE, quoteUrl, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
+import { POST } from "@/app/api/quote/route";
+import { makeMember, makeQuote, resetDb } from "./helpers";
+
+const SITE = "https://labb.test";
+const IP = "203.0.113.5";
+const CHECKOUT = "https://checkout.stripe.test/s";
+const ENV_KEYS = ["LEAD_TO_CLIENT", "STRIPE_SECRET_KEY", "FREDDY_API_BASE_URL", "FREDDY_ONBOARDING_SECRET"] as const;
+let saved: Record<string, string | undefined> = {};
+
+function flag(on: boolean) {
+  for (const k of ENV_KEYS) delete process.env[k];
+  if (!on) return;
+  process.env.LEAD_TO_CLIENT = "on";
+  process.env.STRIPE_SECRET_KEY = "sk_test_fake";
+  process.env.FREDDY_API_BASE_URL = "https://freddy.example.test";
+  process.env.FREDDY_ONBOARDING_SECRET = "o".repeat(40);
+}
+
+beforeEach(async () => {
+  expect(mailProviders()).toEqual([]);
+  await resetDb();
+  saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+  flag(true);
+  vi.clearAllMocks();
+  fakes.startCardSetup.mockResolvedValue(CHECKOUT);
+  fakes.quoteCheckout.mockResolvedValue("https://checkout.stripe.test/pay");
+  scope.headers = new Headers({ host: "labb.test", origin: SITE, "cf-connecting-ip": IP, "user-agent": "TestBrowser/1.0" });
+  scope.cookies = new Map();
+});
+afterEach(() => {
+  for (const k of ENV_KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+
+const signForm = (token: string, over: Record<string, string | null> = {}) => {
+  const base: Record<string, string | null> = {
+    token, action: "accept", name: "Pat Tester", title: "Owner", agree: "1", esign: "1",
+    b_email: "billing@example.test", b_phone: "(501) 555-0100", b_address1: "1 Main St", b_city: "Little Rock", b_state: "AR", b_zip: "72201",
+    start_date: todayEt(), autopay: "1", ...over,
+  };
+  return Object.fromEntries(Object.entries(base).filter(([, v]) => v !== null)) as Record<string, string>;
+};
+
+async function post(body: Record<string, string>) {
+  const res = await POST(
+    new Request(`${SITE}/api/quote`, {
+      method: "POST",
+      headers: { host: "labb.test", "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": IP },
+      body: new URLSearchParams(body).toString(),
+    }),
+  );
+  expect(res.status).toBe(303);
+  const loc = new URL(res.headers.get("location")!);
+  return loc.origin === SITE ? loc.pathname + loc.search + loc.hash : loc.href;
+}
+const row = async (id: string) => (await sql()<SalesQuote[]>`select * from sales_quotes where id = ${id}`)[0];
+
+const ITEMS: Partial<QuoteItem>[] = [
+  { name: "Reader", category: "readers", unit: "each", unit_cents: 49900, qty: 1, billing: "once" },
+  { name: "Labb software", category: "saas", unit: "location", unit_cents: 9900, qty: 2, billing: "monthly" },
+];
+const sentQuote = (over: Partial<SalesQuote> = {}, items = ITEMS) => makeQuote({ status: "sent", ...over }, items);
+
+describe("accept, lead-to-client", () => {
+  it("records the start date and consent, stays signed and goes to the card step", async () => {
+    const { q } = await sentQuote();
+    expect(await post(signForm(q.token))).toBe(CHECKOUT);
+    const r = await row(q.id);
+    expect(r.status).toBe("signed");
+    expect(r.flow).toBe("lead-to-client");
+    expect(r.start_date && r.start_date.toISOString().slice(0, 10)).toBe(todayEt());
+    expect(r.consent_text).toBe(AUTOPAY_CONSENT_TEXT);
+    expect(r.consent_at).not.toBeNull();
+    expect(r.signed_ip).toBe(IP);
+    expect(r.paid_at).toBeNull();
+    expect(fakes.markPaid).not.toHaveBeenCalled();
+    expect(fakes.quoteCheckout).not.toHaveBeenCalled();
+    expect(fakes.startCardSetup).toHaveBeenCalledTimes(1);
+    expect(fakes.startCardSetup.mock.calls[0][0].billing.email).toBe("billing@example.test");
+  });
+
+  it("never marks paid when nothing is due today", async () => {
+    const { q } = await sentQuote({}, [{ name: "DOT lab test", category: "lab-mro", unit: "test", unit_cents: 3500, qty: 0, billing: "invoiced" }]);
+    expect(await post(signForm(q.token))).toBe(CHECKOUT);
+    const r = await row(q.id);
+    expect(r.status).toBe("signed");
+    expect(r.flow).toBe("lead-to-client");
+    expect(fakes.markPaid).not.toHaveBeenCalled();
+  });
+
+  it("rejects yesterday (ET) and dates past 90 days", async () => {
+    for (const d of [addDays(todayEt(), -1), addDays(todayEt(), 91), "2027-02-30", ""]) {
+      const { q } = await sentQuote();
+      expect(await post(signForm(q.token, { start_date: d }))).toBe(`/quote/${q.token}?open=1&e=start#accept`);
+      expect((await row(q.id)).status).toBe("sent");
+    }
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+
+  it("requires the autopay consent box", async () => {
+    const { q } = await sentQuote();
+    expect(await post(signForm(q.token, { autopay: null }))).toBe(`/quote/${q.token}?open=1&e=consent#accept`);
+    expect((await row(q.id)).status).toBe("sent");
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+
+  it("sends a signed quote back to its card step when the card step fails to start", async () => {
+    fakes.startCardSetup.mockRejectedValue(new Error("stripe down"));
+    const { q } = await sentQuote();
+    expect(await post(signForm(q.token))).toBe(`/quote/${q.token}?signed=1&e=card`);
+    expect((await row(q.id)).status).toBe("signed");
+  });
+});
+
+describe("accept, today's checkout flow", () => {
+  it("flag off: labb-card goes to Checkout with flow=checkout", async () => {
+    flag(false);
+    const { q } = await sentQuote();
+    expect(await post(signForm(q.token, { start_date: null, autopay: null }))).toBe("https://checkout.stripe.test/pay");
+    const r = await row(q.id);
+    expect(r.flow).toBe("checkout");
+    expect(r.start_date).toBeNull();
+    expect(r.consent_text).toBeNull();
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+
+  it("labb-invoice keeps today's flow even with the flag on", async () => {
+    const { q } = await sentQuote({ payment_mode: "labb-invoice" });
+    expect(await post(signForm(q.token, { start_date: null, autopay: null }))).toBe(`/quote/${q.token}?signed=1`);
+    const r = await row(q.id);
+    expect(r.status).toBe("signed");
+    expect(r.flow).toBe("checkout");
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+
+  it("a CPP member's labb-card quote keeps today's flow even with the flag on", async () => {
+    const m = await makeMember();
+    const { q } = await sentQuote({ member_id: m.id, kind: "employer" });
+    expect(await post(signForm(q.token, { start_date: null, autopay: null }))).toBe("https://checkout.stripe.test/pay");
+    expect((await row(q.id)).flow).toBe("checkout");
+    expect(fakes.quoteCheckout).toHaveBeenCalledTimes(1);
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+});
+
+describe("action=card", () => {
+  it("restarts the card step for a signed lead-to-client quote", async () => {
+    const { q } = await sentQuote({ status: "signed", flow: "lead-to-client" });
+    expect(await post({ token: q.token, action: "card" })).toBe(CHECKOUT);
+  });
+  it("does nothing for a scheduled or a checkout-flow quote", async () => {
+    const a = await sentQuote({ status: "scheduled", flow: "lead-to-client" });
+    expect(await post({ token: a.q.token, action: "card" })).toBe(`/quote/${a.q.token}?open=1`);
+    const b = await sentQuote({ status: "signed", flow: "checkout" });
+    expect(await post({ token: b.q.token, action: "card" })).toBe(`/quote/${b.q.token}?open=1`);
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+});
+
+describe("scheduledEmail", () => {
+  it("names the start date, says nothing was charged and links to change the date", async () => {
+    const { q, lead } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z"), saas_term: "quarterly" });
+    const m = scheduledEmail(q, lead);
+    for (const part of [m.text, m.html]) {
+      expect(part).toContain("January 4, 2027");
+      expect(part).toContain("Nothing was charged");
+      expect(part).toContain(startDateLink(q.token));
+      expect(part).toContain("billed quarterly");
+    }
+    expect(m.subject).toContain("January 4, 2027");
+    expect(startDateLink(q.token)).toBe(`${quoteUrl(q.token)}?start=1#start`);
+  });
+});
+
+describe("newFlowCopy", () => {
+  it("replaces the due row and the shipping and tax sentences in the default template", () => {
+    const out = newFlowCopy(DEFAULT_TEMPLATE);
+    expect(out.split(NEW_FLOW_BILLING_NOTE).length - 1).toBe(1);
+    expect(out).not.toContain("Due at acceptance");
+    expect(out).not.toContain("$14.76 per box");
+    expect(out.toLowerCase()).not.toContain("added at checkout");
+    expect(out).not.toContain("{{shipping_total}}");
+    expect(out).toContain("Standard UPS rates");
+    expect(out).not.toContain("{{due_today}}");
+  });
+
+  it("handles the station template's phrases (migrations 053/056 and renderQuote's shipping sentence)", () => {
+    const station = `<table class="totals">
+    <tr><td>One time: hardware and rapid tests</td><td class="num">{{one_time_total}}</td></tr>
+    <tr><td>Shipping</td><td class="num">Added at checkout</td></tr>
+    <tr><td>Tax</td><td class="num">Added at checkout</td></tr>
+    <tr class="grand"><td>Total due at order (includes the first month of software)</td><td class="num">{{due_today}}</td></tr>
+  </table>
+  <ul><li>Shipping is $14.76 per box of 25 test kits and is included in the total. Applicable taxes are added at checkout.</li><li>Shipping and applicable taxes are shown separately.</li><li>Other note.</li></ul>`;
+    const out = newFlowCopy(station);
+    expect(out.split(NEW_FLOW_BILLING_NOTE).length - 1).toBe(1);
+    expect(out).not.toContain("Total due at order");
+    expect(out.toLowerCase()).not.toContain("at checkout");
+    expect(out).not.toContain("$14.76 per box");
+    expect(out).not.toContain("shown separately");
+    expect(out).not.toMatch(/<li>\s*<\/li>/);
+    expect(out).toContain("<li>Other note.</li>");
+    expect(out).toContain("Standard UPS rates");
+  });
+});
+
+describe("onScheduled", () => {
+  it("logs the lead event with the start date", async () => {
+    const { q, lead } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") });
+    await onScheduled(String(q.id));
+    const ev = await sql()<{ event: string; detail: string }[]>`select event, detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/^Card saved for quote Q-\d{4}-\d{4}; starts 2027-01-04$/));
+  });
+});

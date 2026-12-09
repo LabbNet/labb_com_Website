@@ -1,0 +1,57 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderQuote > is unchanged for a signed quote that isn't on the new flow 1`] = `
+"<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Labb Station for Example Clinic</title>
+<style>
+  body { font-family: Poppins, Arial, Helvetica, sans-serif; color: #404951; margin: 0; padding: 32px 40px; line-height: 1.55; font-size: 15px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 4px solid #CF743C; padding-bottom: 18px; }
+  .brand { font-size: 30px; font-weight: 800; letter-spacing: -.5px; }
+  .meta { text-align: right; font-size: 13px; color: #5f6a74; }
+  h1 { font-size: 24px; margin: 28px 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; color: #404951; }
+  .muted { color: #5f6a74; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; background: #404951; color: #fff; padding: 9px 10px; font-weight: 600; }
+  td { padding: 9px 10px; border-bottom: 1px solid #e3e7ea; vertical-align: top; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .totals { margin-top: 16px; margin-left: auto; width: 320px; }
+  .totals td { border: 0; padding: 4px 10px; }
+  .totals tr.due td { font-weight: 700; font-size: 16px; border-top: 2px solid #CF743C; padding-top: 8px; }
+  .note { background: #f4f6f7; border-left: 4px solid #CF743C; padding: 12px 16px; margin-top: 24px; font-size: 14px; }
+  .foot { margin-top: 36px; font-size: 12px; color: #5f6a74; border-top: 1px solid #e3e7ea; padding-top: 12px; }
+</style></head>
+<body>
+  <div class="top">
+    <div><div class="brand">Labb</div><div class="muted">Drug testing software, readers and supplies</div></div>
+    <div class="meta">Quote Q-2026-1012<br>Date: December 1, 2026<br>Valid until: January 31, 2027</div>
+  </div>
+
+  <h1>Labb Station for Example Clinic</h1>
+  <p class="muted">Prepared for Pat Tester, Example Clinic · Little Rock, AR</p>
+
+  <p>Thank you for considering Labb. This quote covers the software, readers and test supplies for your program. You can adjust quantities below before you accept. Lab and MRO services are billed later, only as they are used.</p>
+
+  <h2>Your order</h2>
+  <table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th></tr></thead><tbody><tr><td><strong>Labb software</strong> <span class="muted">SAAS</span></td>
+      <td class="num">2 location</td><td class="num">$99.00/mo</td><td class="num">$198.00/mo</td></tr><tr><td><strong>12 panel cup</strong> <span class="muted">RK-12</span></td>
+      <td class="num">4 boxes</td><td class="num">$4.50 per test<br>$112.50 per box of 25</td><td class="num">$450.00</td></tr><tr><td><strong>Reader</strong> <span class="muted">RD-1</span></td>
+      <td class="num">1 each</td><td class="num">$499.00</td><td class="num">$499.00</td></tr></tbody></table>
+  <table class="totals">
+    <tr><td>One-time items</td><td class="num">$949.00</td></tr>
+    <tr><td>Shipping</td><td class="num">$59.04 <span class="desc">(4 boxes at $14.76)</span></td></tr>
+    <tr><td>Software, first month</td><td class="num">$198.00</td></tr>
+    <tr class="due"><td>Due at acceptance</td><td class="num">$1,572.34</td></tr>
+  </table>
+
+  <h2>Lab and MRO services (billed as used)</h2>
+  <table><thead><tr><th>Service</th><th class="num">Price</th></tr></thead><tbody><tr><td><strong>Regulated (DOT) lab test</strong></td><td class="num">$35.00 per test</td></tr></tbody></table>
+
+  <div class="note">Software is billed monthly after the first month. Shipping on test kits is $14.76 per box of 25. Applicable taxes are added at checkout. Prices are valid until January 31, 2027.</div>
+
+  <h2>Questions?</h2>
+  <p>The Labb team · info@labb.com · (877) 868-9967</p>
+
+  <div class="foot">Ramsey Diagnostics Corporation d/b/a Labb · 2115 Granby Street, Norfolk, VA 23517 · info@labb.com</div>
+</body></html>"
+`;
