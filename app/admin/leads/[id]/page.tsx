@@ -213,6 +213,11 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                 <p>{nextStep.text}</p>
                 {nextStep.tab && tab !== nextStep.tab && <Link href={tabHref(nextStep.tab)} className="fine">Go to {TABS.find(([k]) => k === nextStep.tab)![1]} →</Link>}
               </div>
+              {lead.owner === "labb" && !blocked && post("accept-labb", <>
+                <input type="hidden" name="host" value={me.id} />
+                <button className="btn btn-primary btn-sm" type="submit" style={{ width: "100%", marginTop: 8 }}>Send discovery call link</button>
+                <p className="fine" style={{ margin: "4px 0 0", textAlign: "left" }}>Emails {lead.email} a link to pick a time on your calendar.{lead.book_token ? " One was sent before; this sends it again." : ""}</p>
+              </>)}
               {post("status", <div className="lp-status">
                 <label htmlFor="l-status">Status</label>
                 <select id="l-status" name="status" defaultValue={lead.status}>

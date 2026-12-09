@@ -3,7 +3,8 @@ import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import { EMPLOYER_TYPES, groupSegment, isGroup, isKey, isKind, isStage, keyHref, upsertPerson } from "@/lib/crm";
-import { logLeadEvent, saveLead } from "@/lib/leads";
+import { logLeadEvent, saveLead, type LeadRow } from "@/lib/leads";
+import { emailBookingInvite, newToken } from "@/lib/meetings";
 import { LEAD_SOURCES } from "@/lib/segments";
 
 // Admin CRM actions on one person: log activity, complete tasks, set owner, stage, tags and follow-up.
@@ -74,6 +75,39 @@ export async function POST(req: Request) {
       employees = ${v("employees", 30) || null}, locations = ${v("locations", 30) || null}, updated_at = now() where key = ${key}`;
     await db`insert into crm_activities (key, kind, body, author_id) values (${key}, 'note', ${"Edited the record details."}, ${admin.id})`;
     await flash("Details saved.");
+  } else if (action === "book-link") {
+    // One click: email this person a link to book a discovery call on the admin's calendar.
+    // Creates a lead first if they don't have one, since bookings live on leads.
+    const email = key.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { await flash("This record has no email address.", "error"); return go(req, back); }
+    let [lead] = await db<LeadRow[]>`select * from leads where lower(email) = ${email} and not archived order by created_at desc limit 1`;
+    if (!lead) {
+      const g = field(fd, "group", 20);
+      const group = isGroup(g) && g !== "other" && g !== "priority" ? g : "employer";
+      const [c] = await db<Record<string, string | null>[]>`select * from contact_imports where lower(email) = ${email} order by updated_at desc limit 1`;
+      const id = await saveLead({
+        type: "manual", segment: groupSegment(group) as never, email,
+        firstName: c?.first_name || "", lastName: c?.last_name || "", company: c?.company || undefined, phone: c?.phone || undefined,
+        city: c?.city || undefined, state: c?.state || undefined,
+        details: { source: "Other" }, submittedAt: new Date().toISOString(),
+      } as never);
+      await db`update leads set notified = true where id = ${id}`;
+      await logLeadEvent(id, "received", `Created from the CRM by ${admin.name} to send a discovery call link`, { id: admin.id, name: admin.name });
+      await db`insert into crm_people (key) values (${email}) on conflict do nothing`;
+      [lead] = await db<LeadRow[]>`select * from leads where id = ${id}`;
+    }
+    if (lead.owner !== "labb") { await flash("This lead is with a CPP member. Pass it back to Labb first.", "error"); return go(req, back); }
+    const [host] = await db<{ id: string; name: string; email: string; hours: number }[]>`
+      select m.id, m.name, m.email, (select count(*)::int from meeting_hours h where h.member_id = m.id) as hours from members m where m.id = ${admin.id}`;
+    const token = lead.book_token || newToken();
+    await db`update leads set accepted_at = coalesce(accepted_at, now()), accepted_by = coalesce(accepted_by, ${admin.id}), meeting_host = ${host.id},
+      book_token = ${token}, status = case when status = 'new' then 'contacted' else status end, updated_at = now() where id = ${lead.id}`;
+    const sent = await emailBookingInvite(lead, host, token, false);
+    await logLeadEvent(lead.id, "prospect_emailed", sent ? `Discovery call link sent to ${lead.email}` : `Discovery call link to ${lead.email} did not send`, { id: admin.id, name: admin.name });
+    if (sent) await db`insert into crm_activities (key, kind, body, author_id) values (${email}, 'email', ${"Sent a discovery call link."}, ${admin.id})`.catch(() => {});
+    await flash(!sent ? `The email to ${lead.email} didn't send. Check the email settings.`
+      : host.hours === 0 ? `Link sent to ${lead.email}, but you have no meeting hours set, so there are no times to pick. Set them under Sales, Meetings.`
+      : `Discovery call link sent to ${lead.email}.`, sent && host.hours > 0 ? "ok" : "error");
   } else if (action === "convert") {
     const group = field(fd, "group", 20);
     const source = field(fd, "source", 40);

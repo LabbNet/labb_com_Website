@@ -312,6 +312,16 @@ export default async function Record({ params, searchParams }: { params: Promise
             </div>
 
             <aside className="crm-side-col">
+              {p.email && (
+                <div className="hero-card crm-side">
+                  <h2>Discovery call</h2>
+                  {post("book-link", <>
+                    <input type="hidden" name="group" value={group} />
+                    <button className="btn btn-primary" type="submit" style={{ width: "100%" }}>Send discovery call link</button>
+                  </>)}
+                  <p className="fine" style={{ textAlign: "left", margin: "8px 0 0" }}>Emails {p.email} a link to pick a time on your calendar.{openLead ? "" : " Creates a lead for them first."} The invite, video link and reminders follow automatically.</p>
+                </div>
+              )}
               {!openLead && (
                 <div className="hero-card crm-side crm-convert">
                   <h2>Convert to a lead</h2>
