@@ -51,6 +51,12 @@ export async function POST(req: Request) {
       await billingCheckoutCompleted(s.metadata.accountId, cust, sub);
     }
 
+    // Lead to client: a card saved in setup mode (nothing charged) -> quote scheduled for its start date.
+    if (s.metadata?.kind === "lead-to-client" && s.metadata.quoteId) {
+      const { finishCardSetup } = await import("@/lib/leadToClientCard");
+      await finishCardSetup(s.metadata.quoteId, s.id);
+    }
+
     // Quick Test: mark the order paid, record it in the lead history and notify Labb.
     if (s.metadata?.kind === "quick-test" && s.metadata.leadId) {
       const id = s.metadata.leadId;
