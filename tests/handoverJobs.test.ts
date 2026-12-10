@@ -4,6 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // backoff, staff alerts and the outcome written to the quote. Fetch and mail are faked; nothing leaves.
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._a: unknown[]) => true) }));
 vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<object>()), sendMail: mail.sendMail }));
+// repFor can be made to fail like a passing database error (connection reset) during the claim.
+const rep = vi.hoisted(() => ({ fail: 0 }));
+vi.mock("@/lib/salesQuotes", async (orig) => {
+  const m = await orig<typeof import("@/lib/salesQuotes")>();
+  return { ...m, repFor: async (q: Parameters<typeof m.repFor>[0]) => {
+    if (rep.fail > 0) { rep.fail--; throw new Error("connection reset"); }
+    return m.repFor(q);
+  } };
+});
 
 import { sql } from "@/lib/db";
 import { claimHandover, handoverAlertEmail, recordHandoverOutcome, runHandoverJobs } from "@/lib/handoverJobs";
@@ -23,6 +32,7 @@ beforeEach(async () => {
   process.env.FREDDY_ONBOARDING_SECRET = "o".repeat(40);
   process.env.ONBOARDING_EMAIL = "onboarding@example.test";
   mail.sendMail.mockClear();
+  rep.fail = 0;
 });
 afterEach(() => {
   for (const k of ENV_KEYS) {
@@ -122,7 +132,8 @@ describe("retry", () => {
     let r = await row(q.id);
     expect(r.status).toBe("handover_failed");
     expect(r.handover_attempts).toBe(1);
-    expect(r.handover_next_at).toEqual(plus(T0, 5));
+    // Backoff counts from when the answer is recorded (T0 plus the few ms the tick took), review R1.
+    expect(Math.abs(new Date(r.handover_next_at!).getTime() - plus(T0, 5).getTime())).toBeLessThan(5_000);
     expect(r.handover_error).toMatchObject({ retryable: true });
     await sql()`update sales_quotes set start_date = '2027-02-01' where id = ${q.id}`;
     await sql()`update sales_quote_items set name = 'Renamed' where quote_id = ${q.id}`;
@@ -204,5 +215,84 @@ describe("alert copy", () => {
     expect(m.text).toContain(`/admin/sales-quotes/${q.id}`);
     const done = handoverAlertEmail(q, lead, { kind: "failed", retryable: true, step: null, error: "network", message: "x" }, true);
     expect(done.subject).toMatch(/stopped/i);
+  });
+});
+
+describe("per-quote time (review R1)", () => {
+  it("claims and backs off each quote at its own time, not the tick's start", async () => {
+    const a = await scheduled();
+    const b = await scheduled();
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
+    const claimedAt: Date[] = [];
+    // Each post takes 20 minutes and fails with a retryable 502.
+    const f = vi.fn(async (_url: string, init: RequestInit) => {
+      const id = String(JSON.parse(String(init.body)).quote_id);
+      claimedAt.push(new Date((await row(id)).handover_claimed_at!));
+      offset += 20 * 60_000;
+      return json(502, "<html>");
+    });
+    try {
+      expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+    const close = (d: Date, want: Date) => expect(Math.abs(d.getTime() - want.getTime())).toBeLessThan(5_000);
+    close(claimedAt[0], T0);
+    close(claimedAt[1], plus(T0, 20));
+    close(new Date((await row(a.q.id)).handover_next_at!), plus(T0, 25));
+    close(new Date((await row(b.q.id)).handover_next_at!), plus(T0, 45));
+  });
+
+  it("a failure recorded after the quote started leaves it started", async () => {
+    const { q } = await scheduled();
+    await runHandoverJobs(T0, fakeFetch(() => json(200, STARTED)) as unknown as typeof fetch);
+    await recordHandoverOutcome(q.id, { kind: "failed", retryable: true, step: null, error: "in_progress", message: "running" }, plus(T0, 1));
+    const r = await row(q.id);
+    expect(r.status).toBe("started");
+    expect(r.handover_attempts).toBe(0);
+    expect(r.handover_error).toBeNull();
+    expect(alerts()).toHaveLength(0);
+  });
+});
+
+describe("claim errors (review R2)", () => {
+  it("a quote whose body can't be built fails once, not retryable, with one alert, even with two instances", async () => {
+    const { q } = await scheduled({ billing: null });
+    const f = fakeFetch(() => json(200, STARTED));
+    await Promise.all([runHandoverJobs(T0, f as unknown as typeof fetch), runHandoverJobs(T0, f as unknown as typeof fetch)]);
+    const r = await row(q.id);
+    expect(r.status).toBe("handover_failed");
+    expect(r.handover_attempts).toBe(1);
+    expect(r.handover_next_at).toBeNull();
+    expect(r.handover_claimed_at).toBeNull();
+    expect(r.handover_error).toMatchObject({ error: "invalid_quote", retryable: false });
+    expect(alerts()).toHaveLength(1);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("a passing database error during the claim leaves the quote scheduled for the next tick", async () => {
+    const { q } = await scheduled();
+    rep.fail = 1;
+    const f = fakeFetch(() => json(200, STARTED));
+    expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(0);
+    let r = await row(q.id);
+    expect(r.status).toBe("scheduled");
+    expect(r.handover_attempts).toBe(0);
+    expect(r.handover_claimed_at).toBeNull();
+    expect(r.handover_body).toBeNull();
+    expect(alerts()).toHaveLength(0);
+    expect(await runHandoverJobs(plus(T0, 1), f as unknown as typeof fetch)).toBe(1);
+    r = await row(q.id);
+    expect(r.status).toBe("started");
+  });
+});
+
+describe("past start date backstop (review R3)", () => {
+  it("a scheduled quote whose start date has passed is sent with today's date", async () => {
+    const { q } = await scheduled({ start_date: new Date("2027-01-01T00:00:00Z") });
+    const c = await claimHandover(q.id, T0);
+    expect(JSON.parse(c!.handover_body!).start_date).toBe("2027-01-04");
   });
 });

@@ -11,7 +11,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("@/lib/commerce", async (orig) => ({ ...(await orig<object>()), stripe: () => fake, stripeEnabled: true }));
 
 import { sql } from "@/lib/db";
-import { AUTOPAY_CONSENT_TEXT } from "@/lib/leadToClient";
+import { AUTOPAY_CONSENT_TEXT, todayEt, ymd } from "@/lib/leadToClient";
 import { cardHooks, finishCardSetup, startCardSetup } from "@/lib/leadToClientCard";
 import type { SalesQuote } from "@/lib/salesQuotes";
 import { GET as cardGet } from "@/app/api/quote/card/route";
@@ -121,6 +121,26 @@ describe("finishCardSetup", () => {
 
     expect(await finishCardSetup(q.id, "cs_test_abc")).toBe("already");
     expect(onScheduled).toHaveBeenCalledTimes(1);
+  });
+
+  it("a start date that passed before the card was saved moves to today ET (review R3)", async () => {
+    const { q } = await signedLc({ stripe_customer: "cus_x", start_date: new Date("2026-01-05T00:00:00Z") });
+    fake.checkout.sessions.retrieve.mockResolvedValue(session(q));
+    expect(await finishCardSetup(q.id, "cs_test_abc")).toBe("scheduled");
+    const row = await statusOf(q.id);
+    expect(row.status).toBe("scheduled");
+    expect(ymd(new Date(row.start_date!))).toBe(todayEt());
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${q.lead_id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringContaining(`start date moved from 2026-01-05 to ${todayEt()}`));
+  });
+
+  it("a start date still ahead is left alone", async () => {
+    const { q } = await signedLc({ stripe_customer: "cus_x", start_date: new Date("2099-01-05T00:00:00Z") });
+    fake.checkout.sessions.retrieve.mockResolvedValue(session(q));
+    expect(await finishCardSetup(q.id, "cs_test_abc")).toBe("scheduled");
+    expect(ymd(new Date((await statusOf(q.id)).start_date!))).toBe("2099-01-05");
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${q.lead_id}`;
+    expect(ev.map((e) => e.detail).join("\n")).not.toContain("start date moved");
   });
 
   const bad: [string, (q: SalesQuote) => unknown][] = [

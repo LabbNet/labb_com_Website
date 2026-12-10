@@ -62,11 +62,16 @@ export function handoverLines(items: QuoteItem[]): HandoverLine[] {
 const last10 = (s: string | null | undefined) => (s || "").replace(/\D/g, "").slice(-10);
 const place = (a: Address): Place => ({ address: a.address1, address2: a.address2 ?? "", city: a.city, state: a.state, zip: a.zip });
 
+/** The quote's own data can't make a handover body (no billing record, start date or lead). Staff must fix it. */
+export class InvalidQuote extends Error {
+  override name = "InvalidQuote";
+}
+
 /** The C3 body for a scheduled quote. Owner is the lead's contact (A9). */
 export function buildHandoverBody(q: SalesQuote, items: QuoteItem[], lead: LeadRow, repEmail: string): HandoverBody {
   const b = q.billing;
-  if (!b) throw new Error(`Quote ${q.id} has no billing record`);
-  if (!q.start_date) throw new Error(`Quote ${q.id} has no start date`);
+  if (!b) throw new InvalidQuote(`Quote ${q.id} has no billing record`);
+  if (!q.start_date) throw new InvalidQuote(`Quote ${q.id} has no start date`);
   const [first, ...rest] = (q.signed_name || "").trim().split(/\s+/);
   const phone = last10(b.phone);
   const agent = (q as SalesQuote & { signed_agent?: string | null }).signed_agent ?? null;
