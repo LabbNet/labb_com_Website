@@ -291,8 +291,63 @@ describe("claim errors (review R2)", () => {
 
 describe("past start date backstop (review R3)", () => {
   it("a scheduled quote whose start date has passed is sent with today's date", async () => {
-    const { q } = await scheduled({ start_date: new Date("2027-01-01T00:00:00Z") });
+    const { q, lead } = await scheduled({ start_date: new Date("2027-01-01T00:00:00Z") });
     const c = await claimHandover(q.id, T0);
     expect(JSON.parse(c!.handover_body!).start_date).toBe("2027-01-04");
+    // The stored date moves with the body, so the quote, admin and the billing system agree (review LC-5 #1).
+    expect((await row(q.id)).start_date).toEqual(new Date("2027-01-04T00:00:00Z"));
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/start date moved from 2027-01-01 to 2027-01-04/));
+  });
+  it("a quote sent on its own start date keeps its date and logs no move", async () => {
+    const { q, lead } = await scheduled();
+    await claimHandover(q.id, T0);
+    expect((await row(q.id)).start_date).toEqual(new Date("2027-01-04T00:00:00Z"));
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).not.toContainEqual(expect.stringMatching(/start date moved/));
+  });
+});
+
+describe("overdue scheduled quotes (review LC-5 #2)", () => {
+  const DAY2 = new Date("2027-01-05T05:05:00Z"); // 00:05 ET the day after the start date
+  const overdue = () => mail.sendMail.mock.calls.filter((c) => /overdue/i.test(String(c[1])));
+  it("a claim error that never clears alerts staff once, a day after the start date", async () => {
+    const { q } = await scheduled();
+    rep.fail = 1000;
+    const f = fakeFetch(() => json(200, STARTED));
+    await runHandoverJobs(T0, f as unknown as typeof fetch);
+    expect(overdue()).toHaveLength(0); // the start date itself: not overdue yet
+    await Promise.all([runHandoverJobs(DAY2, f as unknown as typeof fetch), runHandoverJobs(DAY2, f as unknown as typeof fetch)]);
+    await runHandoverJobs(plus(DAY2, 60 * 24), f as unknown as typeof fetch);
+    expect(overdue()).toHaveLength(1);
+    expect(overdue()[0][0]).toContain("onboarding@example.test");
+    for (const part of [overdue()[0][1], overdue()[0][2], overdue()[0][3]]) expect(String(part)).not.toMatch(/freddy/i);
+    const r = await row(q.id);
+    expect(r.status).toBe("scheduled");
+    expect(r.handover_alerted_at).not.toBeNull();
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("alerts the rep and onboarding when the billing link isn't configured", async () => {
+    await scheduled();
+    delete process.env.FREDDY_ONBOARDING_SECRET;
+    const f = fakeFetch(() => json(200, STARTED));
+    expect(await runHandoverJobs(DAY2, f as unknown as typeof fetch)).toBe(0);
+    expect(overdue()).toHaveLength(1);
+    expect(overdue()[0][0]).toEqual(expect.arrayContaining(["onboarding@example.test", "rep@example.test"]));
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("a quote the sender missed but sends the next day is not called overdue", async () => {
+    const { q } = await scheduled();
+    const f = fakeFetch(() => json(200, STARTED));
+    expect(await runHandoverJobs(DAY2, f as unknown as typeof fetch)).toBe(1);
+    expect((await row(q.id)).status).toBe("started");
+    expect(overdue()).toHaveLength(0);
+  });
+  it("leaves failed, started and checkout quotes alone", async () => {
+    await scheduled({ status: "handover_failed", handover_next_at: new Date("2027-02-01T00:00:00Z") });
+    await scheduled({ status: "started" });
+    await scheduled({ status: "signed", flow: "checkout" });
+    await runHandoverJobs(DAY2, fakeFetch(() => json(200, STARTED)) as unknown as typeof fetch);
+    expect(overdue()).toHaveLength(0);
   });
 });
