@@ -3,7 +3,7 @@ import "server-only";
 // hands a quote to Labb's billing system on its start date, with backoff and staff alerts.
 // Client-facing text says "Labb", never the billing system's name; staff alerts scrub it too (forwarded).
 import { sql } from "@/lib/db";
-import { buildHandoverBody, nextRetryAt, postHandover, shouldAlert, type HandoverOutcome } from "@/lib/handover";
+import { buildHandoverBody, InvalidQuote, nextRetryAt, postHandover, shouldAlert, type HandoverOutcome } from "@/lib/handover";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { freddyConfig, todayEt, validStartDate, ymd } from "@/lib/leadToClient";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
@@ -16,22 +16,26 @@ export const startDateLink = (token: string) => `${quoteUrl(token)}?start=1#star
 
 const longDate = (d: Date) => new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-/** Confirmation sent to the lead once their card is saved and the quote is scheduled. */
-export function scheduledEmail(q: SalesQuote, lead: LeadRow): { subject: string; html: string; text: string } {
+/**
+ * Confirmation sent to the lead once their card is saved and the quote is scheduled. The lead can move
+ * the date online until the day before it (clientCanChangeStart), so the link is left out on the day.
+ */
+export function scheduledEmail(q: SalesQuote, lead: LeadRow, now: Date = new Date()): { subject: string; html: string; text: string } {
   const date = q.start_date ? longDate(q.start_date) : "your start date";
   const term = termInfo(q.saas_term);
   const link = startDateLink(q.token);
+  const changeable = !!q.start_date && ymd(new Date(q.start_date)) > todayEt(now);
   const subject = `Your Labb account starts ${date}`;
   const paras = [
     `Hi ${lead.first_name || "there"},`,
     `Thank you for signing quote ${quoteNumber(q)}. Your card is saved. Nothing was charged.`,
     `Your Labb account starts on ${date}. That day we set up your account and email your login. From then on your card on file is billed: software billed ${term.value}, and equipment when it ships, with shipping at standard UPS rates. Taxes are added where they apply.`,
-    `Need a different start date? You can change it until ${date}: ${link}`,
+    ...(changeable ? [`Need a different start date? You can change it until the day before ${date}: ${link}`] : []),
   ];
   const html = emailLayout(
     "Your card is saved",
     paras.map((p) => `<p>${esc(p)}</p>`).join(""),
-    { href: link, label: "Change your start date" },
+    changeable ? { href: link, label: "Change your start date" } : undefined,
   );
   return { subject, html, text: paras.join("\n\n") };
 }
@@ -51,22 +55,35 @@ const dueWhere = (db: Db, now: Date) => db`flow = 'lead-to-client' and (
  * Claims a due quote for this instance. The conditional UPDATE is the only guard: during a deploy two
  * instances run the sender, and only one gets the row. The first claim also stores the body, in the
  * same transaction; every later send posts that stored string unchanged (contract A5).
+ * A start date already gone (a late card save) is sent as today (ET): the account can't start earlier.
+ * Throws InvalidQuote, with the claim kept, when the quote's data can't make a body; any other error
+ * rolls the claim back so the next tick tries again.
  */
 export async function claimHandover(quoteId: string, now: Date): Promise<SalesQuote | null> {
   const id = /^\d+$/.test(quoteId) ? quoteId : "0";
-  return sql().begin(async (tx) => {
+  const r = await sql().begin(async (tx) => {
     const [q] = await tx<SalesQuote[]>`update sales_quotes set handover_claimed_at = ${now}
       where id = ${id} and ${dueWhere(tx as unknown as Db, now)} returning *`;
     if (!q) return null;
     if (q.handover_body) return q;
     const items = await tx<QuoteItem[]>`select * from sales_quote_items where quote_id = ${q.id} order by sort, id`;
     const [lead] = await tx<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
-    if (!lead) throw new Error(`Quote ${q.id} has no lead`);
+    if (!lead) return new InvalidQuote(`Quote ${q.id} has no lead`);
     const rep = await repFor(q);
-    const body = JSON.stringify(buildHandoverBody(q, items, lead, rep?.email || "info@labb.com"));
+    const today = todayEt(now);
+    const start = q.start_date && ymd(new Date(q.start_date)) < today ? new Date(`${today}T00:00:00Z`) : q.start_date;
+    let body: string;
+    try {
+      body = JSON.stringify(buildHandoverBody({ ...q, start_date: start }, items, lead, rep?.email || "info@labb.com"));
+    } catch (e) {
+      if (e instanceof InvalidQuote) return e; // commit the claim: only this instance records the failure
+      throw e;
+    }
     await tx`update sales_quotes set handover_body = ${body} where id = ${q.id}`;
     return { ...q, handover_body: body };
   });
+  if (r instanceof InvalidQuote) throw r;
+  return r;
 }
 
 const scrub = (s: string) => s.replace(/freddy/gi, "the billing system");
@@ -109,15 +126,16 @@ export async function recordHandoverOutcome(quoteId: string, o: HandoverOutcome,
     return;
   }
   const err = { step: o.step, error: o.error, message: o.message, retryable: o.retryable };
+  // A late failure (another instance's in_progress answer, say) never overwrites a quote that started.
   const [a] = await db<{ handover_attempts: number }[]>`update sales_quotes set handover_attempts = handover_attempts + 1
-    where id = ${quoteId} returning handover_attempts`;
+    where id = ${quoteId} and status in ('scheduled', 'handover_failed') returning handover_attempts`;
   if (!a) return;
   const attempts = a.handover_attempts;
   const next = o.retryable ? nextRetryAt(attempts, now) : null;
   const exhausted = o.retryable && next === null;
   const [q] = await db<SalesQuote[]>`update sales_quotes set status = 'handover_failed', handover_error = ${db.json(err)},
       handover_next_at = ${next}, handover_claimed_at = null, updated_at = now()
-    where id = ${quoteId} returning *`;
+    where id = ${quoteId} and status in ('scheduled', 'handover_failed') returning *`;
   if (!q || !shouldAlert(attempts, o.retryable, exhausted)) return;
   const [lead] = await db<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
   if (!lead) return;
@@ -136,21 +154,28 @@ export async function runHandoverJobs(now: Date = new Date(), fetchImpl: typeof 
   if (!freddyConfig()) return 0;
   const db = sql();
   const due = await db<{ id: string }[]>`select id::text from sales_quotes where ${dueWhere(db, now)} order by start_date, id limit 20`;
+  // `now` picks what is due; each claim and outcome uses the time it really happens (now plus the time the
+  // tick has run), so a long tick neither makes its own claims look stale nor writes a backoff in the past.
+  const started = Date.now();
+  const at = () => new Date(now.getTime() + (Date.now() - started));
   let posted = 0;
   for (const { id } of due) {
     let q: SalesQuote | null;
     try {
-      q = await claimHandover(id, now);
+      q = await claimHandover(id, at());
     } catch (e) {
-      // The body couldn't be built (missing billing or start date). Staff fix it; it won't post as is.
       console.error("[handover] claim", id, e);
-      await recordHandoverOutcome(id, { kind: "failed", retryable: false, step: null, error: "invalid_quote", message: e instanceof Error ? e.message : "The handover body couldn't be built" }, now);
+      // The quote's own data can't make a body (missing billing or start date). Staff fix it; it won't
+      // post as is. Any other error (a passing database error) is left for the next tick.
+      if (e instanceof InvalidQuote) {
+        await recordHandoverOutcome(id, { kind: "failed", retryable: false, step: null, error: "invalid_quote", message: e.message }, at());
+      }
       continue;
     }
     if (!q?.handover_body) continue;
     posted++;
     const o = await postHandover(id, q.handover_body, fetchImpl);
-    await recordHandoverOutcome(id, o, now);
+    await recordHandoverOutcome(id, o, at());
   }
   return posted;
 }
@@ -205,7 +230,7 @@ export async function changeStartDate(
   if (!client) {
     const [lead] = await db<LeadRow[]>`select * from leads where id = ${u.lead_id}`;
     if (lead) {
-      const m = scheduledEmail(u, lead);
+      const m = scheduledEmail(u, lead, now);
       await sendMail(u.billing?.email || lead.email, m.subject, m.html, m.text).catch((e) => console.error("[quote] start date email", e));
     }
   }

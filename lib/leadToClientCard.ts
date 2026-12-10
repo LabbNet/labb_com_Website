@@ -7,7 +7,7 @@ import { stripe } from "@/lib/commerce";
 import { sql } from "@/lib/db";
 import { scheduledEmail } from "@/lib/handoverJobs";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
-import { AUTOPAY_CONSENT_TEXT, LC_KIND, ymd } from "@/lib/leadToClient";
+import { AUTOPAY_CONSENT_TEXT, LC_KIND, todayEt, ymd } from "@/lib/leadToClient";
 import { esc, sendMail } from "@/lib/mail";
 import { getQuote, notifyRep, quoteNumber, type SalesQuote } from "@/lib/salesQuotes";
 import { absoluteUrl } from "@/lib/site";
@@ -93,12 +93,21 @@ export async function finishCardSetup(quoteId: string, sessionId: string): Promi
     !!pm;
   if (!ok) return "rejected";
 
-  const [row] = await db<{ id: string }[]>`update sales_quotes set status = 'scheduled', stripe_payment_method = ${pm},
-      card_session = ${s.id}, updated_at = now()
-    where id = ${q.id} and status = 'signed' and flow = 'lead-to-client' returning id`;
+  // A card saved after the start date passed (the lead left the Stripe page open) starts today (ET),
+  // never on a day already gone. onScheduled reads the row afterwards, so the email has the new date.
+  const today = todayEt();
+  const [row] = await db<{ id: string; start_date: Date | null }[]>`update sales_quotes set status = 'scheduled', stripe_payment_method = ${pm},
+      card_session = ${s.id}, start_date = greatest(start_date, ${today}::date), updated_at = now()
+    where id = ${q.id} and status = 'signed' and flow = 'lead-to-client' returning id, start_date`;
   if (!row) {
     const [now] = await db<{ status: string }[]>`select status from sales_quotes where id = ${q.id}`;
     return ["scheduled", "started", "handover_failed"].includes(now?.status ?? "") ? "already" : "rejected";
+  }
+  const before = q.start_date ? ymd(new Date(q.start_date)) : "none";
+  const after = row.start_date ? ymd(new Date(row.start_date)) : "none";
+  if (before !== after) {
+    await logLeadEvent(q.lead_id, "quote", `Quote ${quoteNumber(q)}: start date moved from ${before} to ${after} (the date had passed before the card was saved)`, null)
+      .catch((e) => console.error("[quote] start date event", e));
   }
   try {
     await cardHooks.onScheduled(String(q.id));

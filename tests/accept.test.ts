@@ -203,7 +203,7 @@ describe("action=card", () => {
 describe("scheduledEmail", () => {
   it("names the start date, says nothing was charged and links to change the date", async () => {
     const { q, lead } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z"), saas_term: "quarterly" });
-    const m = scheduledEmail(q, lead);
+    const m = scheduledEmail(q, lead, new Date("2026-12-09T15:00:00Z"));
     for (const part of [m.text, m.html]) {
       expect(part).toContain("January 4, 2027");
       expect(part).toContain("Nothing was charged");
@@ -212,6 +212,14 @@ describe("scheduledEmail", () => {
     }
     expect(m.subject).toContain("January 4, 2027");
     expect(startDateLink(q.token)).toBe(`${quoteUrl(q.token)}?start=1#start`);
+    // The lead can't move the date on the start day itself (review R4).
+    expect(m.text).toContain("until the day before January 4, 2027");
+  });
+
+  it("offers no change link when the start date is today", async () => {
+    const { q, lead } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date(`${todayEt()}T00:00:00Z`) });
+    const m = scheduledEmail(q, lead);
+    for (const part of [m.text, m.html]) expect(part).not.toContain(startDateLink(q.token));
   });
 });
 
