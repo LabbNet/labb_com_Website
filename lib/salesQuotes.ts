@@ -858,8 +858,16 @@ export async function setQuantities(q: SalesQuote, items: QuoteItem[], qty: Reco
   return changed;
 }
 
+/**
+ * Whether labb.com takes payment for this quote (Checkout, Pay now link, pay reminders, markPaid).
+ * Lead-to-client quotes are never charged here: the card is saved and billing runs elsewhere. Quotes
+ * signed before the flow column existed (null) are checkout quotes.
+ */
+export const isCheckoutFlow = (q: Pick<SalesQuote, "flow">) => q.flow !== "lead-to-client";
+
 // Stripe Checkout for what's due at acceptance (one-time items plus the first month of software).
 export async function quoteCheckout(q: SalesQuote, items: QuoteItem[], lead: LeadRow) {
+  if (!isCheckoutFlow(q)) throw new Error("Not a checkout quote");
   const { stripe } = await import("@/lib/commerce");
   const term = termInfo(q.saas_term);
   const live = items.filter((i) => !i.excluded && i.billing !== "invoiced" && i.qty > 0 && i.unit_cents > 0);
@@ -931,7 +939,7 @@ export async function quoteSubscriptionEvent(subscriptionId: string, kind: "rene
 export async function markPaid(quoteId: string, cents: number, session: string | null) {
   const db = sql();
   const [q] = await db<SalesQuote[]>`update sales_quotes set status = 'paid', paid_at = now(), paid_cents = ${cents}, stripe_session = coalesce(${session}, stripe_session), updated_at = now()
-    where id = ${quoteId} and status <> 'paid' returning *`;
+    where id = ${quoteId} and status <> 'paid' and coalesce(flow, 'checkout') = 'checkout' returning *`;
   if (!q) return;
   const [lead] = await db<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
   await db`update leads set status = 'won', updated_at = now() where id = ${q.lead_id} and status not in ('existing-client')`;
@@ -956,10 +964,12 @@ export async function runQuotePayJobs() {
     const due = await db<{ id: string; token: string; pay_reminders: number }[]>`
       select id, token, pay_reminders from sales_quotes
       where status = 'signed' and paid_at is null and payment_mode = 'labb-card' and signed_at is not null and pay_reminders < 2
+        and coalesce(flow, 'checkout') = 'checkout'
         and ((pay_reminders = 0 and signed_at < now() - interval '30 minutes') or (pay_reminders = 1 and pay_reminded_at < now() - interval '2 days'))`;
     for (const d of due) {
       const claimed = await db`update sales_quotes set pay_reminders = pay_reminders + 1, pay_reminded_at = now()
-        where id = ${d.id} and pay_reminders = ${d.pay_reminders} and status = 'signed' and paid_at is null returning id`;
+        where id = ${d.id} and pay_reminders = ${d.pay_reminders} and status = 'signed' and paid_at is null
+          and coalesce(flow, 'checkout') = 'checkout' returning id`;
       if (!claimed.length) continue;
       const data = await getQuoteByToken(d.token);
       if (!data) continue;
