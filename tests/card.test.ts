@@ -73,7 +73,8 @@ describe("startCardSetup", () => {
       phone: "(501) 555-0100",
       metadata: { kind: "lead-to-client", quoteId: String(q.id), leadId: String(lead.id) },
     });
-    expect(opts).toEqual({ idempotencyKey: `lc-customer-${q.id}` });
+    // Keyed on the random token, so two databases sharing one Stripe account never collide on quote ids.
+    expect(opts).toEqual({ idempotencyKey: `lc-customer-${q.token}` });
     expect((await statusOf(q.id)).stripe_customer).toBe("cus_x");
   });
 

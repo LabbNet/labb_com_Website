@@ -59,6 +59,15 @@ describe("quote page, lead to client", () => {
     expect(html).not.toContain("Pay now");
   });
 
+  it("the card-saved banner follows the quote's status, not ?scheduled=1", async () => {
+    const signed = await render({ status: "signed", flow: "lead-to-client", signed_at: new Date() }, { scheduled: "1" });
+    expect(signed).toContain("Save your card");
+    expect(signed).not.toContain("Your card is saved");
+    const started = await render({ status: "started", flow: "lead-to-client" }, { scheduled: "1" });
+    expect(started).toContain("Your Labb account is set up.");
+    expect(started).not.toContain("Your card is saved");
+  });
+
   it("shows the card error after a failed card step", async () => {
     const html = await render({ status: "signed", flow: "lead-to-client", signed_at: new Date() }, { signed: "1", e: "card" });
     expect(html).toContain("The card wasn&#x27;t saved. Try again.");

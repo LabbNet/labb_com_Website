@@ -175,6 +175,22 @@ describe("action=card", () => {
     const { q } = await sentQuote({ status: "signed", flow: "lead-to-client" });
     expect(await post({ token: q.token, action: "card" })).toBe(CHECKOUT);
   });
+  it("moves a start date that has passed to today (ET) and logs it", async () => {
+    const past = addDays(todayEt(), -6);
+    const { q, lead } = await sentQuote({ status: "signed", flow: "lead-to-client", start_date: new Date(`${past}T00:00:00Z`) });
+    expect(await post({ token: q.token, action: "card" })).toBe(CHECKOUT);
+    expect((await row(q.id)).start_date!.toISOString().slice(0, 10)).toBe(todayEt());
+    expect(fakes.startCardSetup.mock.calls[0][0].start_date.toISOString().slice(0, 10)).toBe(todayEt());
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(new RegExp(`start date moved from ${past} to ${todayEt()}`)));
+  });
+  it("keeps a start date of today or later", async () => {
+    const later = addDays(todayEt(), 3);
+    const { q, lead } = await sentQuote({ status: "signed", flow: "lead-to-client", start_date: new Date(`${later}T00:00:00Z`) });
+    expect(await post({ token: q.token, action: "card" })).toBe(CHECKOUT);
+    expect((await row(q.id)).start_date!.toISOString().slice(0, 10)).toBe(later);
+    expect(await sql()`select 1 from lead_events where lead_id = ${lead.id}`).toHaveLength(0);
+  });
   it("does nothing for a scheduled or a checkout-flow quote", async () => {
     const a = await sentQuote({ status: "scheduled", flow: "lead-to-client" });
     expect(await post({ token: a.q.token, action: "card" })).toBe(`/quote/${a.q.token}?open=1`);
@@ -209,6 +225,7 @@ describe("newFlowCopy", () => {
     expect(out).not.toContain("{{shipping_total}}");
     expect(out).toContain("Standard UPS rates");
     expect(out).not.toContain("{{due_today}}");
+    expect(out).not.toContain("after the first month");
   });
 
   it("handles the station template's phrases (migrations 053/056 and renderQuote's shipping sentence)", () => {

@@ -6,7 +6,7 @@ import { clientIp, field, go } from "@/lib/http";
 import { leadName, logLeadEvent } from "@/lib/leads";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
 import { sendOnboarding } from "@/lib/onboardingPdf";
-import { AUTOPAY_CONSENT_TEXT, todayEt, usesHandoverFlow, validStartDate } from "@/lib/leadToClient";
+import { AUTOPAY_CONSENT_TEXT, todayEt, usesHandoverFlow, validStartDate, ymd } from "@/lib/leadToClient";
 import { startCardSetup } from "@/lib/leadToClientCard";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import {
@@ -89,6 +89,14 @@ export async function POST(req: Request) {
   // Lead to client: save the card for a signed quote whose card step didn't finish.
   if (action === "card") {
     if (q.status !== "signed" || q.flow !== "lead-to-client") return go(req, `${page}?open=1`);
+    // A lead coming back after their start date passed starts today (ET) instead of a day already gone.
+    const today = todayEt();
+    const [moved] = await sql()<{ start_date: Date }[]>`update sales_quotes set start_date = ${today}::date, updated_at = now()
+      where id = ${q.id} and status = 'signed' and flow = 'lead-to-client' and start_date < ${today}::date returning start_date`;
+    if (moved) {
+      await logLeadEvent(q.lead_id, "quote", `Quote ${quoteNumber(q)}: start date moved from ${q.start_date ? ymd(new Date(q.start_date)) : "none"} to ${today} (the date had passed before the card was saved)`, null);
+      q.start_date = moved.start_date;
+    }
     try { return Response.redirect(await startCardSetup(q, lead), 303); } catch (e) { console.error("[quote] card setup", e); return go(req, `${page}?signed=1&e=card`); }
   }
 

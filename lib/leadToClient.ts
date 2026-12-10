@@ -119,6 +119,7 @@ export function newFlowCopy(html: string): string {
     .replace(/\s*<tr>\s*<td>\s*Tax\s*<\/td>\s*<td class="num">\s*Added at checkout\s*<\/td>\s*<\/tr>/gi, "")
     .replace(/(<td>\s*Shipping\s*<\/td>\s*<td class="num">)\s*Added at checkout\s*(<\/td>)/gi, `$1${NEW_FLOW_SHIPPING}$2`)
     .replace(/\{\{\s*shipping_total\s*\}\}/g, NEW_FLOW_SHIPPING)
+    .replace(/Software is billed monthly after the first month\.?\s*/g, "")
     .replace(/Shipping on test kits is \$[\d.]+ per box of 25\.?\s*/g, "")
     .replace(/Shipping is \$[\d.]+ per box of 25 test kits and is included in the total\.?\s*/g, "")
     .replace(/Shipping and applicable taxes are shown separately\.?\s*/g, "")

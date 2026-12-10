@@ -71,7 +71,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
           </div>
         ) : (
           <>
-            {handover && (q.status === "scheduled" || sp.scheduled === "1") ? (
+            {handover && q.status === "scheduled" ? (
               <div className="qp-banner ok"><strong>Your card is saved and nothing was charged.</strong> Your Labb account starts on {startDay || "your start date"}.</div>
             ) : handover && q.status === "started" ? (
               <div className="qp-banner ok"><strong>Your Labb account is set up.</strong> Check your email for your login.</div>

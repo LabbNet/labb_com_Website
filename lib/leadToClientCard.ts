@@ -44,7 +44,8 @@ export async function startCardSetup(q: SalesQuote, lead: LeadRow): Promise<stri
         ...(q.billing?.phone ? { phone: q.billing.phone } : {}),
         metadata: meta,
       },
-      { idempotencyKey: `lc-customer-${q.id}` },
+      // Keyed on the random token: quote ids repeat across databases that share one Stripe account.
+      { idempotencyKey: `lc-customer-${q.token}` },
     );
     customer = c.id;
     await sql()`update sales_quotes set stripe_customer = ${customer}, updated_at = now() where id = ${q.id} and stripe_customer is null`;

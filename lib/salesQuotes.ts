@@ -6,7 +6,7 @@ import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { absoluteUrl } from "@/lib/site";
 import { kits, type Kit } from "@/lib/kits";
 import { kitFor } from "@/lib/cppPricing";
-import { isNewFlowQuote, newFlowCopy } from "@/lib/leadToClient";
+import { isNewFlowQuote, NEW_FLOW_BILLING_NOTE, newFlowCopy } from "@/lib/leadToClient";
 
 // ---- Labb sales quotes ----
 // A rep builds a quote for a lead (clinic, employer or custom) from an HTML template and the price list,
@@ -774,7 +774,10 @@ export async function quoteEmailDraft(quoteId: string) {
     `Hi ${lead.first_name || "there"},`,
     `${rep.name} has prepared your quote: ${q.title} (${quoteNumber(q)}).`,
     ...(growthNote(String(lead.segment || ""), q.kind) ? [`Labb is built to help ${lead.segment === "tpa" ? "TPAs" : "clinics and collection sites"} grow: more services to offer from one platform, your logo on every result form, and a branded login for your clients.`] : []),
-    `Open it to review the details. You can change the number of test kits, readers and other items before you accept, then sign and complete your order online. Due at acceptance: ${money(t.dueToday)}${t.monthly ? ", including the first month of software" : ""}. Lab services are billed later, only as used.`,
+    // New-flow quotes (contract O4) charge nothing at signing, so they never say "Due at acceptance".
+    isNewFlowQuote(q)
+      ? `Open it to review the details. You can change the number of test kits, readers and other items before you accept, then sign online. ${NEW_FLOW_BILLING_NOTE} Lab services are billed later, only as used.`
+      : `Open it to review the details. You can change the number of test kits, readers and other items before you accept, then sign and complete your order online. Due at acceptance: ${money(t.dueToday)}${t.monthly ? ", including the first month of software" : ""}. Lab services are billed later, only as used.`,
     ...(q.member_id ? [`${from} is a Labb Authorized Channel Partner.${rep.phone ? ` Reach ${rep.name} at ${rep.phone}.` : ""}`] : []),
     `This quote is valid until ${fmtDay(expires)}. Questions? Just reply to this email.`,
     `${rep.name}\n${from}`,
@@ -811,7 +814,7 @@ export async function sendQuote(quoteId: string, by: { id: string; name: string 
   // Sending a quote moves the lead to Quote sent (a won lead or an existing client keeps its status).
   await db`update leads set status = 'quote-sent', updated_at = now() where id = ${q.lead_id} and status not in ('won', 'existing-client', 'quote-sent')`;
   await snapshot(String(q.id), by.id, null, "Approved and sent");
-  await logLeadEvent(q.lead_id, "quote", `Quote ${quoteNumber(q)} approved and emailed to ${lead.email} (due at acceptance ${money(t.dueToday)})`, by);
+  await logLeadEvent(q.lead_id, "quote", `Quote ${quoteNumber(q)} approved and emailed to ${lead.email} (${isNewFlowQuote(q) ? "nothing is charged today; card on file billed from the start date" : `due at acceptance ${money(t.dueToday)}`})`, by);
   return lead.email;
 }
 
