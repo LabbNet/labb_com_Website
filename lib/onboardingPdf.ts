@@ -93,7 +93,6 @@ export async function onboardingPdf(q: SalesQuote, allItems: QuoteItem[], lead: 
 
   const items = allItems.filter((i) => !i.excluded);
   const t = totals(items, q.saas_term, shipRate(q));
-  const paid = q.paid_at || q.status === "paid";
   const mode = PAYMENT_MODES.find((m) => m.value === q.payment_mode)?.label || q.payment_mode;
 
   s.heading("Client");
@@ -182,8 +181,7 @@ export async function onboardingPdf(q: SalesQuote, allItems: QuoteItem[], lead: 
   s.heading("Payment");
   s.pairs([
     ["Payment method", mode],
-    ["Due at acceptance", money(t.dueToday)],
-    ["Payment status", !t.dueToday ? "Nothing due at acceptance" : paid ? `Paid ${money(q.paid_cents || 0)} on ${fmt(q.paid_at)}` : q.payment_mode === "labb-card" ? "Awaiting card payment" : q.payment_mode === "partner" ? "Billed by the CPP member" : "Labb to invoice"],
+    ...paymentRows(q, t),
     ["Software billing", t.monthly ? `${termInfo(q.saas_term).value}, ${money(t.saas)} per ${termInfo(q.saas_term).period}` : "No software on this order"],
   ]);
 
@@ -210,6 +208,32 @@ export async function onboardingPdf(q: SalesQuote, allItems: QuoteItem[], lead: 
     s.y -= 16;
   }
   return doc.save();
+}
+
+/**
+ * The sheet's payment rows. Lead-to-client quotes are never charged at signing, so they never read as
+ * due or awaiting payment; their status follows the account setup instead.
+ */
+export function paymentRows(q: SalesQuote, t: ReturnType<typeof totals>): [string, string][] {
+  if (q.flow === "lead-to-client") {
+    // A date column is UTC midnight: format it in UTC so it isn't shown as the day before in ET.
+    const start = q.start_date ? new Date(q.start_date).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "the start date";
+    const status: Record<string, string> = {
+      signed: "Signed. The client is saving a card; nothing is charged until the start date.",
+      scheduled: `Card saved for autopay. Account setup and billing start ${start}.`,
+      started: `Account set up. Billed by autopay from ${start}.`,
+      handover_failed: "Account setup failed. See the quote in admin.",
+    };
+    return [
+      ["Charged at signing", "Nothing was charged at signing. The card is saved for autopay."],
+      ["Payment status", status[q.status] ?? "See the quote in admin."],
+    ];
+  }
+  const paid = q.paid_at || q.status === "paid";
+  return [
+    ["Due at acceptance", money(t.dueToday)],
+    ["Payment status", !t.dueToday ? "Nothing due at acceptance" : paid ? `Paid ${money(q.paid_cents || 0)} on ${fmt(q.paid_at)}` : q.payment_mode === "labb-card" ? "Awaiting card payment" : q.payment_mode === "partner" ? "Billed by the CPP member" : "Labb to invoice"],
+  ];
 }
 
 export async function onboardingEmails() {
