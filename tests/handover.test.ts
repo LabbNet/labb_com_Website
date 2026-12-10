@@ -27,7 +27,7 @@ afterEach(() => {
 const addr = { address1: "1 Main St", city: "Little Rock", state: "AR", zip: "72201" };
 const quote = (over: Partial<SalesQuote> = {}) =>
   ({
-    id: "812", lead_id: "4410", status: "scheduled", flow: "lead-to-client", saas_term: "quarterly", price_level: "over100",
+    id: "812", lead_id: "4410", created_at: new Date("2026-12-09T14:00:00Z"), status: "scheduled", flow: "lead-to-client", saas_term: "quarterly", price_level: "over100",
     start_date: new Date("2027-01-04T00:00:00Z"), signed_name: "Ann Lee", signed_ip: "203.0.113.5", signed_agent: "TestBrowser/1.0",
     billing: { email: "billing@acme.test", phone: "+1 (501) 555-0100", bill: addr, ship: null },
     stripe_customer: "cus_test1", stripe_payment_method: "pm_test1",
@@ -54,7 +54,7 @@ describe("buildHandoverBody (golden, contract C3)", () => {
   it("matches the C3 example", () => {
     const place = { address: "1 Main St", address2: "", city: "Little Rock", state: "AR", zip: "72201" };
     expect(body).toEqual({
-      quote_id: 812, lead_id: 4410, start_date: "2027-01-04",
+      quote_id: 812, quote_number: "Q-2026-1012", lead_id: 4410, start_date: "2027-01-04",
       company: "Acme Clinic", phone: "5015550100",
       bill_to: place, ship_to: place,
       owner: { first_name: "Ann", last_name: "Lee", email: "ann@acme.test", phone: "5015550100" },
@@ -77,7 +77,7 @@ describe("buildHandoverBody (golden, contract C3)", () => {
   it("has exactly the contract's keys at every level", () => {
     const j = JSON.parse(JSON.stringify(body));
     expect(keys(j)).toEqual(keys({
-      quote_id: 0, lead_id: 0, start_date: 0, company: 0, phone: 0, bill_to: 0, ship_to: 0, owner: 0, rep_email: 0, lines: 0,
+      quote_id: 0, quote_number: 0, lead_id: 0, start_date: 0, company: 0, phone: 0, bill_to: 0, ship_to: 0, owner: 0, rep_email: 0, lines: 0,
       saas_term: 0, saas_discount_pct: 0, stripe: 0, consent: 0, price_level: 0,
     }));
     for (const k of ["bill_to", "ship_to"]) expect(keys(j[k])).toEqual(["address", "address2", "city", "state", "zip"]);

@@ -3,7 +3,7 @@
 // everything except postHandover is pure. This text is for staff and servers only, never for clients.
 import { leadName, type LeadRow } from "@/lib/leads";
 import { freddyConfig, ymd } from "@/lib/leadToClient";
-import { packOf, termInfo, type Address, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
+import { packOf, quoteNumber, termInfo, type Address, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
 
 export type HandoverLine = {
   price_item_id: number | null;
@@ -20,6 +20,8 @@ type Place = { address: string; address2: string; city: string; state: string; z
 /** Exactly the C3 JSON shape (plus O2 price_level; A8 drops services_invoice_id from the answer). */
 export type HandoverBody = {
   quote_id: number;
+  /** A17: the number staff and the client see (Q-2026-0201); Freddy puts it in the first order's notes. */
+  quote_number: string;
   lead_id: number;
   start_date: string;
   company: string;
@@ -77,6 +79,7 @@ export function buildHandoverBody(q: SalesQuote, items: QuoteItem[], lead: LeadR
   const agent = (q as SalesQuote & { signed_agent?: string | null }).signed_agent ?? null;
   return {
     quote_id: Number(q.id),
+    quote_number: quoteNumber(q),
     lead_id: Number(q.lead_id),
     start_date: ymd(new Date(q.start_date)),
     company: lead.company || leadName(lead),
