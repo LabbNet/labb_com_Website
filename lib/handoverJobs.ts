@@ -1,9 +1,15 @@
 import "server-only";
-// Lead to client: what happens after a quote is scheduled. This task adds the confirmation email; the
-// scheduled sender comes later. Client-facing text says "Labb", never the billing system's name.
-import { esc, emailLayout } from "@/lib/mail";
-import type { LeadRow } from "@/lib/leads";
-import { quoteNumber, quoteUrl, termInfo, type SalesQuote } from "@/lib/salesQuotes";
+// Lead to client: what happens after a quote is scheduled. The confirmation email, and the sender that
+// hands a quote to Labb's billing system on its start date, with backoff and staff alerts.
+// Client-facing text says "Labb", never the billing system's name; staff alerts scrub it too (forwarded).
+import { sql } from "@/lib/db";
+import { buildHandoverBody, nextRetryAt, postHandover, shouldAlert, type HandoverOutcome } from "@/lib/handover";
+import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
+import { freddyConfig, todayEt } from "@/lib/leadToClient";
+import { esc, emailLayout, sendMail } from "@/lib/mail";
+import { onboardingEmails } from "@/lib/onboardingPdf";
+import { notifyRep, quoteNumber, quoteUrl, repFor, termInfo, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
+import { absoluteUrl } from "@/lib/site";
 
 /** Link in the confirmation email for moving the start date (until it arrives). */
 export const startDateLink = (token: string) => `${quoteUrl(token)}?start=1#start`;
@@ -28,4 +34,123 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow): { subject: string;
     { href: link, label: "Change your start date" },
   );
   return { subject, html, text: paras.join("\n\n") };
+}
+
+// ---- Scheduled sender ----
+// Due: scheduled and its start date (ET) has come, or a failed handover whose next retry time has passed.
+// Every time check uses the caller's `now`, so the rule is the same in tests and on the server.
+const STALE_CLAIM = "15 minutes";
+
+type Db = ReturnType<typeof sql>;
+const dueWhere = (db: Db, now: Date) => db`flow = 'lead-to-client' and (
+    (status = 'scheduled' and start_date <= ${todayEt(now)}::date)
+    or (status = 'handover_failed' and handover_next_at <= ${now}))
+  and (handover_claimed_at is null or handover_claimed_at < ${now}::timestamptz - ${STALE_CLAIM}::interval)`;
+
+/**
+ * Claims a due quote for this instance. The conditional UPDATE is the only guard: during a deploy two
+ * instances run the sender, and only one gets the row. The first claim also stores the body, in the
+ * same transaction; every later send posts that stored string unchanged (contract A5).
+ */
+export async function claimHandover(quoteId: string, now: Date): Promise<SalesQuote | null> {
+  const id = /^\d+$/.test(quoteId) ? quoteId : "0";
+  return sql().begin(async (tx) => {
+    const [q] = await tx<SalesQuote[]>`update sales_quotes set handover_claimed_at = ${now}
+      where id = ${id} and ${dueWhere(tx as unknown as Db, now)} returning *`;
+    if (!q) return null;
+    if (q.handover_body) return q;
+    const items = await tx<QuoteItem[]>`select * from sales_quote_items where quote_id = ${q.id} order by sort, id`;
+    const [lead] = await tx<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
+    if (!lead) throw new Error(`Quote ${q.id} has no lead`);
+    const rep = await repFor(q);
+    const body = JSON.stringify(buildHandoverBody(q, items, lead, rep?.email || "info@labb.com"));
+    await tx`update sales_quotes set handover_body = ${body} where id = ${q.id}`;
+    return { ...q, handover_body: body };
+  });
+}
+
+const scrub = (s: string) => s.replace(/freddy/gi, "the billing system");
+
+/** Staff alert for a failed handover. Never names the billing system, because it may be forwarded. */
+export function handoverAlertEmail(q: SalesQuote, lead: LeadRow, o: Extract<HandoverOutcome, { kind: "failed" }>, exhausted: boolean): { subject: string; html: string; text: string } {
+  const who = lead.company || leadName(lead);
+  const link = absoluteUrl(`/admin/sales-quotes/${q.id}`);
+  const subject = `${exhausted ? "Account setup stopped retrying" : "Account setup failed"}: ${who} (${quoteNumber(q)})`;
+  const next = !o.retryable
+    ? "It won't be retried automatically. Fix the cause, then press Retry on the quote."
+    : exhausted
+      ? "Automatic retries have stopped. Fix the cause, then press Retry on the quote."
+      : "It retries automatically. You'll hear again only if the retries stop.";
+  const paras = [
+    `Account setup for ${who}, quote ${quoteNumber(q)}, failed (attempt ${q.handover_attempts}).`,
+    `Step: ${o.step || "none"} · Error: ${o.error} · ${o.message}`,
+    next,
+    `Open the quote: ${link}`,
+  ].map(scrub);
+  const html = emailLayout(scrub(subject), paras.slice(0, 3).map((p) => `<p>${esc(p)}</p>`).join(""), { href: link, label: "Open the quote" });
+  return { subject: scrub(subject), html: scrub(html), text: paras.join("\n\n") };
+}
+
+/** Writes the answer to the quote, clears the claim, and tells staff when the alert rule says so. */
+export async function recordHandoverOutcome(quoteId: string, o: HandoverOutcome, now: Date = new Date()): Promise<void> {
+  const db = sql();
+  if (o.kind === "started") {
+    const [q] = await db<SalesQuote[]>`update sales_quotes set status = 'started', started_at = ${now}, handover_result = ${db.json(o.result)},
+        handover_error = null, handover_next_at = null, handover_claimed_at = null, updated_at = now()
+      where id = ${quoteId} returning *`;
+    if (!q) return;
+    await db`update leads set status = 'won', updated_at = now() where id = ${q.lead_id} and status not in ('existing-client')`;
+    await logLeadEvent(q.lead_id, "quote", `Client set up from quote ${quoteNumber(q)}. Lead marked Won.`, null);
+    const [lead] = await db<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
+    if (lead) {
+      await notifyRep(q, lead, `Quote ${quoteNumber(q)}: client set up`,
+        `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} is set up as a Labb client from <strong>${esc(q.title)}</strong>. They get their login by email today.</p>`).catch((e) => console.error("[handover] rep notice", e));
+    }
+    return;
+  }
+  const err = { step: o.step, error: o.error, message: o.message, retryable: o.retryable };
+  const [a] = await db<{ handover_attempts: number }[]>`update sales_quotes set handover_attempts = handover_attempts + 1
+    where id = ${quoteId} returning handover_attempts`;
+  if (!a) return;
+  const attempts = a.handover_attempts;
+  const next = o.retryable ? nextRetryAt(attempts, now) : null;
+  const exhausted = o.retryable && next === null;
+  const [q] = await db<SalesQuote[]>`update sales_quotes set status = 'handover_failed', handover_error = ${db.json(err)},
+      handover_next_at = ${next}, handover_claimed_at = null, updated_at = now()
+    where id = ${quoteId} returning *`;
+  if (!q || !shouldAlert(attempts, o.retryable, exhausted)) return;
+  const [lead] = await db<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
+  if (!lead) return;
+  const rep = await repFor(q);
+  const to = [...new Set([...(await onboardingEmails()), (rep?.email || "info@labb.com").toLowerCase()])];
+  const m = handoverAlertEmail(q, lead, o, exhausted);
+  await sendMail(to, m.subject, m.html, m.text).catch((e) => console.error("[handover] alert", e));
+  await db`update sales_quotes set handover_alerted_at = ${now} where id = ${quoteId}`;
+}
+
+/**
+ * Sends every due handover once. Returns how many were posted. No in-process re-entrancy flag: the claim
+ * protects each row (the instrumentation wrapper only skips overlapping ticks).
+ */
+export async function runHandoverJobs(now: Date = new Date(), fetchImpl: typeof fetch = fetch): Promise<number> {
+  if (!freddyConfig()) return 0;
+  const db = sql();
+  const due = await db<{ id: string }[]>`select id::text from sales_quotes where ${dueWhere(db, now)} order by start_date, id limit 20`;
+  let posted = 0;
+  for (const { id } of due) {
+    let q: SalesQuote | null;
+    try {
+      q = await claimHandover(id, now);
+    } catch (e) {
+      // The body couldn't be built (missing billing or start date). Staff fix it; it won't post as is.
+      console.error("[handover] claim", id, e);
+      await recordHandoverOutcome(id, { kind: "failed", retryable: false, step: null, error: "invalid_quote", message: e instanceof Error ? e.message : "The handover body couldn't be built" }, now);
+      continue;
+    }
+    if (!q?.handover_body) continue;
+    posted++;
+    const o = await postHandover(id, q.handover_body, fetchImpl);
+    await recordHandoverOutcome(id, o, now);
+  }
+  return posted;
 }

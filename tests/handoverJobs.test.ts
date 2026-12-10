@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The scheduled handover sender: the ET due rule, the one-winner claim, resending the stored body,
+// backoff, staff alerts and the outcome written to the quote. Fetch and mail are faked; nothing leaves.
+const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._a: unknown[]) => true) }));
+vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<object>()), sendMail: mail.sendMail }));
+
+import { sql } from "@/lib/db";
+import { claimHandover, handoverAlertEmail, recordHandoverOutcome, runHandoverJobs } from "@/lib/handoverJobs";
+import { AUTOPAY_CONSENT_TEXT } from "@/lib/leadToClient";
+import type { LeadRow } from "@/lib/leads";
+import type { QuoteItem, SalesQuote } from "@/lib/salesQuotes";
+import { makeAdmin, makeQuote, resetDb } from "./helpers";
+
+const ENV_KEYS = ["LEAD_TO_CLIENT", "STRIPE_SECRET_KEY", "FREDDY_API_BASE_URL", "FREDDY_ONBOARDING_SECRET", "ONBOARDING_EMAIL"] as const;
+let saved: Record<string, string | undefined> = {};
+beforeEach(async () => {
+  await resetDb();
+  saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+  process.env.LEAD_TO_CLIENT = "on";
+  process.env.STRIPE_SECRET_KEY = "sk_test_fake";
+  process.env.FREDDY_API_BASE_URL = "https://billing.example.test";
+  process.env.FREDDY_ONBOARDING_SECRET = "o".repeat(40);
+  process.env.ONBOARDING_EMAIL = "onboarding@example.test";
+  mail.sendMail.mockClear();
+});
+afterEach(() => {
+  for (const k of ENV_KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+
+const T0 = new Date("2027-01-04T05:05:00Z"); // 00:05 ET on the start date
+const plus = (d: Date, min: number) => new Date(d.getTime() + min * 60_000);
+const ITEMS: Partial<QuoteItem>[] = [
+  { name: "12 panel cup", sku: "RK-12", category: "rapid-kits", unit: "box", unit_cents: 450, qty: 4, billing: "once" },
+  { name: "Labb software", sku: "SAAS", category: "saas", unit: "location", unit_cents: 9900, qty: 2, billing: "monthly" },
+];
+async function scheduled(over: Partial<SalesQuote> = {}) {
+  const [had] = await sql()<{ id: string }[]>`select id from members where email = 'rep@example.test'`;
+  const rep = had ?? (await makeAdmin({ email: "rep@example.test" }));
+  return makeQuote({
+    status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z"), rep_id: rep.id,
+    signed_at: new Date("2026-12-09T15:00:00Z"), signed_name: "Pat Tester", signed_ip: "203.0.113.5",
+    billing: { email: "billing@example.test", phone: "(501) 555-0100", bill: { address1: "1 Main St", city: "Little Rock", state: "AR", zip: "72201" }, ship: null },
+    stripe_customer: "cus_test1", stripe_payment_method: "pm_test1", consent_text: AUTOPAY_CONSENT_TEXT, consent_at: new Date("2026-12-09T15:00:00Z"),
+    ...over,
+  }, ITEMS);
+}
+const row = async (id: string) => (await sql()<SalesQuote[]>`select * from sales_quotes where id = ${id}`)[0];
+const json = (status: number, body: unknown) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+const STARTED = { status: "started", client_id: 1234, order_id: 21950, subscription_id: 7 };
+function fakeFetch(...answers: (() => Response)[]) {
+  const f = vi.fn(async (_url: string, _init: RequestInit) => (answers.length > 1 ? answers.shift()! : answers[0])());
+  return f;
+}
+const alerts = () => mail.sendMail.mock.calls.filter((c) => /setup/i.test(String(c[1])) && /fail|stopped/i.test(String(c[1])));
+
+describe("due rule (America/New_York)", () => {
+  it("is not due before ET midnight, is due after, and posts under quote-<id>", async () => {
+    const { q } = await scheduled();
+    const f = fakeFetch(() => json(200, STARTED));
+    expect(await runHandoverJobs(new Date("2027-01-04T04:30:00Z"), f as unknown as typeof fetch)).toBe(0);
+    expect(f).not.toHaveBeenCalled();
+    expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(1);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(new Headers(f.mock.calls[0][1].headers).get("x-idempotency-key")).toBe(`quote-${q.id}`);
+  });
+});
+
+describe("started", () => {
+  it("records the client, marks the lead won and logs it", async () => {
+    const { q, lead } = await scheduled();
+    await runHandoverJobs(T0, fakeFetch(() => json(200, STARTED)) as unknown as typeof fetch);
+    const r = await row(q.id);
+    expect(r.status).toBe("started");
+    expect(r.started_at).not.toBeNull();
+    expect(r.handover_result).toEqual({ client_id: 1234, order_id: 21950, subscription_id: 7 });
+    expect(r.handover_error).toBeNull();
+    expect(r.handover_claimed_at).toBeNull();
+    const [l] = await sql()<LeadRow[]>`select * from leads where id = ${lead.id}`;
+    expect(l.status).toBe("won");
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/^Client set up from quote Q-\d{4}-\d{4}/));
+  });
+  it("an existing client stays existing-client", async () => {
+    const { q, lead } = await scheduled();
+    await sql()`update leads set status = 'existing-client' where id = ${lead.id}`;
+    await runHandoverJobs(T0, fakeFetch(() => json(200, STARTED)) as unknown as typeof fetch);
+    expect((await row(q.id)).status).toBe("started");
+    expect((await sql()<LeadRow[]>`select * from leads where id = ${lead.id}`)[0].status).toBe("existing-client");
+  });
+});
+
+describe("claim", () => {
+  it("two instances at once: exactly one wins", async () => {
+    const { q } = await scheduled();
+    const got = await Promise.all([claimHandover(q.id, T0), claimHandover(q.id, T0)]);
+    expect(got.filter(Boolean)).toHaveLength(1);
+  });
+  it("a second claim within 15 minutes gets nothing; a stale claim can be taken again", async () => {
+    const { q } = await scheduled();
+    expect(await claimHandover(q.id, T0)).not.toBeNull();
+    expect(await claimHandover(q.id, plus(T0, 14))).toBeNull();
+    expect(await claimHandover(q.id, plus(T0, 16))).not.toBeNull();
+  });
+  it("stores the body on the first claim", async () => {
+    const { q } = await scheduled();
+    const c = await claimHandover(q.id, T0);
+    expect(c?.handover_body).toBeTruthy();
+    expect(JSON.parse(c!.handover_body!)).toMatchObject({ quote_id: Number(q.id), start_date: "2027-01-04" });
+    expect((await row(q.id)).handover_body).toBe(c!.handover_body);
+  });
+});
+
+describe("retry", () => {
+  it("resends the stored body byte for byte, even after the quote changes", async () => {
+    const { q } = await scheduled();
+    const f = fakeFetch(() => json(502, "<html>bad gateway</html>"));
+    await runHandoverJobs(T0, f as unknown as typeof fetch);
+    let r = await row(q.id);
+    expect(r.status).toBe("handover_failed");
+    expect(r.handover_attempts).toBe(1);
+    expect(r.handover_next_at).toEqual(plus(T0, 5));
+    expect(r.handover_error).toMatchObject({ retryable: true });
+    await sql()`update sales_quotes set start_date = '2027-02-01' where id = ${q.id}`;
+    await sql()`update sales_quote_items set name = 'Renamed' where quote_id = ${q.id}`;
+    expect(await runHandoverJobs(plus(T0, 4), f as unknown as typeof fetch)).toBe(0);
+    expect(await runHandoverJobs(plus(T0, 6), f as unknown as typeof fetch)).toBe(1);
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(f.mock.calls[1][1].body).toBe(f.mock.calls[0][1].body);
+    r = await row(q.id);
+    expect(r.handover_attempts).toBe(2);
+  });
+
+  it("alerts twice over 7 failures, then stops retrying", async () => {
+    const { q } = await scheduled();
+    const f = fakeFetch(() => json(502, "<html>"));
+    let at = T0;
+    for (let i = 1; i <= 7; i++) {
+      expect(await runHandoverJobs(at, f as unknown as typeof fetch)).toBe(1);
+      const r = await row(q.id);
+      expect(r.handover_attempts).toBe(i);
+      if (i < 7) at = new Date(r.handover_next_at!);
+      else expect(r.handover_next_at).toBeNull();
+      expect(alerts()).toHaveLength(i >= 7 ? 2 : i >= 3 ? 1 : 0);
+    }
+    expect(f).toHaveBeenCalledTimes(7);
+    expect((await row(q.id)).handover_alerted_at).not.toBeNull();
+    expect(await runHandoverJobs(plus(at, 60 * 24 * 30), f as unknown as typeof fetch)).toBe(0);
+    const to = alerts()[0][0] as string[];
+    expect(to).toEqual(expect.arrayContaining(["onboarding@example.test", "rep@example.test"]));
+  });
+
+  it("a non-retryable failure alerts once and is not retried", async () => {
+    const { q } = await scheduled();
+    const f = fakeFetch(() => json(200, { status: "failed", step: "create_client", error: "email_taken", message: "Owner email is a screener", retryable: false }));
+    await runHandoverJobs(T0, f as unknown as typeof fetch);
+    const r = await row(q.id);
+    expect(r.status).toBe("handover_failed");
+    expect(r.handover_next_at).toBeNull();
+    expect(r.handover_error).toEqual({ step: "create_client", error: "email_taken", message: "Owner email is a screener", retryable: false });
+    expect(alerts()).toHaveLength(1);
+    expect(await runHandoverJobs(plus(T0, 60 * 24), f as unknown as typeof fetch)).toBe(0);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ignored quotes", () => {
+  it("never posts a checkout-flow quote or a scheduled quote whose date is still ahead", async () => {
+    await scheduled({ status: "signed", flow: "checkout" });
+    await scheduled({ start_date: new Date("2027-01-05T00:00:00Z") });
+    const f = fakeFetch(() => json(200, STARTED));
+    expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(0);
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("does nothing when the billing link isn't configured", async () => {
+    await scheduled();
+    delete process.env.FREDDY_ONBOARDING_SECRET;
+    const f = fakeFetch(() => json(200, STARTED));
+    expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(0);
+    expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordHandoverOutcome", () => {
+  it("always clears the claim", async () => {
+    const { q } = await scheduled();
+    await claimHandover(q.id, T0);
+    await recordHandoverOutcome(q.id, { kind: "failed", retryable: true, step: null, error: "network", message: "down" }, T0);
+    expect((await row(q.id)).handover_claimed_at).toBeNull();
+  });
+});
+
+describe("alert copy", () => {
+  it("never says Freddy, links to the admin quote and names the step and error", async () => {
+    const { q, lead } = await scheduled();
+    const m = handoverAlertEmail(q, lead, { kind: "failed", retryable: true, step: "qb_customer", error: "quickbooks", message: "Freddy: QuickBooks down" }, false);
+    for (const part of [m.subject, m.html, m.text]) expect(part).not.toMatch(/freddy/i);
+    expect(m.text).toContain("the billing system: QuickBooks down");
+    expect(m.text).toContain("qb_customer");
+    expect(m.text).toContain("quickbooks");
+    expect(m.text).toContain(`/admin/sales-quotes/${q.id}`);
+    const done = handoverAlertEmail(q, lead, { kind: "failed", retryable: true, step: null, error: "network", message: "x" }, true);
+    expect(done.subject).toMatch(/stopped/i);
+  });
+});

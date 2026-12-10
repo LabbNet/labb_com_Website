@@ -25,6 +25,23 @@ export async function register() {
   const { runQuotePayJobs } = await import("@/lib/salesQuotes");
   setTimeout(() => runQuotePayJobs(), 30_000);
   setInterval(() => runQuotePayJobs(), 5 * 60_000);
+  // Lead to client: hand scheduled quotes to Labb's billing on their start date (ET), with backoff.
+  // `running` only skips an overlapping tick here; the row claim is what stops two instances posting.
+  const { runHandoverJobs } = await import("@/lib/handoverJobs");
+  let running = false;
+  const handoverTick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await runHandoverJobs();
+    } catch (e) {
+      console.error("[handover] jobs", e);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(() => void handoverTick(), 35_000);
+  setInterval(() => void handoverTick(), 60_000);
   // Leads: fold repeat submissions from the same email into one record, and flag likely duplicates for review.
   const { runDupeJobs } = await import("@/lib/dupes");
   setTimeout(() => runDupeJobs(), 25_000);
