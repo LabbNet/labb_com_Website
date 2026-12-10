@@ -29,7 +29,7 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow, now: Date = new Dat
   const paras = [
     `Hi ${lead.first_name || "there"},`,
     `Thank you for signing quote ${quoteNumber(q)}. Your card is saved. Nothing was charged.`,
-    `Your Labb account starts on ${date}. That day we set up your account and email your login. From then on your card on file is billed: software billed ${term.value}, and equipment when it ships, with shipping at standard UPS rates. Taxes are added where they apply.`,
+    `Your Labb account starts on ${date}. That day we set up your account and email your login. From then on your card on file is billed: software billed ${term.value}, and equipment and shipping when it ships. Taxes are added where they apply.`,
     ...(changeable ? [`Need a different start date? You can change it until the day before ${date}: ${link}`] : []),
   ];
   const html = emailLayout(
