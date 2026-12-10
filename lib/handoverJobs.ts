@@ -55,7 +55,9 @@ const dueWhere = (db: Db, now: Date) => db`flow = 'lead-to-client' and (
  * Claims a due quote for this instance. The conditional UPDATE is the only guard: during a deploy two
  * instances run the sender, and only one gets the row. The first claim also stores the body, in the
  * same transaction; every later send posts that stored string unchanged (contract A5).
- * A start date already gone (a late card save) is sent as today (ET): the account can't start earlier.
+ * A start date already gone (a late card save, or a day the sender missed) is sent as today (ET): the
+ * account can't start earlier. The stored start date moves with it, and the move is logged, in the same
+ * transaction, so the quote, admin and the billing system agree.
  * Throws InvalidQuote, with the claim kept, when the quote's data can't make a body; any other error
  * rolls the claim back so the next tick tries again.
  */
@@ -71,7 +73,9 @@ export async function claimHandover(quoteId: string, now: Date): Promise<SalesQu
     if (!lead) return new InvalidQuote(`Quote ${q.id} has no lead`);
     const rep = await repFor(q);
     const today = todayEt(now);
-    const start = q.start_date && ymd(new Date(q.start_date)) < today ? new Date(`${today}T00:00:00Z`) : q.start_date;
+    const before = q.start_date ? ymd(new Date(q.start_date)) : null;
+    const moved = !!before && before < today;
+    const start = moved ? new Date(`${today}T00:00:00Z`) : q.start_date;
     let body: string;
     try {
       body = JSON.stringify(buildHandoverBody({ ...q, start_date: start }, items, lead, rep?.email || "info@labb.com"));
@@ -79,8 +83,14 @@ export async function claimHandover(quoteId: string, now: Date): Promise<SalesQu
       if (e instanceof InvalidQuote) return e; // commit the claim: only this instance records the failure
       throw e;
     }
-    await tx`update sales_quotes set handover_body = ${body} where id = ${q.id}`;
-    return { ...q, handover_body: body };
+    if (moved) {
+      await tx`update sales_quotes set handover_body = ${body}, start_date = ${today}::date, updated_at = now() where id = ${q.id}`;
+      await tx`insert into lead_events (lead_id, actor_id, actor_name, event, detail)
+        values (${q.lead_id}, null, 'Website', 'quote', ${`Quote ${quoteNumber(q)}: start date moved from ${before} to ${today} (the start date passed before the account was set up)`})`;
+    } else {
+      await tx`update sales_quotes set handover_body = ${body} where id = ${q.id}`;
+    }
+    return { ...q, handover_body: body, start_date: start };
   });
   if (r instanceof InvalidQuote) throw r;
   return r;
@@ -146,12 +156,55 @@ export async function recordHandoverOutcome(quoteId: string, o: HandoverOutcome,
   await db`update sales_quotes set handover_alerted_at = ${now} where id = ${quoteId}`;
 }
 
+/** Staff alert for a scheduled quote still not handed over a day after its start date. Never names the billing system. */
+export function overdueAlertEmail(q: SalesQuote, lead: LeadRow): { subject: string; html: string; text: string } {
+  const who = lead.company || leadName(lead);
+  const link = absoluteUrl(`/admin/sales-quotes/${q.id}`);
+  const subject = `Account setup overdue: ${who} (${quoteNumber(q)})`;
+  const paras = [
+    `Quote ${quoteNumber(q)} for ${who} was due to start on ${q.start_date ? ymd(new Date(q.start_date)) : "its start date"}, and the account still isn't set up.`,
+    "The sender keeps trying every minute, but something is stopping it: the billing link may not be configured, or an error repeats on every try. Check the server logs.",
+    `Open the quote: ${link}`,
+  ].map(scrub);
+  const html = emailLayout(scrub(subject), paras.slice(0, 2).map((p) => `<p>${esc(p)}</p>`).join(""), { href: link, label: "Open the quote" });
+  return { subject: scrub(subject), html: scrub(html), text: paras.join("\n\n") };
+}
+
+/**
+ * Alerts the rep and onboarding once for each scheduled quote still not handed over a day after its start
+ * date (the sender wasn't configured, or an error other than a bad quote repeats). handover_alerted_at is
+ * the once-only marker: a scheduled quote has never had a failure alert, and the conditional UPDATE lets
+ * only one instance send it.
+ */
+export async function alertOverdueHandovers(now: Date): Promise<number> {
+  const db = sql();
+  const rows = await db<SalesQuote[]>`update sales_quotes set handover_alerted_at = ${now}
+    where flow = 'lead-to-client' and status = 'scheduled' and start_date < ${todayEt(now)}::date and handover_alerted_at is null
+    returning *`;
+  for (const q of rows) {
+    try {
+      const [lead] = await db<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
+      if (!lead) continue;
+      const rep = await repFor(q).catch(() => null);
+      const to = [...new Set([...(await onboardingEmails()), (rep?.email || "info@labb.com").toLowerCase()])];
+      const m = overdueAlertEmail(q, lead);
+      await sendMail(to, m.subject, m.html, m.text);
+    } catch (e) {
+      console.error("[handover] overdue alert", q.id, e);
+    }
+  }
+  return rows.length;
+}
+
 /**
  * Sends every due handover once. Returns how many were posted. No in-process re-entrancy flag: the claim
  * protects each row (the instrumentation wrapper only skips overlapping ticks).
  */
 export async function runHandoverJobs(now: Date = new Date(), fetchImpl: typeof fetch = fetch): Promise<number> {
-  if (!freddyConfig()) return 0;
+  if (!freddyConfig()) {
+    await alertOverdueHandovers(now);
+    return 0;
+  }
   const db = sql();
   const due = await db<{ id: string }[]>`select id::text from sales_quotes where ${dueWhere(db, now)} order by start_date, id limit 20`;
   // `now` picks what is due; each claim and outcome uses the time it really happens (now plus the time the
@@ -177,6 +230,9 @@ export async function runHandoverJobs(now: Date = new Date(), fetchImpl: typeof 
     const o = await postHandover(id, q.handover_body, fetchImpl);
     await recordHandoverOutcome(id, o, at());
   }
+  // After the sends: a quote claimed late today has had its start date moved to today, so only quotes
+  // the sender truly couldn't hand over are left.
+  await alertOverdueHandovers(at());
   return posted;
 }
 
