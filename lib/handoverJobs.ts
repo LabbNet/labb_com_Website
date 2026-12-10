@@ -5,7 +5,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { buildHandoverBody, nextRetryAt, postHandover, shouldAlert, type HandoverOutcome } from "@/lib/handover";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
-import { freddyConfig, todayEt } from "@/lib/leadToClient";
+import { freddyConfig, todayEt, validStartDate, ymd } from "@/lib/leadToClient";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
 import { onboardingEmails } from "@/lib/onboardingPdf";
 import { notifyRep, quoteNumber, quoteUrl, repFor, termInfo, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
@@ -153,4 +153,61 @@ export async function runHandoverJobs(now: Date = new Date(), fetchImpl: typeof 
     await recordHandoverOutcome(id, o, now);
   }
   return posted;
+}
+
+// ---- Staff Retry and start-date changes ----
+
+/** Staff Retry for a failed handover: the next tick (within a minute) posts the stored body again. */
+export async function retryHandover(quoteId: string, by: { id: string; name: string }): Promise<boolean> {
+  const [q] = await sql()<SalesQuote[]>`update sales_quotes set handover_next_at = now(), handover_attempts = 0, updated_at = now()
+    where id = ${quoteId} and status = 'handover_failed' and flow = 'lead-to-client' returning *`;
+  if (!q) return false;
+  await logLeadEvent(q.lead_id, "quote", `Retry of account setup queued for quote ${quoteNumber(q)}`, by);
+  return true;
+}
+
+/** Whether the lead may still move the start date: scheduled, not yet sent or claimed, and the day hasn't come. */
+export function clientCanChangeStart(q: Pick<SalesQuote, "status" | "flow" | "handover_body" | "handover_claimed_at" | "start_date">, now: Date = new Date()): boolean {
+  return q.flow === "lead-to-client" && q.status === "scheduled" && !q.handover_body && !q.handover_claimed_at &&
+    !!q.start_date && ymd(new Date(q.start_date)) > todayEt(now);
+}
+
+/**
+ * Moves a scheduled quote's start date. Locked once the body is stored or a send is claimed (the body
+ * carries the date and is resent byte for byte, contract A5). A client can't move it on or after the day.
+ * The final UPDATE repeats every guard, so a sender claim between the checks and the write still wins.
+ */
+export async function changeStartDate(
+  quoteId: string,
+  newYmd: string,
+  by: "client" | { id: string; name: string },
+  now: Date = new Date(),
+): Promise<{ ok: true } | { ok: false; error: "not_scheduled" | "invalid_date" | "already_sent" }> {
+  const db = sql();
+  const id = /^\d+$/.test(quoteId) ? quoteId : "0";
+  const today = todayEt(now);
+  const client = by === "client";
+  const [q] = await db<SalesQuote[]>`select * from sales_quotes where id = ${id}`;
+  if (!q || q.flow !== "lead-to-client" || q.status !== "scheduled") return { ok: false, error: "not_scheduled" };
+  if (q.handover_body || q.handover_claimed_at) return { ok: false, error: "already_sent" };
+  if (client && !(q.start_date && ymd(new Date(q.start_date)) > today)) return { ok: false, error: "not_scheduled" };
+  if (!validStartDate(newYmd, today)) return { ok: false, error: "invalid_date" };
+  const [u] = await db<SalesQuote[]>`update sales_quotes set start_date = ${newYmd}::date, updated_at = now()
+    where id = ${id} and flow = 'lead-to-client' and status = 'scheduled' and handover_body is null and handover_claimed_at is null
+      and (${!client}::boolean or start_date > ${today}::date)
+    returning *`;
+  if (!u) {
+    const [r] = await db<SalesQuote[]>`select * from sales_quotes where id = ${id}`;
+    return { ok: false, error: r?.handover_body || r?.handover_claimed_at ? "already_sent" : "not_scheduled" };
+  }
+  const old = q.start_date ? ymd(new Date(q.start_date)) : "none";
+  await logLeadEvent(u.lead_id, "quote", `Start date for quote ${quoteNumber(u)} changed from ${old} to ${newYmd}${client ? " by the client" : ""}`, client ? null : by);
+  if (!client) {
+    const [lead] = await db<LeadRow[]>`select * from leads where id = ${u.lead_id}`;
+    if (lead) {
+      const m = scheduledEmail(u, lead);
+      await sendMail(u.billing?.email || lead.email, m.subject, m.html, m.text).catch((e) => console.error("[quote] start date email", e));
+    }
+  }
+  return { ok: true };
 }

@@ -8,6 +8,7 @@ import { currentAccount } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
 import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, START_DATE_MAX_DAYS, addDays, isNewFlowQuote, todayEt, usesHandoverFlow } from "@/lib/leadToClient";
+import { clientCanChangeStart } from "@/lib/handoverJobs";
 import { drugsFor, termChoice, getQuoteByToken, isLockedStatus, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Your Labb quote", robots: { index: false, follow: false } };
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 const day = (d: Date) => new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 // A lead's quote: open it, adjust quantities, sign and pay what's due today.
-export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ open?: string; paid?: string; signed?: string; scheduled?: string; e?: string; preview?: string }> }) {
+export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ open?: string; paid?: string; signed?: string; scheduled?: string; start?: string; e?: string; preview?: string }> }) {
   const { token } = await params;
   const sp = await searchParams;
   const data = await getQuoteByToken(token);
@@ -72,7 +73,17 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         ) : (
           <>
             {handover && q.status === "scheduled" ? (
-              <div className="qp-banner ok"><strong>Your card is saved and nothing was charged.</strong> Your Labb account starts on {startDay || "your start date"}.</div>
+              <div className="qp-banner ok" id="start"><strong>Your card is saved and nothing was charged.</strong> Your Labb account starts on {startDay || "your start date"}.
+                {clientCanChangeStart(q) ? (
+                  <form action="/api/quote" method="post" className="qp-start">
+                    <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="start-date" />
+                    <label htmlFor="s-move">Need a different day? Pick a new start date:</label>{" "}
+                    <input id="s-move" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={q.start_date ? new Date(q.start_date).toISOString().slice(0, 10) : today} />{" "}
+                    <button className="btn btn-primary btn-sm" type="submit">Change your start date</button>
+                  </form>
+                ) : (sp.start === "1" || sp.e === "locked") && <p>Your start date can no longer be changed online. Contact {rep?.email || "info@labb.com"} for help.</p>}
+                {sp.e === "start" && <p className="form-error">Choose a start date from today to {START_DATE_MAX_DAYS} days from now.</p>}
+              </div>
             ) : handover && q.status === "started" ? (
               <div className="qp-banner ok"><strong>Your Labb account is set up.</strong> Check your email for your login.</div>
             ) : handover && q.status === "handover_failed" ? (

@@ -8,6 +8,7 @@ import { CopyLink } from "@/components/CopyLink";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
+import { addDays, START_DATE_MAX_DAYS, todayEt } from "@/lib/leadToClient";
 import {
   aiReady, BILLING_LABEL, SAAS_TERMS, termChoice, termInfo, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, syncCatalogLines, KIT_BOX, leadCanEdit, lineCents, packOf, billingFor, priceFor, type PriceRow, getQuote, money, PRICE_LEVELS, QUOTE_KINDS, QUOTE_PRICE_CATEGORIES, QUOTE_STATUS, quoteNumber, quoteUrl, repFor, totals, shipRate, isLockedStatus } from "@/lib/salesQuotes";
 
@@ -49,6 +50,14 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
       {children}
     </form>
   );
+  // Lead to client: handover state for staff (the billing system's errors are shown here, never to the lead).
+  const lcFlow = q.flow === "lead-to-client";
+  const LC_HEADING: Record<string, string> = { signed: "Signed, card not saved yet", scheduled: "Scheduled", started: "Started", handover_failed: "Setup failed" };
+  const today = todayEt();
+  const startYmd = q.start_date ? new Date(q.start_date).toISOString().slice(0, 10) : "";
+  const canMoveStart = lcFlow && q.status === "scheduled" && !q.handover_body && !q.handover_claimed_at;
+  const stripeBase = `https://dashboard.stripe.com/${(process.env.STRIPE_SECRET_KEY || "").trim().startsWith("sk_live_") ? "" : "test/"}`;
+  const he = q.handover_error;
   const catLabel = (c: string | null) => QUOTE_SECTIONS.find((x) => x.key === c)?.title ?? QUOTE_PRICE_CATEGORIES.find((x) => x.value === c)?.label ?? "Other";
 
   return (
@@ -83,10 +92,28 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
 
           {locked && (
             <div className="hero-card qb-signed">
-              <h2>{q.status === "paid" ? "Accepted, signed and paid" : "Signed, waiting for payment"}</h2>
+              <h2>{lcFlow ? LC_HEADING[q.status] ?? QUOTE_STATUS[q.status] : q.status === "paid" ? "Accepted, signed and paid" : "Signed, waiting for payment"}</h2>
               <p>Signed by <strong>{q.signed_name}</strong>{q.signed_title ? `, ${q.signed_title}` : ""} on {fmtDate(q.signed_at)} ET from {q.signed_ip || "unknown IP"}.</p>
               {q.signature_png && /^data:image\/png;base64,/.test(q.signature_png) && <img src={q.signature_png} alt={`Signature of ${q.signed_name}`} className="qb-sig" />}
               <BillingRecord b={q.billing} />
+              {lcFlow && (
+                <div className="qb-handover">
+                  <h3>Account setup</h3>
+                  <p>Start date: <strong>{startYmd || "not set"}</strong>{q.status === "scheduled" && !canMoveStart ? " (locked: account setup has been sent)" : ""}</p>
+                  {canMoveStart && act("start-date", <>
+                    <label htmlFor="q-start">New start date</label>{" "}
+                    <input id="q-start" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={startYmd || today} />{" "}
+                    <button className="btn btn-outline-dark btn-sm" type="submit">Change start date</button>
+                    <span className="fine"> The client is emailed the new date.</span>
+                  </>)}
+                  <p>Card: {q.stripe_customer ? <a href={`${stripeBase}customers/${q.stripe_customer}`} target="_blank" rel="noreferrer">Stripe customer {q.stripe_customer}</a> : "no Stripe customer yet"}
+                    {q.stripe_payment_method ? ` · payment method …${q.stripe_payment_method.slice(-8)}` : " · no card saved yet"}</p>
+                  <p>{`Attempts: ${q.handover_attempts}`}{q.handover_next_at ? ` · next automatic retry ${fmtDate(q.handover_next_at)} ET` : q.status === "handover_failed" ? " · no automatic retry" : ""}</p>
+                  {he && q.status === "handover_failed" && <p>{`Last error: ${[he.step || "none", he.error, he.message].join(" · ")}`}<br />{`Retryable: ${he.retryable ? "yes" : "no"}`}</p>}
+                  {q.status === "handover_failed" && act("retry-handover", <button className="btn btn-primary btn-sm" type="submit">Retry account setup</button>)}
+                  {q.status === "started" && q.handover_result && <p>{`LWD client ID: ${q.handover_result.client_id} · Order ID: ${q.handover_result.order_id ?? "none"} · Subscription ID: ${q.handover_result.subscription_id ?? "none"}`}{q.started_at ? ` · started ${fmtDate(q.started_at)} ET` : ""}</p>}
+                </div>
+              )}
               <div className="qb-onb"><a className="btn btn-outline-dark btn-sm" href={`/api/sales-quotes/onboarding?id=${q.id}`} target="_blank" rel="noreferrer">Onboarding and shipping PDF</a>
                 <form action="/api/sales-quotes/onboarding" method="post"><input type="hidden" name="id" value={q.id} /><button className="btn btn-outline-dark btn-sm" type="submit">Send to onboarding team again</button></form></div>
               {q.paid_at && <p>Paid {money(q.paid_cents || 0)} on {fmtDate(q.paid_at)} ET{q.stripe_session ? ` (Stripe ${q.stripe_session.slice(0, 24)}…)` : ""}.</p>}

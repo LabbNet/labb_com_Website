@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import type { PriceRow } from "@/lib/salesQuotes";
 import { logLeadEvent, type LeadRow } from "@/lib/leads";
+import { changeStartDate, retryHandover } from "@/lib/handoverJobs";
 import {
   aiEdit, billingFor, isSaasTerm, cleanHtml, createQuote, extractImages, getQuote, isLockedStatus, isPriceLevel, isQuoteKind, priceFor, quoteNumber, restoreVersion, sendQuote, snapshot,
 } from "@/lib/salesQuotes";
@@ -92,7 +93,22 @@ export async function POST(req: Request) {
   const { q, items } = data;
   const back = backRaw.startsWith("/admin/") ? backRaw : `/admin/sales-quotes/${q.id}`;
   const locked = isLockedStatus(q.status);
-  if (locked && !["duplicate"].includes(action)) { await flash("This quote has been signed, so it can't be changed. Duplicate it to make a new version.", "error"); return go(req, back); }
+  if (locked && !["duplicate", "retry-handover", "start-date"].includes(action)) { await flash("This quote has been signed, so it can't be changed. Duplicate it to make a new version.", "error"); return go(req, back); }
+
+  // Lead to client: queue another account setup attempt, or move the start date before the first send.
+  if (action === "retry-handover") {
+    const ok = await retryHandover(String(q.id), by);
+    await flash(ok ? "Retry queued. Account setup runs again within a minute." : "Only a failed account setup can be retried.", ok ? "ok" : "error");
+    return go(req, back);
+  }
+  if (action === "start-date") {
+    const r = await changeStartDate(String(q.id), field(fd, "start_date", 10), by);
+    await flash(r.ok ? "Start date changed. The client was emailed the new date."
+      : r.error === "invalid_date" ? "Choose a start date from today to 90 days from now."
+      : r.error === "already_sent" ? "Account setup has already been sent, so the start date can't change."
+      : "Only a scheduled quote's start date can be changed.", r.ok ? "ok" : "error");
+    return go(req, back);
+  }
 
   if (action === "save") {
     const unpriced: string[] = [];

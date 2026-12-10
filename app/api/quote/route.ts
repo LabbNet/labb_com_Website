@@ -8,6 +8,7 @@ import { esc, emailLayout, sendMail } from "@/lib/mail";
 import { sendOnboarding } from "@/lib/onboardingPdf";
 import { AUTOPAY_CONSENT_TEXT, todayEt, usesHandoverFlow, validStartDate, ymd } from "@/lib/leadToClient";
 import { startCardSetup } from "@/lib/leadToClientCard";
+import { changeStartDate } from "@/lib/handoverJobs";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import {
   billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
@@ -98,6 +99,13 @@ export async function POST(req: Request) {
       q.start_date = moved.start_date;
     }
     try { return Response.redirect(await startCardSetup(q, lead), 303); } catch (e) { console.error("[quote] card setup", e); return go(req, `${page}?signed=1&e=card`); }
+  }
+
+  // Lead to client: the lead moves their start date (the confirmation email's link), until the day comes.
+  if (action === "start-date") {
+    const r = await changeStartDate(String(q.id), field(fd, "start_date", 10), "client");
+    if (r.ok) return go(req, `${page}?scheduled=1`);
+    return go(req, `${page}?scheduled=1&e=${r.error === "invalid_date" ? "start" : "locked"}#start`);
   }
 
   if (action === "pay") {
