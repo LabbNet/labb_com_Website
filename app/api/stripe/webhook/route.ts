@@ -3,6 +3,7 @@ import { enrollInLms, stripe, stripeEnabled } from "@/lib/commerce";
 import { getCourse, grantCourse } from "@/lib/courses";
 import { sql } from "@/lib/db";
 import { deliverLead, leadFromRow, logLeadEvent, type LeadRow } from "@/lib/leads";
+import { labbOwnsEvent } from "@/lib/stripeEvents";
 
 // Stripe -> fulfillment. Set the endpoint in Stripe to /api/stripe/webhook and put the
 // signing secret in STRIPE_WEBHOOK_SECRET.
@@ -16,6 +17,8 @@ export async function POST(req: Request) {
   } catch {
     return new NextResponse("Bad signature", { status: 400 });
   }
+  // The Stripe account is shared with Labb's billing system: acknowledge its events and do nothing.
+  if (!labbOwnsEvent(event)) return NextResponse.json({ received: true, ignored: true });
 
   // checkout.session.completed fires before delayed payments (ACH and similar) clear, so fulfill only
   // when Stripe says the session is paid; async_payment_succeeded covers the delayed ones.
