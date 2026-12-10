@@ -64,7 +64,7 @@ describe("renderQuote", () => {
     expect(out).not.toContain("Due at acceptance");
     expect(out).not.toContain("$14.76 per box");
     expect(out.toLowerCase()).not.toContain("added at checkout");
-    expect(out).toContain("Standard UPS rates");
+    expect(out).toContain('<td class="num">Shipping</td>');
   });
 
   it("uses the new-flow wording for an unsigned Labb card quote while the flag is on", () => {

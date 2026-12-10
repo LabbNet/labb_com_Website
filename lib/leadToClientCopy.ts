@@ -5,4 +5,4 @@ export const NEW_FLOW_BILLING_NOTE =
   "Nothing is charged today. Your card on file is billed on your start date: software per your term, and equipment and shipping when it ships. Taxes are added where they apply.";
 
 /** Shipping wording on new-flow quotes, where the shipping cell or total would be. */
-export const NEW_FLOW_SHIPPING = "Standard UPS rates";
+export const NEW_FLOW_SHIPPING = "Shipping";

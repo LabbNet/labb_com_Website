@@ -231,7 +231,7 @@ describe("newFlowCopy", () => {
     expect(out).not.toContain("$14.76 per box");
     expect(out.toLowerCase()).not.toContain("added at checkout");
     expect(out).not.toContain("{{shipping_total}}");
-    expect(out).toContain("Standard UPS rates");
+    expect(out).toContain('<td class="num">Shipping</td>');
     expect(out).not.toContain("{{due_today}}");
     expect(out).not.toContain("after the first month");
   });
@@ -252,7 +252,7 @@ describe("newFlowCopy", () => {
     expect(out).not.toContain("shown separately");
     expect(out).not.toMatch(/<li>\s*<\/li>/);
     expect(out).toContain("<li>Other note.</li>");
-    expect(out).toContain("Standard UPS rates");
+    expect(out).toContain('<td class="num">Shipping</td>');
   });
 });
 
