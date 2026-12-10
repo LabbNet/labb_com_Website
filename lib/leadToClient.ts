@@ -102,7 +102,7 @@ export function validStartDate(s: string, today: string): boolean {
 /**
  * New-flow wording for a quote document (contract O4): the "Due at acceptance" (or station template
  * "Total due at order") row becomes one row holding NEW_FLOW_BILLING_NOTE, the flat per-box shipping and
- * "taxes at checkout" sentences go, the tax row goes, and shipping reads "Standard UPS rates".
+ * "taxes at checkout" sentences go, the tax row goes, and shipping reads "Shipping".
  * Works on a template with placeholders. Stored quote html is never changed, only what is shown.
  */
 export function newFlowCopy(html: string): string {
