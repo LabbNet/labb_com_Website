@@ -35,7 +35,7 @@ describe("constants", () => {
   });
   it("new-flow billing note is the O4 wording", () => {
     expect(NEW_FLOW_BILLING_NOTE).toBe(
-      "Nothing is charged today. Your card on file is billed on your start date: software per your term, and equipment when it ships, with shipping at standard UPS rates. Taxes are added where they apply.",
+      "Nothing is charged today. Your card on file is billed on your start date: software per your term, and equipment and shipping when it ships. Taxes are added where they apply.",
     );
   });
   it("kind and max days", () => {
