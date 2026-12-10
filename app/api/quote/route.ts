@@ -12,7 +12,7 @@ import { changeStartDate } from "@/lib/handoverJobs";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import { contractsForQuote } from "@/lib/quoteContracts";
 import {
-  billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
+  billingFrom, billingHtml, countersign, getQuoteByToken, isCheckoutFlow, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
 
 // A lead's actions on their quote page: open it, change quantities, sign and pay.
 export async function POST(req: Request) {
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
   }
 
   if (action === "pay") {
-    if (q.status !== "signed" || !cardPay) return go(req, `${page}?open=1`);
+    if (q.status !== "signed" || !cardPay || !isCheckoutFlow(q)) return go(req, `${page}?open=1`);
     try { return Response.redirect(await quoteCheckout(q, items, lead), 303); } catch (e) { console.error("[quote] checkout", e); return go(req, `${page}?signed=1&e=pay`); }
   }
   return go(req, page);
