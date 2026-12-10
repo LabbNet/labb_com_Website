@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     customer_email: customerEmail,
     allow_promotion_codes: true,
     automatic_tax: { enabled: process.env.STRIPE_AUTOMATIC_TAX === "true" },
-    metadata: { sku: sku!, lmsCourse: item.lmsCourse || "" },
+    metadata: { kind: "certification", sku: sku!, lmsCourse: item.lmsCourse || "" },
     success_url: absoluteUrl("/thank-you?type=purchase"),
     cancel_url: absoluteUrl("/certifications"),
   });
