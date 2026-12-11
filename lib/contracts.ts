@@ -307,6 +307,30 @@ async function buildPdf(original: Uint8Array, r: SignRequest, p: Partner, labb: 
   return doc.save();
 }
 
+// Default CPP termination notice; the admin edits it before it sends.
+export function terminationEmail(name: string) {
+  const first = name.split(" ")[0] || name;
+  const today = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric" });
+  return {
+    subject: "Your Labb Channel Partner Program contract has been terminated",
+    body: `Hi ${first},
+
+This email is to let you know that your Labb Channel Partner Program (CPP) contract has been terminated, effective ${today}. Your access to CPP programs, resources and benefits has ended.
+
+Should you wish to join the CPP in the future, please contact Labb at ${cppEmail} for a new CPP contract and payment setup.
+
+Thank you,
+James Ramsey
+CEO, Labb`,
+  };
+}
+
+// Send the (edited) termination notice. Plain text paragraphs become the HTML email.
+export async function sendTerminationNotice(email: string, subject: string, body: string) {
+  const html = emailLayout(subject, body.trim().split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join(""));
+  return sendMail(email, subject, html, body.trim(), { replyTo: cppEmail });
+}
+
 // Notice emailed when Labb deletes a CPP account and the admin chooses to tell the member why.
 export async function sendCppRemovalNotice(email: string, name: string, reason: "no-contract" | "non-payment" | "both") {
   const first = name.split(" ")[0] || name;

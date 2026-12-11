@@ -2,7 +2,7 @@ import { currentMember, EMAIL_RE, logEvent, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
-import { countersign, saveTemplate, sendContract, sendCppRemovalNotice } from "@/lib/contracts";
+import { countersign, saveTemplate, sendContract, sendTerminationNotice, sendCppRemovalNotice } from "@/lib/contracts";
 
 // CPP program record for a member: start date, active/inactive, and signed contract files.
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
   if (action === "program") {
     const start = field(fd, "start", 10);
     const raw = fd.get("cpp_status");
-    const status = raw === "inactive" ? "inactive" : raw === "prospect" ? "prospect" : "active";
+    const status = raw === "inactive" ? "inactive" : raw === "prospect" ? "prospect" : raw === "terminated" ? "terminated" : "active";
     if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) {
       await flash("Enter the start date as a full date.", "error");
       return go(req, back);
@@ -173,6 +173,22 @@ export async function POST(req: Request) {
       await logEvent(m.id, "contract_countersigned", `Countersigned by ${admin.name}`, admin.id);
       await flash(`Countersigned. The fully executed agreement was emailed to ${r.company ?? "the partner"} and saved to Contracts.`);
     }
+    return go(req, back);
+  }
+
+  // Terminate the member's CPP contract and email the (edited) termination notice.
+  if (action === "terminate") {
+    const [t] = await db<{ email: string; role: string; cpp_status: string }[]>`select email, role, cpp_status from members where id = ${m.id}`;
+    if (!t || t.role !== "member") return go(req, "/admin/members");
+    const subject = field(fd, "subject", 200), body = String(fd.get("body") ?? "").trim().slice(0, 6000);
+    if (!subject || !body) { await flash("Enter the email subject and message.", "error"); return go(req, back); }
+    await db`
+      update members set cpp_status = 'terminated', cpp_terminated_at = now(),
+        cpp_status_changed_at = case when cpp_status <> 'terminated' then now() else cpp_status_changed_at end, updated_at = now()
+      where id = ${m.id}`;
+    const sent = await sendTerminationNotice(t.email, subject, body);
+    await logEvent(m.id, "cpp_terminated", sent ? `Notice emailed to ${t.email}` : "Notice did not send", admin.id);
+    await flash(`${m.name}'s CPP contract is terminated.${sent ? ` The notice was emailed to ${t.email}.` : " The notice did not send. Check the mail settings."}`, sent ? "ok" : "error");
     return go(req, back);
   }
 

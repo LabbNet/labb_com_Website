@@ -28,23 +28,23 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
     where role not in ('reader', 'admin', 'rep') and (${q} = '' or lower(name) like ${like} or lower(email) like ${like} or lower(username) like ${like} or lower(coalesce(clinic, '')) like ${like})
       and (${show} = 'all' or (${show} = 'current' and status <> 'disabled') or status = ${show})
       and (${cpp} = 'all' or (role = 'member' and cpp_status = ${cpp})
-        or (${cpp} = 'missing' and role = 'member' and cpp_status <> 'prospect'
+        or (${cpp} = 'missing' and role = 'member' and cpp_status not in ('prospect', 'terminated')
             and not exists (select 1 from member_contracts mc where mc.member_id = members.id))
-        or (${cpp} = 'unpaid' and role = 'member' and cpp_status <> 'prospect' and cpp_fee_status in ('past_due', 'not_billed')))
-    order by status = 'disabled', cpp_status <> 'prospect', status <> 'invited', lower(name)`;
+        or (${cpp} = 'unpaid' and role = 'member' and cpp_status not in ('prospect', 'terminated') and cpp_fee_status in ('past_due', 'not_billed')))
+    order by status = 'disabled', cpp_status not in ('prospect', 'terminated'), status <> 'invited', lower(name)`;
   const counts = await sql()<{ status: string; n: number }[]>`select status, count(*)::int as n from members where role not in ('reader', 'admin', 'rep') and not (status = 'invited' and cpp_status = 'prospect') group by status`;
   const c = Object.fromEntries(counts.map((r) => [r.status, r.n]));
   const cppCounts = await sql()<{ cpp_status: string; n: number }[]>`select cpp_status, count(*)::int as n from members where role = 'member' group by cpp_status`;
   const cc = Object.fromEntries(cppCounts.map((r) => [r.cpp_status, r.n]));
   const [{ missing }] = await sql()<{ missing: number }[]>`
     select count(*)::int as missing from members m
-    where role = 'member' and cpp_status <> 'prospect' and status <> 'disabled'
+    where role = 'member' and cpp_status not in ('prospect', 'terminated') and status <> 'disabled'
       and not exists (select 1 from member_contracts c where c.member_id = m.id)`;
   const [fees] = await sql()<{ current: number; past_due: number; not_billed: number }[]>`
     select count(*) filter (where cpp_fee_status = 'current')::int as current,
            count(*) filter (where cpp_fee_status = 'past_due')::int as past_due,
            count(*) filter (where cpp_fee_status = 'not_billed')::int as not_billed
-    from members where role = 'member' and cpp_status <> 'prospect' and status <> 'disabled'`.catch(() => [{ current: 0, past_due: 0, not_billed: 0 }]);
+    from members where role = 'member' and cpp_status not in ('prospect', 'terminated') and status <> 'disabled'`.catch(() => [{ current: 0, past_due: 0, not_billed: 0 }]);
   // Rows on the fee sheet that didn't match a member account.
   const feeUnmatched = await sql()<{ emails: string; partner: string; status: string }[]>`
     select emails, partner, status from cpp_fee_sheet where member_id is null order by partner`.catch(() => []);
@@ -98,6 +98,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                 <div><strong>{cc.prospect || 0}</strong><span>CPP prospects</span></div>
                 <div><strong>{cc.active || 0}</strong><span>CPP active</span></div>
                 <div><strong>{cc.inactive || 0}</strong><span>CPP inactive</span></div>
+                <Link href="/admin/members?cpp=terminated" className="stat-link"><strong>{cc.terminated || 0}</strong><span>CPP terminated</span></Link>
                 <Link href="/admin/members?cpp=unpaid" className="stat-link"><strong className={fees.past_due + fees.not_billed ? "missing-n" : undefined}>{fees.past_due + fees.not_billed}</strong><span>$60 fee past due or not billed</span></Link>
                 <Link href="/admin/members?cpp=missing" className="stat-link"><strong className={missing ? "missing-n" : undefined}>{missing}</strong><span>Missing contract</span></Link>
               </div>
@@ -139,6 +140,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                   <option value="prospect">CPP prospect</option>
                   <option value="active">CPP active</option>
                   <option value="inactive">CPP inactive</option>
+                  <option value="terminated">CPP terminated</option>
                   <option value="missing">Missing contract</option>
                   <option value="unpaid">$60 fee past due or not billed</option>
                 </select>
@@ -159,7 +161,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                         <td>
                           {m.role === "member" ? (
                             <>
-                              <span className={`status ${m.cpp_status === "active" ? "s-active" : m.cpp_status === "prospect" ? "s-invited" : "s-disabled"}`}>{m.cpp_status === "active" ? "Active" : m.cpp_status === "prospect" ? "Prospect" : "Inactive"}</span>{" "}
+                              <span className={`status ${m.cpp_status === "active" ? "s-active" : m.cpp_status === "prospect" ? "s-invited" : m.cpp_status === "terminated" ? "s-flag" : "s-disabled"}`}>{m.cpp_status === "active" ? "Active" : m.cpp_status === "prospect" ? "Prospect" : m.cpp_status === "terminated" ? "Terminated" : "Inactive"}</span>{" "}
                               <span className="inline-sub">{m.cpp_start ? `since ${m.cpp_start}` : "no start date"}</span>
                             </>
                           ) : <span className="sub">Labb staff</span>}
@@ -168,10 +170,11 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                           {m.role !== "member" ? null
                             : m.contracts ? <span className="status s-active">Yes{m.contracts > 1 ? ` (${m.contracts})` : ""}</span>
                             : m.cpp_status === "prospect" ? <span className="sub">Not yet</span>
+                            : m.cpp_status === "terminated" ? <span className="sub">Terminated</span>
                             : <span className="status s-flag" title="No signed CPP agreement on file">Missing</span>}
                         </td>
                         <td>
-                          {m.role !== "member" || m.cpp_status === "prospect" ? null
+                          {m.role !== "member" || m.cpp_status === "prospect" || m.cpp_status === "terminated" ? null
                             : m.cpp_fee_status === "current" ? <span className="status s-active">Paying</span>
                             : m.cpp_fee_status === "past_due" ? <span className="status s-flag" title={m.cpp_fee_note ?? undefined}>Past due</span>
                             : m.cpp_fee_status === "not_billed" ? <span className="status s-flag" title="Not on the CPP monthly fee list">Not billed</span>

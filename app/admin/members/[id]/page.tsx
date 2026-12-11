@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
+import { TerminateCpp } from "@/components/TerminateCpp";
+import { terminationEmail } from "@/lib/contracts";
 import { DeleteCppAccount } from "@/components/DeleteCppAccount";
 import { MergeCppAccount } from "@/components/MergeCppAccount";
 import { listReps } from "@/lib/cppReps";
@@ -25,6 +27,7 @@ const EVENT_LABEL: Record<string, string> = {
   cpp_start_date: "CPP start date set",
   cpp_active: "CPP set to active",
   cpp_inactive: "CPP set to inactive",
+  cpp_terminated: "CPP contract terminated",
   cpp_prospect: "CPP set to prospect",
   prospect_created: "Became a CPP prospect",
   contract_sent: "Contract sent",
@@ -52,7 +55,7 @@ const fmtDay = (d: string | null) =>
 type Row = {
   id: string; name: string; email: string; username: string; clinic: string | null; phone: string | null;
   city: string | null; state: string | null; role: string; status: string; created_at: Date; last_login_at: Date | null;
-  cpp_start_date: string | null; cpp_status: "prospect" | "active" | "inactive"; cpp_status_changed_at: Date | null; legal_name: string | null;
+  cpp_start_date: string | null; cpp_status: "prospect" | "active" | "inactive" | "terminated"; cpp_status_changed_at: Date | null; legal_name: string | null;
   shelf_life_tracker: boolean; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_fee_as_of: string | null; parent_member_id: string | null;
 };
 
@@ -95,8 +98,8 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
   ]);
   const signed = requests.find((r) => r.status === "signed");
   const pending = requests.find((r) => (r.status === "sent" || r.status === "viewed") && r.expires_at.getTime() > Date.now());
-  const cppLabel = { prospect: "CPP prospect", active: "CPP active", inactive: "CPP inactive" }[m.cpp_status];
-  const cppClass = { prospect: "s-invited", active: "s-active", inactive: "s-disabled" }[m.cpp_status];
+  const cppLabel = { prospect: "CPP prospect", active: "CPP active", inactive: "CPP inactive", terminated: "CPP terminated" }[m.cpp_status];
+  const cppClass = { prospect: "s-invited", active: "s-active", inactive: "s-disabled", terminated: "s-flag" }[m.cpp_status];
 
   return (
     <>
@@ -220,6 +223,7 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                       <option value="prospect">Prospect</option>
                       <option value="active">Active</option>
                       <option value="inactive">Inactive</option>
+                      <option value="terminated">Terminated</option>
                     </select>
                   </div>
                 </div>
@@ -346,6 +350,14 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
             <p className="form-sub">Merge another CPP account into this one. This account stays; the other account&apos;s records move here and its login is deleted.</p>
             <MergeCppAccount id={m.id} name={m.clinic || m.name} options={others.map((o) => ({ id: o.id, label: `${o.clinic ? `${o.clinic} · ` : ""}${o.name} (${o.email})` }))} />
           </div>
+
+          {(m.cpp_status === "active" || m.cpp_status === "inactive") && (
+            <div className="hero-card" style={{ marginTop: 28 }}>
+              <h2 className="form-title" style={{ marginBottom: 4 }}>Terminate CPP contract</h2>
+              <p className="form-sub">Ends this member&apos;s CPP contract and emails them a notice you can edit before it sends.</p>
+              <TerminateCpp id={m.id} name={m.clinic || m.name} email={m.email} {...terminationEmail(m.name)} />
+            </div>
+          )}
 
           <div className="hero-card" style={{ marginTop: 28 }}>
             <h2 className="form-title" style={{ marginBottom: 4 }}>Delete CPP account</h2>
