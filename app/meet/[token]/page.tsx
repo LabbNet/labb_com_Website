@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { sql } from "@/lib/db";
 import type { LeadRow } from "@/lib/leads";
 import { SlotPicker } from "@/components/SlotPicker";
-import { fmtWhen, openSlots, readTestToken, SLOT_MIN, testLead } from "@/lib/meetings";
+import { fmtWhen, openSlots, orgFrom, orgName, readTestToken, SLOT_MIN, testLead } from "@/lib/meetings";
 
 export const metadata: Metadata = { title: "Schedule a call with Labb", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -27,9 +27,9 @@ export default async function Meet({ params, searchParams }: { params: Promise<{
     const [h] = test.host ? await db<{ name: string }[]>`select name from members where id = ${test.host}` : [];
     if (t) lead = { ...t, meeting_host: test.host, host_name: h?.name ?? null };
   } else if (/^[A-Za-z0-9_-]{20,40}$/.test(token)) {
-    [lead] = await db<(LeadRow & { host_name: string | null })[]>`
-      select l.*, h.name as host_name from leads l left join members h on h.id = l.meeting_host
-      where l.book_token = ${token} and not l.archived and l.owner = 'labb'`;
+    [lead] = await db<(LeadRow & { host_name: string | null; host_role: string | null; host_clinic: string | null })[]>`
+      select l.*, h.name as host_name, h.role as host_role, h.clinic as host_clinic from leads l left join members h on h.id = l.meeting_host
+      where l.book_token = ${token} and not l.archived and (l.owner = 'labb' or (l.owner = 'partner' and l.meeting_host = l.partner_id))`;
   }
   if (!lead) {
     return (
@@ -43,14 +43,16 @@ export default async function Meet({ params, searchParams }: { params: Promise<{
     select g.id, g.starts_at, g.room_url, m.name as host_name from lead_meetings g join members m on m.id = g.host_id
     where g.lead_id = ${lead.id} and g.status = 'booked' and g.ends_at > now() order by g.starts_at limit 1`;
   const slots = await openSlots(lead.meeting_host || null);
-  const who = lead.host_name ? `${lead.host_name} from Labb` : "a member of the Labb team";
+  const hostOrg = { role: (lead as { host_role?: string | null }).host_role, clinic: (lead as { host_clinic?: string | null }).host_clinic };
+  const partner = hostOrg.role === "member";
+  const who = lead.host_name ? `${lead.host_name} from ${orgFrom(hostOrg)}` : "a member of the Labb team";
 
   return (
     <section className="section" style={{ paddingTop: 40 }}>
       <div className="wrap" style={{ maxWidth: 820 }}>
         {test && <p className="form-ok" role="status">Test page. This is exactly what a prospect sees. Booking a time here emails the confirmation and video meeting link to you only. Nothing is saved and no one else is emailed.</p>}
         <span className="eyebrow">Labb</span>
-        <h1 style={{ fontSize: "2rem", margin: "6px 0 10px" }}>{booked ? "Your call is booked" : "Schedule your call with Labb"}</h1>
+        <h1 style={{ fontSize: "2rem", margin: "6px 0 10px" }}>{booked ? "Your call is booked" : `Schedule your call with ${orgName(hostOrg)}`}</h1>
         {m && MSG[m] && <p className={m === "taken" || m === "pick" ? "form-error" : "form-ok"} role="status">{MSG[m]}</p>}
 
         {booked ? (
@@ -59,7 +61,7 @@ export default async function Meet({ params, searchParams }: { params: Promise<{
             <p style={{ margin: "6px 0 16px" }}>{SLOT_MIN} minute video call with {booked.host_name}.</p>
             {booked.room_url ? (
               <>
-                <a className="btn btn-primary" href={booked.room_url} target="_blank" rel="noreferrer">Join the Microsoft Teams meeting</a>
+                <a className="btn btn-primary" href={booked.room_url} target="_blank" rel="noreferrer">Join the video meeting</a>
                 <p className="fine" style={{ textAlign: "left", marginTop: 12 }}>You can join from a web browser; no download is needed. The link is also in your confirmation email and calendar invitation.</p>
               </>
             ) : <p className="fine" style={{ textAlign: "left" }}>Your Microsoft Teams link will be emailed before the meeting.</p>}
@@ -71,7 +73,7 @@ export default async function Meet({ params, searchParams }: { params: Promise<{
             </form>
           </div>
         ) : (
-          <p style={{ marginTop: 0 }}>Hi {lead.first_name || "there"}. Pick a time for a {SLOT_MIN} minute video call with {who} to go over all of Labb&apos;s programs and find the right fit for {lead.company || "your organization"}.</p>
+          <p style={{ marginTop: 0 }}>Hi {lead.first_name || "there"}. Pick a time for a {SLOT_MIN} minute video call with {who} {partner ? <> to learn about your testing needs and find the right fit for {lead.company || "your organization"}.</> : <> to go over all of Labb&apos;s programs and find the right fit for {lead.company || "your organization"}.</>}</p>
         )}
 
         {!slots.length ? (

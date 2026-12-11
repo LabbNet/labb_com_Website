@@ -57,6 +57,14 @@ export const minToClock = (m: number) => {
 };
 
 // ---- Team ----
+// Who the prospect is meeting: Labb, or a CPP member's clinic ("Acme Testing, a Labb partner").
+export type Org = { role?: string | null; clinic?: string | null };
+export const orgName = (h: Org | null | undefined) => (h?.role === "member" && h.clinic ? h.clinic : "Labb");
+export const orgFrom = (h: Org | null | undefined) => (h?.role === "member" ? `${h.clinic || "a Labb partner"}${h.clinic ? ", a Labb partner" : ""}` : "Labb");
+// Where the host opens the lead: Labb staff in admin, CPP members in their portal.
+export const leadUrlFor = (lead: { id: string | number; owner?: string | null }) =>
+  absoluteUrl(lead.owner === "partner" ? `/members/leads#lead-${lead.id}` : `/admin/leads/${lead.id}`);
+
 export type Host = { id: string; name: string; email: string; meeting_url: string | null; hours: number };
 export async function meetingHosts(): Promise<Host[]> {
   return sql()<Host[]>`
@@ -84,7 +92,7 @@ export async function openSlots(hostId: string | null): Promise<{ start: Date; h
   const db = sql();
   const hours = await db<(HourRow & { member_id: string })[]>`
     select h.member_id, h.dow, h.start_min, h.end_min from meeting_hours h join members m on m.id = h.member_id
-    where m.role = 'admin' and m.status <> 'disabled' ${hostId ? db`and h.member_id = ${hostId}` : db``}`;
+    where m.status <> 'disabled' and ${hostId ? db`h.member_id = ${hostId} and m.role in ('admin', 'member')` : db`m.role = 'admin'`}`;
   if (!hours.length) return [];
   const now = Date.now();
   const busy = await db<{ host_id: string; starts_at: Date; ends_at: Date }[]>`
@@ -228,7 +236,14 @@ export async function emailPartnerIntro(lead: LeadRow, partner: { name: string; 
 
 // Labb kept the lead: invite the prospect to book a call.
 // The booking-link email's default wording, which the rep can edit before it's sent.
-export function bookingInviteDraft(lead: Pick<LeadRow, "first_name">, host: { name: string } | null) {
+export function bookingInviteDraft(lead: Pick<LeadRow, "first_name">, host: ({ name: string } & Org) | null) {
+  if (host?.role === "member") {
+    const org = host.clinic || host.name;
+    return {
+      subject: `Schedule a call with ${org}`,
+      message: `Hi ${lead.first_name || "there"},\n\nThank you for your interest in Labb. I'm ${host.name}${host.clinic ? ` with ${host.clinic}` : ""}, an authorized Labb partner in your area. I'd like to schedule a short video call to learn about your testing needs and walk you through your options.\n\nChoose a time that works for you with the button below. It takes less than a minute, and you'll get a video meeting link as soon as you book.\n\n${host.name}${host.clinic ? `\n${host.clinic}` : ""}\nAuthorized Labb partner`,
+    };
+  }
   const who = host ? `${host.name.split(" ")[0]} from our team` : "Someone from our team";
   return {
     subject: "Schedule a call with Labb",
@@ -236,7 +251,7 @@ export function bookingInviteDraft(lead: Pick<LeadRow, "first_name">, host: { na
   };
 }
 
-export async function emailBookingInvite(lead: LeadRow, host: { name: string; email: string } | null, token: string, test = false, custom?: { subject?: string; message?: string; to?: string }) {
+export async function emailBookingInvite(lead: LeadRow, host: ({ name: string; email: string } & Org) | null, token: string, test = false, custom?: { subject?: string; message?: string; to?: string }) {
   const link = absoluteUrl(`/meet/${token}`);
   const d = bookingInviteDraft(lead, host);
   const subject = (custom?.subject || "").trim().slice(0, 200) || d.subject;
@@ -249,28 +264,29 @@ export async function emailBookingInvite(lead: LeadRow, host: { name: string; em
 
 type Mtg = { id: string; starts_at: Date; ends_at: Date; room_url: string };
 
-export async function emailBooked(lead: LeadRow, m: Mtg, host: { name: string; email: string }, token: string, test = false, outlook = false) {
+export async function emailBooked(lead: LeadRow, m: Mtg, host: { name: string; email: string } & Org, token: string, test = false, outlook = false) {
   const when = fmtWhen(m.starts_at);
   const manage = absoluteUrl(`/meet/${token}`);
-  const invite = ics(m, "Call with Labb", `Video meeting: ${m.room_url}\nWith ${host.name}, Labb.\nNeed to change the time? ${manage}`, { name: `${host.name}, Labb`, email: host.email }, lead.email);
+  const org = orgName(host), from = orgFrom(host);
+  const invite = ics(m, `Call with ${org}`, `Video meeting: ${m.room_url}\nWith ${host.name}, ${from}.\nNeed to change the time? ${manage}`, { name: `${host.name}, ${org}`, email: host.email }, lead.email);
   const html = emailLayout(
-    "Your call with Labb is confirmed",
+    `Your call with ${org} is confirmed`,
     `<p>Hi ${first(lead)},</p>
-     <p>You're booked for a ${SLOT_MIN} minute video call with <strong>${esc(host.name)}</strong> from Labb.</p>
+     <p>You're booked for a ${SLOT_MIN} minute video call with <strong>${esc(host.name)}</strong> from ${esc(from)}.</p>
      <p style="font-size:17px"><strong>${esc(when)}</strong></p>
-     <p>At the scheduled time, use the button below to join the Microsoft Teams meeting from your computer or phone. You can join from a web browser; no download is needed. ${outlook ? `A calendar invitation from ${esc(host.name)} is on its way separately.` : "A calendar invite is attached."}</p>
+     <p>At the scheduled time, use the button below to join the video meeting from your computer or phone. You can join from a web browser; no download is needed. ${outlook ? `A calendar invitation from ${esc(host.name)} is on its way separately.` : "A calendar invite is attached."}</p>
      <p style="font-size:13px">${joinLine(m.room_url)}<br>Need a different time? <a href="${manage}" style="color:#CF743C">Reschedule or cancel</a>.</p>`,
     joinCta(m.room_url),
   );
-  const text = `Hi ${lead.first_name || "there"},\n\nYou're booked for a ${SLOT_MIN} minute video call with ${host.name} from Labb.\n\n${when}\n\n${joinText(m.room_url)}\n\nNeed a different time? ${manage}\n\nThe Labb team\n\n${footer}`;
-  return sendMail(lead.email, `${test ? "[Test] " : ""}Confirmed: your call with Labb, ${when}`, html, text, {
+  const text = `Hi ${lead.first_name || "there"},\n\nYou're booked for a ${SLOT_MIN} minute video call with ${host.name} from ${from}.\n\n${when}\n\n${joinText(m.room_url)}\n\nNeed a different time? ${manage}\n\n${org === "Labb" ? "The Labb team" : host.name}\n\n${footer}`;
+  return sendMail(lead.email, `${test ? "[Test] " : ""}Confirmed: your call with ${org}, ${when}`, html, text, {
     replyTo: host.email, attachments: outlook ? [] : [{ filename: "labb-meeting.ics", content: invite, type: "text/calendar; method=REQUEST" }],
   });
 }
 
 export async function emailHostBooked(lead: LeadRow, m: Mtg, host: { name: string; email: string }, notes: string | null, outlook = false) {
   const when = fmtWhen(m.starts_at);
-  const rec = absoluteUrl(`/admin/leads/${lead.id}`);
+  const rec = leadUrlFor(lead);
   const invite = ics(m, `Labb call: ${leadName(lead)}`, `Video meeting: ${m.room_url}\nLead: ${rec}`, { name: "Labb", email: "info@labb.com" }, host.email);
   const html = emailLayout(
     "New meeting booked",
@@ -312,7 +328,7 @@ export async function bookMeeting(lead: LeadRow, token: string, startIso: string
   if (!startIso || Number.isNaN(start.getTime())) return "pick";
   const slot = (await openSlots(lead.meeting_host || null)).find((s) => s.start.getTime() === start.getTime());
   if (!slot) return "taken";
-  const [host] = await db<{ id: string; name: string; email: string; meeting_url: string | null }[]>`select id, name, email, meeting_url from members where id = ${slot.hostId}`;
+  const [host] = await db<{ id: string; name: string; email: string; meeting_url: string | null; role: string; clinic: string | null }[]>`select id, name, email, meeting_url, role, clinic from members where id = ${slot.hostId}`;
   const end = new Date(start.getTime() + SLOT_MIN * 60000);
   const [old] = await db<(Mtg & { host_name: string; host_email: string })[]>`
     select g.id, g.starts_at, g.ends_at, g.room_url, m.name as host_name, m.email as host_email
@@ -348,12 +364,23 @@ export async function hostBySlug(slug: string) {
 }
 export const hostSlug = (name: string) => name.split(" ")[0].toLowerCase();
 
+// CPP members' booking pages: /schedule/<booking_slug>, e.g. /schedule/acme-testing.
+export const slugify = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+export const isMemberSlug = (s: string) => /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(s);
+export async function memberBySlug(slug: string) {
+  if (!isMemberSlug(slug)) return null;
+  const [m] = await sql()<(Host & { clinic: string | null; role: string; booking_slug: string })[]>`
+    select m.id, m.name, m.email, m.meeting_url, m.clinic, m.role, m.booking_slug, (select count(*)::int from meeting_hours h where h.member_id = m.id) as hours
+    from members m where lower(m.booking_slug) = ${slug} and m.role = 'member' and m.status = 'active' and m.cpp_status = 'active'`;
+  return m ?? null;
+}
+
 // ---- Jobs: reminder with the meeting link about an hour before ----
 export async function runMeetingJobs() {
   try {
     const db = sql();
-    const due = await db<(Mtg & { lead_id: string; host_name: string; host_email: string; notify_lead: boolean })[]>`
-      select g.id, g.starts_at, g.ends_at, g.room_url, g.lead_id, g.notify_lead, m.name as host_name, m.email as host_email
+    const due = await db<(Mtg & { lead_id: string; host_name: string; host_email: string; notify_lead: boolean; role: string; clinic: string | null })[]>`
+      select g.id, g.starts_at, g.ends_at, g.room_url, g.lead_id, g.notify_lead, m.name as host_name, m.email as host_email, m.role, m.clinic
       from lead_meetings g join members m on m.id = g.host_id
       where g.status = 'booked' and not g.reminded and g.starts_at > now() + interval '12 minutes' and g.starts_at <= now() + interval '62 minutes'`;
     for (const g of due) {
@@ -362,16 +389,17 @@ export async function runMeetingJobs() {
       const [lead] = await db<LeadRow[]>`select * from leads where id = ${g.lead_id}`;
       if (!lead) continue;
       const when = fmtClock(g.starts_at) + " ET";
-      if (g.notify_lead) await sendMail(lead.email, `Reminder: your call with Labb at ${when}`,
-        emailLayout("Your call with Labb starts soon", `<p>Hi ${first(lead)},</p><p>This is a reminder that your video call with ${esc(g.host_name)} from Labb starts at <strong>${esc(when)}</strong>.</p>`, joinCta(g.room_url)),
-        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from Labb starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email });
+      const org = orgName(g), from = orgFrom(g);
+      if (g.notify_lead) await sendMail(lead.email, `Reminder: your call with ${org} at ${when}`,
+        emailLayout(`Your call with ${org} starts soon`, `<p>Hi ${first(lead)},</p><p>This is a reminder that your video call with ${esc(g.host_name)} from ${esc(from)} starts at <strong>${esc(when)}</strong>.</p>`, joinCta(g.room_url)),
+        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from ${from} starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email });
       await sendMail(g.host_email, `Reminder: call with ${leadName(lead)} at ${when}`,
-        emailLayout("Meeting starts soon", `<p>Your call with ${esc(leadName(lead))}${lead.company ? `, ${esc(lead.company)}` : ""} starts at <strong>${esc(when)}</strong>.</p><p><a href="${absoluteUrl(`/admin/leads/${lead.id}`)}" style="color:#CF743C">Open the lead</a></p>`, joinCta(g.room_url)),
+        emailLayout("Meeting starts soon", `<p>Your call with ${esc(leadName(lead))}${lead.company ? `, ${esc(lead.company)}` : ""} starts at <strong>${esc(when)}</strong>.</p><p><a href="${leadUrlFor(lead)}" style="color:#CF743C">Open the lead</a></p>`, joinCta(g.room_url)),
         `Your call with ${leadName(lead)} starts at ${when}. ${joinText(g.room_url)}`);
     }
     // Ten minutes before: the link once more, to the lead.
-    const soon = await db<(Mtg & { lead_id: string; host_name: string; host_email: string })[]>`
-      select g.id, g.starts_at, g.ends_at, g.room_url, g.lead_id, m.name as host_name, m.email as host_email
+    const soon = await db<(Mtg & { lead_id: string; host_name: string; host_email: string; role: string; clinic: string | null })[]>`
+      select g.id, g.starts_at, g.ends_at, g.room_url, g.lead_id, m.name as host_name, m.email as host_email, m.role, m.clinic
       from lead_meetings g join members m on m.id = g.host_id
       where g.status = 'booked' and g.notify_lead and not g.reminded10 and g.starts_at > now() and g.starts_at <= now() + interval '11 minutes'`;
     for (const g of soon) {
@@ -380,9 +408,10 @@ export async function runMeetingJobs() {
       const [lead] = await db<LeadRow[]>`select * from leads where id = ${g.lead_id}`;
       if (!lead) continue;
       const when = fmtClock(g.starts_at) + " ET";
-      await sendMail(lead.email, `Starting in 10 minutes: your call with ${g.host_name} from Labb`,
-        emailLayout("Your call starts in 10 minutes", `<p>Hi ${first(lead)},</p><p>Your video call with ${esc(g.host_name)} from Labb starts at <strong>${esc(when)}</strong>. Use the button below to join from your computer or phone.</p><p style="font-size:13px">${joinLine(g.room_url)}</p>`, joinCta(g.room_url)),
-        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from Labb starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email });
+      const from = orgFrom(g);
+      await sendMail(lead.email, `Starting in 10 minutes: your call with ${g.host_name} from ${orgName(g)}`,
+        emailLayout("Your call starts in 10 minutes", `<p>Hi ${first(lead)},</p><p>Your video call with ${esc(g.host_name)} from ${esc(from)} starts at <strong>${esc(when)}</strong>. Use the button below to join from your computer or phone.</p><p style="font-size:13px">${joinLine(g.room_url)}</p>`, joinCta(g.room_url)),
+        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from ${from} starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email });
     }
   } catch (e) {
     console.error("[meetings] job failed", e);

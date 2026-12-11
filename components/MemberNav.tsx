@@ -8,6 +8,7 @@ const TABS = [
   { href: "/members/pricing", label: "Pricing", d: "M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9-9-9zM8 8h.01" },
   { href: "/members/certifications", label: "Certifications", d: "M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.5 14 7 21l5-3 5 3-1.5-7" },
   { href: "/members/leads", label: "Leads", d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" },
+  { href: "/members/calendar", label: "Calendar", d: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" },
   { href: "/members/quotes", label: "Quotes", d: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M9 13h6M9 17h6" },
   { href: "/members/trade-shows", label: "Trade shows", d: "M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6" },
 ];

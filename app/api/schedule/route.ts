@@ -3,7 +3,9 @@ import { sameOrigin } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import { logLeadEvent, type LeadRow } from "@/lib/leads";
-import { bookMeeting, hostBySlug, newToken } from "@/lib/meetings";
+import { bookMeeting, hostBySlug, isMemberSlug, memberBySlug, newToken } from "@/lib/meetings";
+import { emailLayout, esc, sendMail } from "@/lib/mail";
+import { absoluteUrl, cppEmail } from "@/lib/site";
 import { linkVisitor } from "@/lib/visitors";
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
@@ -12,8 +14,8 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
 // otherwise creates a lead, then books the call exactly like the private booking link does.
 export async function POST(req: Request) {
   const fd = await req.formData();
-  const slug = field(fd, "with", 30).toLowerCase();
-  const back = /^[a-z]{1,30}$/.test(slug) ? `/schedule/${slug}` : "/schedule";
+  const slug = field(fd, "with", 40).toLowerCase();
+  const back = /^[a-z]{1,30}$/.test(slug) || isMemberSlug(slug) ? `/schedule/${slug}` : "/schedule";
   if (!(await sameOrigin())) return go(req, back);
   if (field(fd, "website", 200)) return go(req, back); // bot trap
   const v = {
@@ -21,9 +23,38 @@ export async function POST(req: Request) {
     company: field(fd, "company", 160), phone: field(fd, "phone", 40), notes: field(fd, "notes", 1000),
   };
   if (!v.first || !v.company || !EMAIL.test(v.email)) return go(req, `${back}?m=invalid`);
-  const host = slug ? await hostBySlug(slug) : null;
-  const hostId = host && host.hours ? host.id : null;
+  const admin = /^[a-z]{1,30}$/.test(slug) ? await hostBySlug(slug) : null;
+  const host = admin && admin.hours ? admin : null;
   const db = sql();
+  // A CPP member's booking page: the lead is theirs, and Labb is told.
+  const member = !host && slug ? await memberBySlug(slug) : null;
+  if (member) {
+    if (!member.hours) return go(req, `${back}?m=taken`);
+    const who = member.clinic ? `${member.name} (${member.clinic})` : member.name;
+    let [ml] = await db<LeadRow[]>`select * from leads where lower(email) = ${v.email} and owner = 'partner' and partner_id = ${member.id} and not archived order by created_at desc limit 1`;
+    const mtoken = ml?.book_token || newToken();
+    if (ml) {
+      [ml] = await db<LeadRow[]>`update leads set book_token = ${mtoken}, meeting_host = ${member.id}, accepted_at = coalesce(accepted_at, now()),
+        accepted_by = coalesce(accepted_by, ${member.id}), company = coalesce(company, ${v.company}), updated_at = now() where id = ${ml.id} returning *`;
+    } else {
+      const [dupe] = await db<{ id: string }[]>`select id from leads where lower(email) = ${v.email} and not archived order by created_at desc limit 1`;
+      [ml] = await db<LeadRow[]>`
+        insert into leads (type, segment, first_name, last_name, email, phone, company, message, page, data, owner, partner_id, passed_at, passed_by, accepted_at, accepted_by, book_token, meeting_host)
+        values ('meeting-request', 'other', ${v.first}, ${v.last || null}, ${v.email}, ${v.phone || null}, ${v.company}, ${v.notes || null}, ${back},
+          ${db.json(dupe ? { possibleDuplicateOf: dupe.id } : {})}, 'partner', ${member.id}, now(), ${member.id}, now(), ${member.id}, ${mtoken}, ${member.id}) returning *`;
+      await logLeadEvent(ml.id, "received", `Booked a call from ${who}'s CPP scheduling link`, null);
+      if (dupe) await logLeadEvent(ml.id, "note", `Possible duplicate of lead #${dupe.id} (same email).`, null);
+      await sendMail(cppEmail, `CPP member booked a call: ${v.company} (${who})`,
+        emailLayout("A prospect booked a call with a CPP member", `<p><strong>${esc(v.first)} ${esc(v.last)}</strong>, ${esc(v.company)} booked a call with <strong>${esc(who)}</strong> from their scheduling link.${dupe ? ` Possible duplicate of lead #${esc(dupe.id)}.` : ""}</p>`,
+          { href: absoluteUrl(`/admin/leads/${ml.id}`), label: "Open the lead" }),
+        `${v.first} ${v.last}, ${v.company} booked a call with ${who}. ${absoluteUrl(`/admin/leads/${ml.id}`)}`).catch(() => false);
+    }
+    const r = await bookMeeting(ml, mtoken, field(fd, "start", 40), v.notes || null, v.phone);
+    if (r !== "booked") return go(req, `${back}?m=${r}`);
+    await linkVisitor((await cookies()).get("labb_v")?.value, v.email, ml.id, "form").catch(() => {});
+    return go(req, `/meet/${mtoken}?m=booked`);
+  }
+  const hostId = host ? host.id : null;
   let [lead] = await db<LeadRow[]>`select * from leads where lower(email) = ${v.email} and owner = 'labb' and not archived order by created_at desc limit 1`;
   const token = lead?.book_token || newToken();
   if (lead) {

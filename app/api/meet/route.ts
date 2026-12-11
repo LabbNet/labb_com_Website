@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     if (me && host) await emailBooked(me, { id: `test-${Date.now()}`, starts_at: slot.start, ends_at: new Date(slot.start.getTime() + SLOT_MIN * 60000), room_url: labbRoom() }, host, token, true);
     return go(req, `${page}?m=testbooked`);
   }
-  const [lead] = await db<LeadRow[]>`select * from leads where book_token = ${token} and not archived and owner = 'labb'`;
+  const [lead] = await db<LeadRow[]>`select * from leads where book_token = ${token} and not archived and (owner = 'labb' or (owner = 'partner' and meeting_host = partner_id))`;
   if (!lead) return go(req, page);
   const action = field(fd, "action", 10);
   const log = (d: string) => logLeadEvent(lead.id, "meeting", d, null);

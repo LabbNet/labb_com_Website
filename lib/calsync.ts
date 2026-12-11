@@ -57,8 +57,10 @@ async function save(hostId: string, busy: { start: Date; end: Date }[]) {
 
 export async function runCalendarSync() {
   try {
-    const hosts = await sql()<{ id: string }[]>`select id from members where role = 'admin' and status <> 'disabled'
-      and (busy_ics_url is not null or (${graphOn()} and email ilike '%@labb.com' and exists (select 1 from meeting_hours h where h.member_id = members.id)))`;
+    // Labb team plus CPP members who linked a calendar in their portal.
+    const hosts = await sql()<{ id: string }[]>`select id from members where status <> 'disabled'
+      and ((role = 'admin' and (busy_ics_url is not null or (${graphOn()} and email ilike '%@labb.com' and exists (select 1 from meeting_hours h where h.member_id = members.id))))
+        or (role = 'member' and cpp_status = 'active' and busy_ics_url is not null))`;
     for (const h of hosts) await syncHostCalendar(h.id);
   } catch (e) {
     console.error("[calsync] failed", e);

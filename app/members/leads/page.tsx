@@ -4,6 +4,7 @@ import { fmtDate, readFlash } from "@/lib/admin";
 import { currentMember } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
+import { fmtWhen } from "@/lib/meetings";
 import { LEAD_STATUSES, MEMBER_LEAD_SEGMENTS, segmentLabel, statusLabel } from "@/lib/segments";
 import { quotesFor } from "@/lib/quotes";
 import { PRICE_CATEGORIES } from "@/lib/cppPricing";
@@ -31,6 +32,12 @@ export default async function MemberLeads() {
     select id, name, sku, unit, category, sl1_msrp_cents from cpp_price_items where active order by category, sort, lower(name)`)
     .map((p): QuoteProduct => ({ id: String(p.id), name: p.name, sku: p.sku, unit: p.unit, category: p.category, msrpCents: p.sl1_msrp_cents }));
   const groups = PRICE_CATEGORIES.map((c) => ({ value: c.value, label: c.label }));
+  const [myCal] = await sql()<{ hours: number; slug: string | null }[]>`
+    select (select count(*)::int from meeting_hours h where h.member_id = ${m.id}) as hours, booking_slug as slug from members where id = ${m.id}`;
+  const mtgs = rows.length ? await sql()<{ lead_id: string; starts_at: Date; room_url: string }[]>`
+    select lead_id, starts_at, room_url from lead_meetings where lead_id = any(${rows.map((l) => String(l.id))}) and host_id = ${m.id}
+      and status = 'booked' and ends_at > now() order by starts_at` : [];
+  const nextMtg = (id: string | number) => mtgs.find((g) => String(g.lead_id) === String(id));
   const others = await sql()<{ id: string; name: string; clinic: string | null }[]>`
     select id, name, clinic from members where id <> ${m.id} and role = 'member' and status = 'active' and cpp_status = 'active' order by lower(coalesce(clinic, name))`;
 
@@ -100,6 +107,25 @@ export default async function MemberLeads() {
                   <span className="fine">Labb will email {l.email} that you&apos;ll be contacting them and to watch for your email from {m.email}.</span>
                 </form>
               ))}
+              {(() => {
+                const g = nextMtg(l.id);
+                return (
+                  <div className="lead-call" style={{ marginTop: 12, padding: "12px 14px", border: "1px solid var(--gray)", borderRadius: 10 }}>
+                    {g ? (
+                      <p style={{ margin: 0, textAlign: "left" }}><strong>Call booked: {fmtWhen(g.starts_at)}</strong><br />
+                        <span className="fine">Meeting link: <a href={g.room_url} target="_blank" rel="noreferrer">{g.room_url}</a></span></p>
+                    ) : myCal?.hours ? (
+                      <form action="/api/members/leads" method="post" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                        <input type="hidden" name="action" value="book-link" /><input type="hidden" name="id" value={l.id} />
+                        <button className="btn btn-primary btn-sm" type="submit">Send discovery call link</button>
+                        <span className="fine" style={{ textAlign: "left" }}>Emails {l.email} a link to pick a time on your calendar.{l.book_token && l.meeting_host === m.id ? " You sent one before; this sends it again." : ""}</span>
+                      </form>
+                    ) : (
+                      <p className="fine" style={{ margin: 0, textAlign: "left" }}><strong>Send discovery call link:</strong> set your meeting hours on <a href="/members/calendar">My calendar</a> first, then you can email this lead a link to book a call with you.</p>
+                    )}
+                  </div>
+                );
+              })()}
               <table className="lead-facts" style={{ marginTop: 12 }}>
                 <tbody>
                   {([

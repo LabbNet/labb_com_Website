@@ -7,7 +7,7 @@ import { emailLayout, sendMail } from "@/lib/mail";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import { MEMBER_LEAD_SEGMENTS, segmentLabel } from "@/lib/segments";
 import { isStatus, statusLabel } from "@/lib/segments";
-import { emailPartnerIntro } from "@/lib/meetings";
+import { emailBookingInvite, emailPartnerIntro, newToken } from "@/lib/meetings";
 import { CPP_SEQUENCES, sequenceName, startSequence, stopSequence } from "@/lib/sequences";
 import { EMPLOYER_TYPES } from "@/lib/crm";
 
@@ -23,6 +23,7 @@ export async function POST(req: Request) {
   if (field(fd, "action", 20) === "sequence") return memberSequence(req, m, id, field(fd, "sequence", 80));
   if (field(fd, "action", 20) === "accept") return acceptLead(req, m, id);
   if (field(fd, "action", 20) === "details") return memberDetails(req, m, id, fd);
+  if (field(fd, "action", 20) === "book-link") return memberBookLink(req, m, id);
   if (field(fd, "action", 20) === "sequence-stop") return memberStop(req, m, id, field(fd, "run", 20));
   const status = field(fd, "status", 20);
   const note = field(fd, "note", 2000);
@@ -201,4 +202,28 @@ async function memberDetails(req: Request, m: { id: string; name: string; clinic
   if (changes.length) await logLeadEvent(id, "note", `Details edited by the CPP member. ${changes.join("; ")}`, { id: m.id, name: m.clinic ? `${m.name} (${m.clinic})` : m.name });
   await setFlash(`Saved the details for ${next.company || lead.email}.`, "ok", undefined, "/members");
   return go(req, `/members/leads#lead-${id}`);
+}
+
+// A CPP member emails one of their leads a link to book a discovery call on the member's calendar.
+async function memberBookLink(req: Request, m: Mem, id: string) {
+  const back = `/members/leads#lead-${id}`;
+  const flash = (msg: string, kind: "ok" | "error" = "ok") => setFlash(msg, kind, undefined, "/members");
+  if (!/^\d+$/.test(id)) return go(req, "/members/leads");
+  const db = sql();
+  const [lead] = await db<LeadRow[]>`select * from leads where id = ${id} and partner_id = ${m.id} and owner = 'partner' and not archived`;
+  if (!lead) return go(req, "/members/leads");
+  const [h] = await db<{ hours: number }[]>`select count(*)::int as hours from meeting_hours where member_id = ${m.id}`;
+  if (!h?.hours) {
+    await flash("Set your meeting hours on My calendar first, so there are times to pick.", "error");
+    return go(req, "/members/calendar");
+  }
+  const token = lead.book_token || newToken();
+  const [fresh] = await db<LeadRow[]>`update leads set book_token = ${token}, meeting_host = ${m.id}, accepted_at = coalesce(accepted_at, now()),
+    accepted_by = coalesce(accepted_by, ${m.id}), status = case when status = 'new' then 'contacted' else status end, updated_at = now()
+    where id = ${id} returning *`;
+  const who = m.clinic ? `${m.name} (${m.clinic})` : m.name;
+  const sent = await emailBookingInvite(fresh, { name: m.name, email: m.email, role: "member", clinic: m.clinic }, token);
+  await logLeadEvent(id, "prospect_emailed", sent ? `Discovery call link sent to ${lead.email} by CPP member ${who}` : `Discovery call link to ${lead.email} did not send`, { id: m.id, name: who });
+  await flash(sent ? `Discovery call link sent to ${lead.email}. You'll get an email when they book.` : `The email to ${lead.email} didn't send. Try again or contact Labb.`, sent ? "ok" : "error");
+  return go(req, back);
 }
