@@ -36,6 +36,7 @@ export async function mergeCppAccounts(intoId: string, fromId: string, adminId: 
     await tx`update leads set meeting_host = ${intoId} where meeting_host = ${fromId}`;
     await tx`update sequence_runs set partner_id = ${intoId} where partner_id = ${fromId}`;
     await tx`update cpp_pandadoc_contracts set member_id = ${intoId} where member_id = ${fromId}`;
+    await tx`update cpp_jotform_contracts set member_id = ${intoId} where member_id = ${fromId}`;
     await tx`update cpp_fee_sheet set member_id = ${intoId} where member_id = ${fromId}`;
     await tx`update page_views set member_id = ${intoId} where member_id = ${fromId}`;
     await tx`update members set parent_member_id = ${intoId} where parent_member_id = ${fromId} and role = 'rep'`;

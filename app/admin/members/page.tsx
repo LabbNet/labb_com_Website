@@ -48,10 +48,17 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
   // Rows on the fee sheet that didn't match a member account.
   const feeUnmatched = await sql()<{ emails: string; partner: string; status: string }[]>`
     select emails, partner, status from cpp_fee_sheet where member_id is null order by partner`.catch(() => []);
-  // Signed PandaDoc CPP agreements that could not be tied to a member account.
-  const unmatched = await sql()<{ pandadoc_id: string; partner_company: string; partner_email: string; signed: string; drive_url: string }[]>`
-    select pandadoc_id, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url
-    from cpp_pandadoc_contracts where member_id is null order by signed_on desc`.catch(() => []);
+  // Signed CPP agreements (PandaDoc, and Fastest Labs Reseller Agreements from Jotform Sign) that could not be tied to a member account.
+  const unmatched = await sql()<{ pandadoc_id: string; source: string; partner_company: string; partner_email: string; signed: string; drive_url: string }[]>`
+    select pandadoc_id, 'PandaDoc' as source, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url, signed_on
+    from cpp_pandadoc_contracts where member_id is null
+    union all
+    select drive_id, 'Jotform reseller', partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY'), drive_url, signed_on
+    from cpp_jotform_contracts where member_id is null
+    order by signed_on desc`.catch(() =>
+    sql()<{ pandadoc_id: string; source: string; partner_company: string; partner_email: string; signed: string; drive_url: string }[]>`
+      select pandadoc_id, 'PandaDoc' as source, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url
+      from cpp_pandadoc_contracts where member_id is null order by signed_on desc`.catch(() => []));
 
   let flash: { msg: string; link?: string; kind: "ok" | "error" } | null = null;
   try {
@@ -211,14 +218,14 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
               )}
               {unmatched.length > 0 && (
                 <details className="hero-card" style={{ marginTop: 28 }}>
-                  <summary><strong>{unmatched.length} signed PandaDoc CPP agreement{unmatched.length > 1 ? "s" : ""} not matched to a member</strong></summary>
+                  <summary><strong>{unmatched.length} signed CPP agreement{unmatched.length > 1 ? "s" : ""} not matched to a member</strong></summary>
                   <p className="form-sub" style={{ marginTop: 10 }}>The signer&apos;s email didn&apos;t match a member account and the company name didn&apos;t match exactly one member. Open the member and upload or link the agreement, or update the member&apos;s email.</p>
                   <ul className="contract-list">
                     {unmatched.map((u) => (
                       <li key={u.pandadoc_id}>
                         <div>
                           <a href={u.drive_url} target="_blank" rel="noopener">{u.partner_company}</a>
-                          <span className="sub">{u.partner_email} · signed {u.signed}</span>
+                          <span className="sub">{u.partner_email} · {u.source} · signed {u.signed}</span>
                         </div>
                         <Link href={`/admin/members?q=${encodeURIComponent(u.partner_email.split("@")[0])}`}>Find member</Link>
                       </li>

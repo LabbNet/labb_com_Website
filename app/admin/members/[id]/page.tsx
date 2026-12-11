@@ -36,6 +36,7 @@ const EVENT_LABEL: Record<string, string> = {
   contract_uploaded: "Contract uploaded",
   contract_deleted: "Contract deleted",
   contract_pandadoc: "PandaDoc contract linked",
+  contract_jotform: "Jotform reseller agreement linked",
   details_updated: "Details updated",
   cpp_fee_status: "CPP fee status changed",
   shelf_life_on: "Shelf-Life Tracker turned on",
