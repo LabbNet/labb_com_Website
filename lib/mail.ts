@@ -12,7 +12,7 @@ export const esc = (s: unknown = "") => String(s ?? "").replace(/[&<>"']/g, (c) 
 
 export type MailAttachment = { filename: string; content: Buffer; type: string };
 // track: tags the message for email analytics (SendGrid custom args plus open and click tracking).
-type MailOpts = { replyTo?: string; from?: string; attachments?: MailAttachment[]; headers?: Record<string, string>; track?: Record<string, string> };
+type MailOpts = { replyTo?: string; from?: string; attachments?: MailAttachment[]; headers?: Record<string, string>; track?: Record<string, string>; noAlternates?: boolean };
 
 const defaultFrom = () => process.env.MAIL_FROM || process.env.LEAD_FROM_EMAIL || "Labb <info@mail.labb.com>";
 
@@ -79,9 +79,27 @@ async function viaResend(to: string[], subject: string, html: string, text: stri
   if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
 }
 
+// Mail to a CPP member's main email also goes to the alternate emails on their login (member_emails).
+async function withAlternates(list: string[]) {
+  try {
+    const { dbConfigured, sql } = await import("@/lib/db");
+    if (!dbConfigured) return list;
+    const lower = list.map((e) => e.toLowerCase());
+    const rows = await sql()<{ email: string }[]>`
+      select e.email from member_emails e join members m on m.id = e.member_id
+      where m.role = 'member' and lower(m.email) in ${sql()(lower)}`;
+    const seen = new Set(lower);
+    for (const r of rows) if (!seen.has(r.email.toLowerCase())) { seen.add(r.email.toLowerCase()); list.push(r.email); }
+  } catch (e) {
+    console.error("[mail] alternate emails lookup failed", e instanceof Error ? e.message : e);
+  }
+  return list;
+}
+
 export async function sendMail(to: string | string[], subject: string, html: string, text: string, opts: MailOpts = {}): Promise<boolean> {
-  const list = (Array.isArray(to) ? to : to.split(",")).map((s) => s.trim()).filter(Boolean);
+  let list = (Array.isArray(to) ? to : to.split(",")).map((s) => s.trim()).filter(Boolean);
   if (!list.length) return false;
+  if (!opts.noAlternates) list = await withAlternates(list);
   // Mail goes out from the authenticated mail.labb.com domain; replies default to the main inbox.
   opts = { ...opts, replyTo: opts.replyTo || process.env.MAIL_REPLY_TO || "info@labb.com" };
   const attempts: [boolean, typeof viaSendGrid, string][] = [

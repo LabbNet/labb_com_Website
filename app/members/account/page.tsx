@@ -4,6 +4,7 @@ import { Flash } from "@/components/AdminBar";
 import { SignatureSettings } from "@/components/SignatureSettings";
 import { readFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
+import { listAltEmails } from "@/lib/memberEmails";
 
 const errs: Record<string, string> = {
   current: "Your current password isn't right. Try again.",
@@ -25,14 +26,15 @@ const perrs: Record<string, string> = {
   "1": "Something went wrong. Your details were not saved. Try again.",
 };
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ error?: string; changed?: string; saved?: string; perr?: string }> }) {
-  const { error, changed, saved, perr } = await searchParams;
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ error?: string; changed?: string; saved?: string; perr?: string; alt?: string; altmsg?: string }> }) {
+  const { error, changed, saved, perr, alt, altmsg } = await searchParams;
   const m = await currentMember();
   if (!m) return null; // layout redirects to sign in
   const [[sig], flash] = await Promise.all([
     sql()<{ signature_png: string | null; signature_name: string | null; signature_title: string | null; signature_at: Date | null }[]>`select signature_png, signature_name, signature_title, signature_at from members where id = ${m.id}`,
     readFlash(),
   ]);
+  const altEmails = m.role === "member" ? await listAltEmails(m.id) : [];
   return (
     <section className="section" style={{ paddingTop: 40 }}>
       <div className="wrap split" style={{ alignItems: "start" }}>
@@ -79,6 +81,34 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </form>
         </div>
       </div>
+      {m.role === "member" && (
+        <div className="wrap" style={{ marginTop: 24 }}>
+          <div className="hero-card">
+            <h2 className="form-title">Alternate emails</h2>
+            <p className="form-sub">Sign in with {m.email} or any email you add here, using your same password. Labb emails to you also go to these addresses.</p>
+            {alt === "ok" && altmsg && <Alert kind="ok">{altmsg.slice(0, 200)}</Alert>}
+            {alt === "err" && altmsg && <Alert>{altmsg.slice(0, 200)}</Alert>}
+            <ul className="contract-list">
+              {altEmails.map((a) => (
+                <li key={a.id}>
+                  <div><strong>{a.email}</strong></div>
+                  <form action="/api/members/emails" method="post">
+                    <input type="hidden" name="action" value="remove" />
+                    <input type="hidden" name="alt" value={a.id} />
+                    <button type="submit" className="linkish danger">Remove</button>
+                  </form>
+                </li>
+              ))}
+              {!altEmails.length && <li className="muted">No alternate emails yet.</li>}
+            </ul>
+            <form action="/api/members/emails" method="post" className="fields" style={{ gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "end", marginTop: 12 }}>
+              <input type="hidden" name="action" value="add" />
+              <div className="field"><label htmlFor="alt-email">Add an email</label><input id="alt-email" name="email" type="email" required maxLength={160} autoComplete="email" /></div>
+              <button type="submit" className="btn btn-outline-dark">Add email</button>
+            </form>
+          </div>
+        </div>
+      )}
       <div className="wrap" style={{ marginTop: 24 }}>
         <div className="hero-card">
           <h2 className="form-title">My signature</h2>

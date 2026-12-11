@@ -72,7 +72,8 @@ export async function POST(req: Request) {
     const city = field(fd, "city", 80), state = field(fd, "state", 40);
     if (!name || !EMAIL_RE.test(email)) { await flash("Enter a name and a valid email address.", "error"); return go(req, back); }
     if (!/^[a-z0-9._-]{3,40}$/.test(username)) { await flash("Username must be 3 to 40 letters, numbers, dots, dashes or underscores.", "error"); return go(req, back); }
-    const [dupE] = await db<{ name: string }[]>`select name from members where lower(email) = ${email} and id <> ${m.id}`;
+    const [dupE] = await db<{ name: string }[]>`
+      select name from members where id <> ${m.id} and (lower(email) = ${email} or id in (select member_id from member_emails where lower(email) = ${email}))`;
     if (dupE) { await flash(`${email} is already used by ${dupE.name}.`, "error"); return go(req, back); }
     const [dupU] = await db<{ name: string }[]>`select name from members where lower(username) = ${username} and id <> ${m.id}`;
     if (dupU) { await flash(`The username ${username} is already taken.`, "error"); return go(req, back); }
@@ -201,6 +202,15 @@ export async function POST(req: Request) {
       notify && !sent ? "error" : "ok",
     );
     return go(req, "/admin/members");
+  }
+
+  // Alternate emails on the member's login.
+  if (action === "add-email" || action === "remove-email") {
+    const { addAltEmail, removeAltEmail } = await import("@/lib/memberEmails");
+    const r = action === "add-email" ? await addAltEmail(m.id, field(fd, "email", 160), admin.id) : await removeAltEmail(m.id, field(fd, "alt", 20), admin.id);
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else await flash(action === "add-email" ? `Added ${r.email}. ${m.name} can now sign in with it.` : `Removed ${r.email}. It no longer signs in to this account.`);
+    return go(req, back);
   }
 
   // Remove a sales rep (cancels their $20/month Stripe subscription and deletes the login).

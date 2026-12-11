@@ -18,7 +18,9 @@ export async function POST(req: Request) {
   if (tooManyAttempts(key) || tooManyAttempts(ip, 30)) return go(req, `${back}&error=locked`);
 
   const rows = await sql()<(Member & { password_hash: string | null })[]>`
-    select * from members where lower(username) = ${login} or lower(email) = ${login} limit 1`;
+    select * from members where lower(username) = ${login} or lower(email) = ${login}
+      or id = (select member_id from member_emails where lower(email) = ${login} limit 1)
+    order by (lower(username) = ${login} or lower(email) = ${login}) desc limit 1`;
   const m = rows[0];
   const ok = m ? await checkPassword(password, m.password_hash) : await dummyCheck(password);
 

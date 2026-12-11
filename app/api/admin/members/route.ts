@@ -29,7 +29,8 @@ export async function POST(req: Request) {
       return go(req, "/admin/members");
     }
     // Email must be new.
-    const [byEmail] = await db<{ name: string }[]>`select name from members where lower(email) = ${email} limit 1`;
+    const [byEmail] = await db<{ name: string }[]>`
+      select name from members where lower(email) = ${email} or id in (select member_id from member_emails where lower(email) = ${email}) limit 1`;
     if (byEmail) {
       await flash(`${byEmail.name} already has an account with ${email}. Open them in the list below instead of adding them again.`, undefined, "error");
       return go(req, "/admin/members");

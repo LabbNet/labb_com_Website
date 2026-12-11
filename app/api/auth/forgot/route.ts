@@ -15,7 +15,9 @@ export async function POST(req: Request) {
   recordAttempt(`forgot|${ip}`);
 
   const [m] = await sql()<{ id: string; email: string; name: string; status: string }[]>`
-    select id, email, name, status from members where lower(username) = ${login} or lower(email) = ${login} limit 1`;
+    select id, email, name, status from members where lower(username) = ${login} or lower(email) = ${login}
+      or id = (select member_id from member_emails where lower(email) = ${login} limit 1)
+    order by (lower(username) = ${login} or lower(email) = ${login}) desc limit 1`;
   if (m && m.status === "active") {
     const token = await createToken(m.id, "reset");
     const link = absoluteUrl(`/reset-password?token=${token}`);

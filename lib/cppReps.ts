@@ -25,7 +25,7 @@ export async function startRepCheckout(o: { accountId: string; accountName: stri
   const email = o.email.trim().toLowerCase().slice(0, 160);
   if (!name || !EMAIL_RE.test(email)) return { error: "Enter the rep's name and a valid email address." };
   if (!stripeEnabled) return { error: "Card payments aren't set up yet. Contact Labb at " + cppEmail + " to add a rep." };
-  const [taken] = await sql()<{ id: string }[]>`select id from members where lower(email) = ${email} limit 1`;
+  const [taken] = await sql()<{ id: string }[]>`select id from members where lower(email) = ${email} or id in (select member_id from member_emails where lower(email) = ${email}) limit 1`;
   if (taken) return { error: `${email} already has a Labb account. Use a different email for this rep, or contact ${cppEmail}.` };
   const meta = { kind: "cpp-rep", accountId: o.accountId, addedBy: o.addedById, repName: name, repEmail: email };
   const session = await stripe().checkout.sessions.create({

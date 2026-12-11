@@ -5,6 +5,7 @@ import { AdminBar, Flash } from "@/components/AdminBar";
 import { DeleteCppAccount } from "@/components/DeleteCppAccount";
 import { MergeCppAccount } from "@/components/MergeCppAccount";
 import { listReps } from "@/lib/cppReps";
+import { listAltEmails } from "@/lib/memberEmails";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { activeTemplate } from "@/lib/contracts";
@@ -40,6 +41,8 @@ const EVENT_LABEL: Record<string, string> = {
   rep_removed: "Sales rep removed",
   rep_disabled: "Sales rep login turned off",
   merged: "Account merged in",
+  alt_email_added: "Alternate email added",
+  alt_email_removed: "Alternate email removed",
 };
 
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -65,10 +68,11 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
     from members where id = ${id}`;
   if (!m || m.role === "reader" || m.role === "admin") notFound(); // admin users are managed in Settings -> Admin users
   if (m.role === "rep" && m.parent_member_id) redirect(`/admin/members/${m.parent_member_id}`); // reps are managed on their CPP account
-  const [reps, others] = await Promise.all([
+  const [reps, others, altEmails] = await Promise.all([
     listReps(m.id),
     db<{ id: string; name: string; email: string; clinic: string | null }[]>`
       select id, name, email, clinic from members where role = 'member' and id <> ${m.id} order by lower(coalesce(clinic, name))`,
+    listAltEmails(m.id),
   ]);
   const [contracts, events, flash, template, requests] = await Promise.all([
     db<{ id: string; filename: string; size_bytes: number; note: string | null; uploaded_at: Date; by_name: string | null; external_url: string | null }[]>`
@@ -286,6 +290,33 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                 <button className={m.shelf_life_tracker ? "btn btn-outline-dark" : "btn btn-primary"} type="submit">{m.shelf_life_tracker ? "Turn off" : "Turn on"}</button>
               </form>
             </div>
+          </div>
+
+          <div className="hero-card" style={{ marginTop: 28 }}>
+            <h2 className="form-title" style={{ marginBottom: 4 }}>Alternate emails</h2>
+            <p className="form-sub">The member can sign in with {m.email} or any email below, using the same password. Labb email to {m.email} also goes to these.</p>
+            <ul className="contract-list">
+              {altEmails.map((a) => (
+                <li key={a.id}>
+                  <div><strong>{a.email}</strong><span className="sub">Added {fmtDate(a.created_at)}</span></div>
+                  <form action="/api/admin/members/cpp" method="post">
+                    <input type="hidden" name="id" value={m.id} />
+                    <input type="hidden" name="action" value="remove-email" />
+                    <input type="hidden" name="alt" value={a.id} />
+                    <button type="submit" className="linkish danger">Remove</button>
+                  </form>
+                </li>
+              ))}
+              {!altEmails.length && <li className="muted">No alternate emails.</li>}
+            </ul>
+            {m.role === "member" && (
+              <form action="/api/admin/members/cpp" method="post" className="fields" style={{ gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "end", marginTop: 12 }}>
+                <input type="hidden" name="id" value={m.id} />
+                <input type="hidden" name="action" value="add-email" />
+                <div className="field"><label htmlFor="alt-email">Add an alternate email</label><input id="alt-email" name="email" type="email" required maxLength={160} /></div>
+                <button type="submit" className="btn btn-outline-dark">Add email</button>
+              </form>
+            )}
           </div>
 
           <div className="hero-card" style={{ marginTop: 28 }}>

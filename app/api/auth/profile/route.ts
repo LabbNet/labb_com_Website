@@ -42,7 +42,7 @@ export async function POST(req: Request) {
     if (!(await checkPassword(current, row.password_hash))) return go(req, `${BACK}?perr=current`);
     const taken = await sql()<{ email: string; username: string }[]>`
       select email, username from members
-      where id <> ${m.id} and (lower(email) = ${email} or lower(username) = ${username})`;
+      where id <> ${m.id} and (lower(email) = ${email} or lower(username) = ${username} or id in (select member_id from member_emails where lower(email) = ${email}))`;
     if (taken.some((t) => t.email.toLowerCase() === email)) return go(req, `${BACK}?perr=email_taken`);
     if (taken.some((t) => t.username.toLowerCase() === username)) return go(req, `${BACK}?perr=username_taken`);
   }

@@ -39,6 +39,7 @@ export async function mergeCppAccounts(intoId: string, fromId: string, adminId: 
     await tx`update cpp_fee_sheet set member_id = ${intoId} where member_id = ${fromId}`;
     await tx`update page_views set member_id = ${intoId} where member_id = ${fromId}`;
     await tx`update members set parent_member_id = ${intoId} where parent_member_id = ${fromId} and role = 'rep'`;
+    await tx`update member_emails set member_id = ${intoId} where member_id = ${fromId}`;
     // Course enrollments: keep the main account's when both have the same course.
     await tx`delete from course_enrollments where member_id = ${fromId} and course in (select course from course_enrollments where member_id = ${intoId})`;
     await tx`update course_enrollments set member_id = ${intoId} where member_id = ${fromId}`;
