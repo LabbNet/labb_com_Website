@@ -164,6 +164,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                 <Link href="/admin/members?cpp=terminated" className="stat-link"><strong>{cc.terminated || 0}</strong><span>CPP terminated</span></Link>
                 <Link href="/admin/members?cpp=unpaid" className="stat-link"><strong className={fees.past_due + fees.not_billed ? "missing-n" : undefined}>{fees.past_due + fees.not_billed}</strong><span>$60 fee past due or not billed</span></Link>
                 <Link href="/admin/members?cpp=missing" className="stat-link"><strong className={missing ? "missing-n" : undefined}>{missing}</strong><span>Missing contract</span></Link>
+                <Link href="/admin/members/stripe" className="stat-link"><strong>$</strong><span>Saved cards in Stripe</span></Link>
               </div>
               <details className="hero-card add-member" open={rows.length === 0}>
                 <summary className="btn btn-primary">+ Add a member</summary>

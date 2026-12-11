@@ -259,6 +259,54 @@ export async function sendBillingReminder(accountId: string, adminId: string) {
   return ok ? { ok: true as const, email: s.email } : { error: "The email didn't send. Check the mail settings." };
 }
 
+// ---- Read-only check: which CPP members already have a Stripe customer with a saved card ----
+export type StripeCheckRow = {
+  id: string; name: string; email: string; clinic: string | null; emails: string[];
+  customers: { id: string; email: string | null; created: number;
+    cards: { id: string; brand: string; last4: string; exp: string; isDefault: boolean; expired: boolean }[];
+    subs: { id: string; status: string; amount: string; interval: string; description: string }[] }[];
+};
+export async function stripeCardCheck(): Promise<StripeCheckRow[]> {
+  const db = sql();
+  const members = await db<{ id: string; name: string; email: string; clinic: string | null; alts: string[] | null }[]>`
+    select m.id, m.name, m.email, m.clinic,
+      (select array_agg(lower(e.email)) from member_emails e where e.member_id = m.id) as alts
+    from members m where m.role = 'member' and m.cpp_status = 'active'
+    order by lower(coalesce(m.clinic, m.name))`;
+  const s = stripe();
+  const now = new Date();
+  const out: StripeCheckRow[] = [];
+  for (const m of members) {
+    const emails = [...new Set([m.email.toLowerCase(), ...(m.alts ?? [])])];
+    const seen = new Set<string>();
+    const customers: StripeCheckRow["customers"] = [];
+    for (const e of emails) {
+      const list = await s.customers.list({ email: e, limit: 10 });
+      for (const c of list.data) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        const defPm = typeof c.invoice_settings?.default_payment_method === "string" ? c.invoice_settings.default_payment_method : c.invoice_settings?.default_payment_method?.id;
+        const defSrc = typeof c.default_source === "string" ? c.default_source : c.default_source?.id;
+        const pms = await s.paymentMethods.list({ customer: c.id, type: "card", limit: 10 });
+        const cards = pms.data.map((p) => ({
+          id: p.id, brand: p.card?.brand ?? "card", last4: p.card?.last4 ?? "????",
+          exp: `${p.card?.exp_month}/${p.card?.exp_year}`, isDefault: p.id === defPm || p.id === defSrc,
+          expired: !!p.card && (p.card.exp_year < now.getFullYear() || (p.card.exp_year === now.getFullYear() && p.card.exp_month < now.getMonth() + 1)),
+        }));
+        const subsList = await s.subscriptions.list({ customer: c.id, status: "all", limit: 10 });
+        const subs = subsList.data.filter((x) => ["active", "trialing", "past_due", "unpaid"].includes(x.status)).map((x) => {
+          const cents = x.items.data.reduce((t, i) => t + (i.price.unit_amount ?? 0) * (i.quantity ?? 1), 0);
+          const iv = x.items.data[0]?.price.recurring;
+          return { id: x.id, status: x.status, amount: `$${(cents / 100).toFixed(2)}`, interval: iv ? `${iv.interval_count > 1 ? iv.interval_count + " " : ""}${iv.interval}` : "", description: x.description || x.items.data.map((i) => i.price.nickname || "").filter(Boolean).join(", ") };
+        });
+        customers.push({ id: c.id, email: c.email, created: c.created, cards, subs });
+      }
+    }
+    out.push({ id: m.id, name: m.name, email: m.email, clinic: m.clinic, emails, customers });
+  }
+  return out;
+}
+
 // ---- Fee list (Kelly's 11/23/2026 sheet) linking ----
 export async function relinkFeeSheet() {
   const db = sql();
