@@ -64,6 +64,19 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
       select pandadoc_id, 'PandaDoc' as source, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url
       from cpp_pandadoc_contracts where member_id is null order by signed_on desc`.catch(() => []));
 
+  // CPP member accounts that share a name: offered for merging until merged or marked "not the same".
+  type Dup = { id: string; name: string; name_key: string; email: string; clinic: string | null; status: string; cpp_status: string; cpp_fee_status: string | null; contracts: number; last_login_at: Date | null };
+  const dupRows = await sql()<Dup[]>`
+    select m.id, m.name, lower(trim(m.name)) as name_key, m.email, m.clinic, m.status, m.cpp_status, m.cpp_fee_status, m.last_login_at,
+      (select count(*)::int from member_contracts c where c.member_id = m.id) as contracts
+    from members m
+    where m.role = 'member' and lower(trim(m.name)) in (
+      select lower(trim(name)) from members where role = 'member' group by lower(trim(name)) having count(*) > 1)
+      and lower(trim(m.name)) not in (select name_key from cpp_not_duplicates)
+    order by lower(trim(m.name)), m.created_at`.catch(() => [] as Dup[]);
+  const dupGroups = Object.values(dupRows.reduce<Record<string, Dup[]>>((g, r) => ((g[r.name_key] ??= []).push(r), g), {}));
+  const feeLabel = (s: string | null) => (s === "current" ? "Paying" : s === "past_due" ? "Past due" : s === "not_billed" ? "Not billed" : "Fee unknown");
+
   let flash: { msg: string; link?: string; kind: "ok" | "error" } | null = null;
   try {
     const raw = (await cookies()).get("labb_flash")?.value;
@@ -98,6 +111,47 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
             <div className={flash.kind === "error" ? "form-error" : "form-ok"} role="status" style={{ marginBottom: 24 }}>
               {flash.msg}
               {flash.link && <input readOnly value={flash.link} className="copy-link" aria-label="Link to send" />}
+            </div>
+          )}
+
+          {dupGroups.length > 0 && (
+            <div className="hero-card" style={{ marginBottom: 24, borderLeft: "4px solid var(--orange)" }}>
+              <h2 className="form-title" style={{ marginBottom: 4 }}>Same-name CPP accounts: merge them?</h2>
+              <p className="form-sub">These accounts share a member name. If they&apos;re the same member, pick the account to keep and merge the other into it. The kept account gets the other&apos;s contracts, payment status and records, and its email as an alternate sign-in.</p>
+              {dupGroups.map((g) => (
+                <div key={g[0].name_key} style={{ borderTop: "1px solid #dfe5e5", paddingTop: 12, marginTop: 12 }}>
+                  <strong>{g[0].name}</strong>
+                  <ul className="contract-list">
+                    {g.map((a) => (
+                      <li key={a.id} style={{ flexWrap: "wrap", gap: 10 }}>
+                        <div>
+                          <Link href={`/admin/members/${a.id}`}>{a.clinic || a.name}</Link> · {a.email}
+                          <span className="sub">
+                            {a.contracts ? `${a.contracts} contract${a.contracts === 1 ? "" : "s"}` : "No contract"} · {feeLabel(a.cpp_fee_status)} · CPP {a.cpp_status} · Login {a.status} · Last sign-in {fmt(a.last_login_at)}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {g.filter((o) => o.id !== a.id).map((o) => (
+                            <form key={o.id} action="/api/admin/members/cpp" method="post">
+                              <input type="hidden" name="id" value={a.id} />
+                              <input type="hidden" name="action" value="merge" />
+                              <input type="hidden" name="from" value={o.id} />
+                              <input type="hidden" name="back" value="/admin/members" />
+                              <button type="submit" className="btn btn-outline-dark">Keep this one, merge {o.email} into it</button>
+                            </form>
+                          ))}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <form action="/api/admin/members/cpp" method="post">
+                    <input type="hidden" name="id" value={g[0].id} />
+                    <input type="hidden" name="action" value="not-duplicate" />
+                    <input type="hidden" name="name_key" value={g[0].name_key} />
+                    <button type="submit" className="linkish">Not the same member</button>
+                  </form>
+                </div>
+              ))}
             </div>
           )}
 

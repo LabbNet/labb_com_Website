@@ -15,6 +15,17 @@ export async function mergeCppAccounts(intoId: string, fromId: string, adminId: 
   if (!into || !from || into.role !== "member" || from.role !== "member") return { error: "Both accounts must be CPP member accounts." };
 
   await db.begin(async (tx) => {
+    // Payment: if the main account isn't marked paying, take the merged account's fee status.
+    await tx`
+      update members i set cpp_fee_status = f.cpp_fee_status, cpp_fee_note = f.cpp_fee_note, cpp_fee_as_of = f.cpp_fee_as_of
+      from members f where i.id = ${intoId} and f.id = ${fromId}
+        and f.cpp_fee_status in ('current', 'past_due') and (i.cpp_fee_status is null or i.cpp_fee_status = 'not_billed')`;
+    // Stripe billing: move the merged account's card and subscription if the main account has none.
+    await tx`
+      update members i set stripe_customer = f.stripe_customer, cpp_subscription = f.cpp_subscription,
+        cpp_billing_status = f.cpp_billing_status, cpp_past_due_since = f.cpp_past_due_since
+      from members f where i.id = ${intoId} and f.id = ${fromId} and f.cpp_subscription is not null
+        and (i.cpp_subscription is null or i.cpp_billing_status not in ('trialing', 'active', 'past_due', 'unpaid'))`;
     // Fill empty details on the main account from the merged one.
     await tx`
       update members i set
@@ -51,6 +62,11 @@ export async function mergeCppAccounts(intoId: string, fromId: string, adminId: 
 
     await tx`insert into member_events (member_id, actor_id, event, detail) values (${intoId}, ${adminId}, 'merged', ${`${from.clinic || from.name}: ${from.name} (${from.email})`})`;
     // The merged-away account's calendar settings and login go with it.
+    // The merged account's email stays as an alternate sign-in email on the main account.
+    await tx`delete from member_emails where lower(email) = ${from.email.toLowerCase()}`;
+    if (from.email.toLowerCase() !== into.email.toLowerCase()) {
+      await tx`insert into member_emails (member_id, email, added_by) values (${intoId}, ${from.email.toLowerCase()}, ${adminId})`;
+    }
     await tx`delete from members where id = ${fromId}`;
   });
   return { ok: true as const, from, into };

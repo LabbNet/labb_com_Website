@@ -224,6 +224,14 @@ export async function POST(req: Request) {
     return go(req, "/admin/members");
   }
 
+  // Same-name accounts that are different people: stop offering them for merging.
+  if (action === "not-duplicate") {
+    const key = field(fd, "name_key", 160).toLowerCase();
+    if (key) await db`insert into cpp_not_duplicates (name_key, dismissed_by) values (${key}, ${admin.id}) on conflict (name_key) do nothing`;
+    await flash(`Okay. Accounts named "${key}" won't be offered for merging again.`);
+    return go(req, "/admin/members");
+  }
+
   // Link a row on Kelly's CPP fee list to this member.
   if (action === "link-fee") {
     const { linkFeeRow } = await import("@/lib/cppBilling");
@@ -256,7 +264,14 @@ export async function POST(req: Request) {
     const { mergeCppAccounts } = await import("@/lib/cppMerge");
     const { cancelCppSubscription, syncRepQuantity } = await import("@/lib/cppBilling");
     const fromId = field(fd, "from", 40);
-    if (/^[0-9a-f-]{36}$/i.test(fromId) && fromId !== m.id) await cancelCppSubscription(fromId).catch((e) => console.error("[cpp] cancel billing on merge", e));
+    // Both accounts have live Stripe billing: keep the main account's and cancel the merged one's.
+    // Otherwise the merged account's billing (if any) moves to the main account.
+    if (/^[0-9a-f-]{36}$/i.test(fromId) && fromId !== m.id) {
+      const both = await db<{ n: number }[]>`
+        select count(*)::int as n from members where id in (${m.id}, ${fromId}) and cpp_subscription is not null
+          and cpp_billing_status in ('trialing', 'active', 'past_due', 'unpaid')`;
+      if (both[0]?.n === 2) await cancelCppSubscription(fromId).catch((e) => console.error("[cpp] cancel billing on merge", e));
+    }
     const r = await mergeCppAccounts(m.id, field(fd, "from", 40), admin.id).catch((e) => {
       console.error("[cpp] merge failed", e);
       return { error: "The merge failed and nothing was changed. Try again." };
@@ -264,9 +279,11 @@ export async function POST(req: Request) {
     if ("error" in r && r.error) await flash(r.error, "error");
     else if ("from" in r && r.from) {
       await syncRepQuantity(m.id).catch((e) => console.error("[cpp] rep sync after merge", e));
-      await flash(`Merged ${r.from.clinic || r.from.name} (${r.from.email}) into this account. Its login was deleted and any Stripe CPP billing on it was canceled.`);
+      await import("@/lib/cppBilling").then((b) => b.relinkFeeSheet()).catch(() => {});
+      await flash(`Merged ${r.from.name} (${r.from.email}) into this account. Its contracts, payment status and records are here now, and ${r.from.email} is kept as an alternate sign-in email.`);
     }
-    return go(req, back);
+    const after = field(fd, "back", 120);
+    return go(req, after.startsWith("/admin/members") ? after : back);
   }
 
   if (action === "delete-contract") {
