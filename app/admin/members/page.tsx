@@ -25,14 +25,14 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
       (select count(*)::int from member_contracts c where c.member_id = members.id) as contracts,
       cpp_fee_status, cpp_fee_note, cpp_billing_status
     from members
-    where role not in ('reader', 'admin', 'rep') and (${q} = '' or lower(name) like ${like} or lower(email) like ${like} or lower(username) like ${like} or lower(coalesce(clinic, '')) like ${like})
+    where role = 'member' and (${q} = '' or lower(name) like ${like} or lower(email) like ${like} or lower(username) like ${like} or lower(coalesce(clinic, '')) like ${like})
       and (${show} = 'all' or (${show} = 'current' and status <> 'disabled') or status = ${show})
       and (${cpp} = 'all' or (role = 'member' and cpp_status = ${cpp})
         or (${cpp} = 'missing' and role = 'member' and cpp_status not in ('prospect', 'terminated')
             and not exists (select 1 from member_contracts mc where mc.member_id = members.id))
         or (${cpp} = 'unpaid' and role = 'member' and cpp_status not in ('prospect', 'terminated') and cpp_fee_status in ('past_due', 'not_billed')))
     order by status = 'disabled', cpp_status not in ('prospect', 'terminated'), status <> 'invited', lower(name)`;
-  const counts = await sql()<{ status: string; n: number }[]>`select status, count(*)::int as n from members where role not in ('reader', 'admin', 'rep') and not (status = 'invited' and cpp_status = 'prospect') group by status`;
+  const counts = await sql()<{ status: string; n: number }[]>`select status, count(*)::int as n from members where role = 'member' and not (status = 'invited' and cpp_status = 'prospect') group by status`;
   const c = Object.fromEntries(counts.map((r) => [r.status, r.n]));
   const cppCounts = await sql()<{ cpp_status: string; n: number }[]>`select cpp_status, count(*)::int as n from members where role = 'member' group by cpp_status`;
   const cc = Object.fromEntries(cppCounts.map((r) => [r.cpp_status, r.n]));
@@ -227,7 +227,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                               <span className={`status ${m.cpp_status === "active" ? "s-active" : m.cpp_status === "prospect" ? "s-invited" : m.cpp_status === "terminated" ? "s-flag" : "s-disabled"}`}>{m.cpp_status === "active" ? "Active" : m.cpp_status === "prospect" ? "Prospect" : m.cpp_status === "terminated" ? "Terminated" : "Inactive"}</span>{" "}
                               <span className="inline-sub">{m.cpp_start ? `since ${m.cpp_start}` : "no start date"}</span>
                             </>
-                          ) : <span className="sub">Labb staff</span>}
+                          ) : null}
                         </td>
                         <td>
                           {m.role !== "member" ? null

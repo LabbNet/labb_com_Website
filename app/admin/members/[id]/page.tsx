@@ -78,6 +78,9 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
     from members where id = ${id}`;
   if (!m || m.role === "reader" || m.role === "admin") notFound(); // admin users are managed in Settings -> Admin users
   if (m.role === "rep" && m.parent_member_id) redirect(`/admin/members/${m.parent_member_id}`); // reps are managed on their CPP account
+  // Only CPP member accounts (added by a Labb admin) are CPP. Course learners are managed under Learning.
+  if (m.role === "learner") redirect(`/admin/learners?q=${encodeURIComponent(m.email)}`);
+  if (m.role !== "member") notFound();
   const [reps, others, altEmails, bill] = await Promise.all([
     listReps(m.id),
     db<{ id: string; name: string; email: string; clinic: string | null }[]>`
