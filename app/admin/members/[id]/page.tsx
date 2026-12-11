@@ -52,6 +52,7 @@ const EVENT_LABEL: Record<string, string> = {
   billing_notice: "Past-due notice sent",
   billing_closed: "CPP account closed for non-payment",
   fee_linked: "Linked to the CPP fee list",
+  billing_reminder: "Billing email sent",
   alt_email_removed: "Alternate email removed",
 };
 
@@ -319,9 +320,19 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                 {" "}Monthly charge: ${(bill.monthlyCents / 100).toFixed(0)} ($60 CPP fee + {bill.reps} added rep{bill.reps === 1 ? "" : "s"} × $20).
                 {bill.cpp_past_due_since ? ` Past due since ${fmtDay(bill.cpp_past_due_since)}; the account closes at 45 days past due.` : ""}
               </p>
-              {(bill.stripe_customer || bill.cpp_subscription) && (
-                <p className="fine-print" style={{ margin: 0 }}>Stripe customer {bill.stripe_customer ?? "none"} · subscription {bill.cpp_subscription ?? "none"} ({bill.cpp_billing_status ?? "none"})</p>
-              )}
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+                <form action="/api/admin/members/cpp" method="post">
+                  <input type="hidden" name="id" value={m.id} />
+                  <input type="hidden" name="action" value="billing-reminder" />
+                  <button type="submit" className="btn btn-outline-dark">{bill.set ? "Email link to manage card" : "Email link to add a card"}</button>
+                </form>
+                {bill.stripe_customer && <a className="btn btn-outline-dark" href={`https://dashboard.stripe.com/customers/${bill.stripe_customer}`} target="_blank" rel="noopener">Open customer in Stripe</a>}
+                {bill.cpp_subscription && <a className="btn btn-outline-dark" href={`https://dashboard.stripe.com/subscriptions/${bill.cpp_subscription}`} target="_blank" rel="noopener">Open subscription in Stripe</a>}
+              </div>
+              <p className="fine-print" style={{ margin: "8px 0 0" }}>
+                The email goes to {m.email} (and any alternate emails) with a link to Billing in their member area, where they add or update the card themselves.
+                {bill.lastReminder ? ` Last sent ${fmtDate(bill.lastReminder)}.` : ""}
+              </p>
             </div>
           )}
 

@@ -18,6 +18,20 @@ export default async function Billing({ searchParams }: { searchParams: Promise<
   const { saved, canceled } = await searchParams;
   const m = await currentAccount();
   if (!m) return null; // layout redirects to sign in
+  if (m.role === "admin") {
+    return (
+      <section className="section" style={{ paddingTop: 40 }}>
+        <div className="wrap">
+          <h1 style={{ fontSize: "clamp(2rem, 4vw, 2.8rem)", marginTop: 12 }}>Billing</h1>
+          <div className="form-ok" role="note" style={{ margin: "16px 0" }}>
+            You&apos;re signed in as a Labb admin, so there&apos;s no CPP charge on this login. CPP members see their own charge and card here.
+            To check a member&apos;s billing or email them a link to add their card, open the member under <a href="/admin/members">CPP</a> and use Stripe billing.
+          </div>
+          <p className="lede">What members see: one charge on the 1st of each month starting January 1, 2027, made up of the $60 CPP fee (which includes them as the first rep) plus $20 for each sales rep they add, with buttons to add a card or manage their card and invoices in Stripe.</p>
+        </div>
+      </section>
+    );
+  }
   const [b, flash] = await Promise.all([billingSummary(m.id), readFlash()]);
   if (!b) return null;
   const first = b.firstCharge.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });

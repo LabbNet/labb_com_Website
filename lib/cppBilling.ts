@@ -71,7 +71,8 @@ export async function billingSummary(accountId: string) {
   const a = await account(accountId);
   if (!a) return null;
   const reps = await activeRepCount(accountId);
-  return { ...a, reps, monthlyCents: CPP_FEE_CENTS + reps * REP_FEE_CENTS, set: hasBilling(a), started: billingStarted(), firstCharge: nextFirstOfMonth() };
+  const [last] = await sql()<{ at: Date }[]>`select max(created_at) as at from member_events where member_id = ${accountId} and event = 'billing_reminder'`;
+  return { ...a, lastReminder: last?.at ?? null, reps, monthlyCents: CPP_FEE_CENTS + reps * REP_FEE_CENTS, set: hasBilling(a), started: billingStarted(), firstCharge: nextFirstOfMonth() };
 }
 
 // Member saves a card: Stripe Checkout for the account's subscription.
@@ -237,6 +238,25 @@ async function closeAccount(a: Acct & { days: number }, today: string) {
     <p>To talk about reopening your account, reply to this email or write to ${cppEmail}.</p>`;
   await sendMail(a.email, "Your Labb CPP account has been closed", emailLayout("Your CPP account has been closed", body),
     `Your Labb CPP account was ${a.days} days past due and has been closed. To talk about reopening it, email ${cppEmail}.`, { replyTo: cppEmail });
+}
+
+// Admin sends the member a link to Billing in their member area to add or update their card.
+export async function sendBillingReminder(accountId: string, adminId: string) {
+  const s = await billingSummary(accountId);
+  if (!s) return { error: "CPP account not found." };
+  const first = s.name.split(" ")[0] || s.name;
+  const startText = s.started ? "" : " Nothing is charged until January 1, 2027.";
+  const subject = s.set ? "Manage the card for your Labb CPP billing" : "Add your card for Labb CPP billing";
+  const body = `<p>Hi ${esc(first)},</p>
+    <p>${s.set
+      ? "You can update the card used for your Labb Channel Partner Program charges and download invoices from Billing in your CPP member area."
+      : `Starting January 1, 2027, your Labb Channel Partner Program charges are billed through labb.com. Please sign in and add your card under Billing.${startText}`}</p>
+    <p>Your monthly CPP charge is $${(s.monthlyCents / 100).toFixed(0)}: the $60 CPP fee (which includes you as the first rep)${s.reps ? ` plus $20 for each of your ${s.reps} added sales rep${s.reps === 1 ? "" : "s"}` : ""}, charged on the 1st of each month.</p>
+    <p>Questions? Reply to this email or write to ${cppEmail}.</p>`;
+  const text = `${subject}. Sign in at ${absoluteUrl("/members/billing")}. Monthly CPP charge: $${(s.monthlyCents / 100).toFixed(0)}. Questions? ${cppEmail}`;
+  const ok = await sendMail(s.email, subject, emailLayout(subject, body, { href: absoluteUrl("/members/billing"), label: s.set ? "Manage my card" : "Add my card" }), text, { replyTo: cppEmail });
+  if (ok) await sql()`insert into member_events (member_id, actor_id, event, detail) values (${accountId}, ${adminId}, 'billing_reminder', ${subject})`;
+  return ok ? { ok: true as const, email: s.email } : { error: "The email didn't send. Check the mail settings." };
 }
 
 // ---- Fee list (Kelly's 11/23/2026 sheet) linking ----

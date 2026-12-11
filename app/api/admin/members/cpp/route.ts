@@ -242,6 +242,15 @@ export async function POST(req: Request) {
     return go(req, "/admin/members");
   }
 
+  // Email the member a link to Billing in their member area (add or update the card).
+  if (action === "billing-reminder") {
+    const { sendBillingReminder } = await import("@/lib/cppBilling");
+    const r = await sendBillingReminder(m.id, admin.id).catch((e) => { console.error("[cpp-billing] reminder", e); return { error: "The email didn't send. Try again." }; });
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else if ("email" in r) await flash(`Billing email sent to ${r.email}.`);
+    return go(req, back);
+  }
+
   // Link a row on Kelly's CPP fee list to this member.
   if (action === "link-fee") {
     const { linkFeeRow } = await import("@/lib/cppBilling");
