@@ -2839,6 +2839,7 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .crumbs-row .crumbs { padding-top: 0; }
 .share-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .8rem; }
 .share-label { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; font-size: .7rem; margin-right: 2px; }
-.share-btn { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: #fff; color: var(--dark); font: inherit; font-weight: 500; line-height: 1.4; text-decoration: none; cursor: pointer; }
-.share-btn:hover { border-color: var(--orange); color: var(--orange); }
+.share-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: #fff; color: var(--muted); cursor: pointer; text-decoration: none; transition: color .15s, border-color .15s, background .15s; }
+.share-btn:hover, .share-btn:focus-visible { border-color: var(--orange); color: var(--orange); }
+.share-btn.is-copied { border-color: var(--green); color: var(--green); }
 .share-inline { margin: 14px 0 18px; }
