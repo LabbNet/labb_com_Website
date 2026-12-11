@@ -29,6 +29,10 @@ export async function register() {
   const { runDupeJobs } = await import("@/lib/dupes");
   setTimeout(() => runDupeJobs(), 25_000);
   setInterval(() => runDupeJobs(), 60 * 60_000);
+  // CPP billing (from January 1, 2027): past-due notices and closing accounts at 45 days past due, hourly.
+  const { runCppBillingJobs } = await import("@/lib/cppBilling");
+  setTimeout(() => runCppBillingJobs(), 45_000);
+  setInterval(() => runCppBillingJobs(), 60 * 60_000);
   // Outlook busy times for each team member's booking page, every 10 minutes.
   const { runCalendarSync } = await import("@/lib/calsync");
   setTimeout(() => runCalendarSync(), 20_000);

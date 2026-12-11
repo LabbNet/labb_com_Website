@@ -7,6 +7,7 @@ import { terminationEmail } from "@/lib/contracts";
 import { DeleteCppAccount } from "@/components/DeleteCppAccount";
 import { MergeCppAccount } from "@/components/MergeCppAccount";
 import { listReps } from "@/lib/cppReps";
+import { billingSummary } from "@/lib/cppBilling";
 import { listAltEmails } from "@/lib/memberEmails";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
@@ -46,6 +47,11 @@ const EVENT_LABEL: Record<string, string> = {
   rep_disabled: "Sales rep login turned off",
   merged: "Account merged in",
   alt_email_added: "Alternate email added",
+  billing_set_up: "Card saved for CPP billing",
+  billing_status: "Stripe billing status",
+  billing_notice: "Past-due notice sent",
+  billing_closed: "CPP account closed for non-payment",
+  fee_linked: "Linked to the CPP fee list",
   alt_email_removed: "Alternate email removed",
 };
 
@@ -72,11 +78,12 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
     from members where id = ${id}`;
   if (!m || m.role === "reader" || m.role === "admin") notFound(); // admin users are managed in Settings -> Admin users
   if (m.role === "rep" && m.parent_member_id) redirect(`/admin/members/${m.parent_member_id}`); // reps are managed on their CPP account
-  const [reps, others, altEmails] = await Promise.all([
+  const [reps, others, altEmails, bill] = await Promise.all([
     listReps(m.id),
     db<{ id: string; name: string; email: string; clinic: string | null }[]>`
       select id, name, email, clinic from members where role = 'member' and id <> ${m.id} order by lower(coalesce(clinic, name))`,
     listAltEmails(m.id),
+    m.role === "member" ? billingSummary(m.id) : Promise.resolve(null),
   ]);
   const [contracts, events, flash, template, requests] = await Promise.all([
     db<{ id: string; filename: string; size_bytes: number; note: string | null; uploaded_at: Date; by_name: string | null; external_url: string | null }[]>`
@@ -297,6 +304,24 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
             </div>
           </div>
 
+          {bill && (
+            <div className="hero-card" style={{ marginTop: 28 }}>
+              <h2 className="form-title" style={{ marginBottom: 4 }}>Stripe billing (from January 1, 2027)</h2>
+              <p className="form-sub">
+                {bill.set
+                  ? bill.cpp_billing_status === "trialing" ? "Card on file. First charge January 1, 2027."
+                    : bill.cpp_billing_status === "active" ? "Paid and current."
+                    : "Past due in Stripe."
+                  : "No card on file."}
+                {" "}Monthly charge: ${(bill.monthlyCents / 100).toFixed(0)} ($60 CPP fee + {bill.reps} added rep{bill.reps === 1 ? "" : "s"} × $20).
+                {bill.cpp_past_due_since ? ` Past due since ${fmtDay(bill.cpp_past_due_since)}; the account closes at 45 days past due.` : ""}
+              </p>
+              {(bill.stripe_customer || bill.cpp_subscription) && (
+                <p className="fine-print" style={{ margin: 0 }}>Stripe customer {bill.stripe_customer ?? "none"} · subscription {bill.cpp_subscription ?? "none"} ({bill.cpp_billing_status ?? "none"})</p>
+              )}
+            </div>
+          )}
+
           <div className="hero-card" style={{ marginTop: 28 }}>
             <h2 className="form-title" style={{ marginBottom: 4 }}>Alternate emails</h2>
             <p className="form-sub">The member can sign in with {m.email} or any email below, using the same password. Labb email to {m.email} also goes to these.</p>
@@ -326,13 +351,13 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
 
           <div className="hero-card" style={{ marginTop: 28 }}>
             <h2 className="form-title" style={{ marginBottom: 4 }}>Sales reps</h2>
-            <p className="form-sub">Reps the member added from their member area. Each is a $20/month Stripe subscription. Removing a rep cancels the subscription and deletes their login.</p>
+            <p className="form-sub">Reps the member added from their member area. The member is the first rep (in the $60 fee); each added rep is $20/month on the account&apos;s CPP charge. Removing a rep deletes their login and takes $20 off.</p>
             <ul className="contract-list">
               {reps.map((r) => (
                 <li key={r.id}>
                   <div>
                     <strong>{r.name}</strong> · {r.email} · {r.username}
-                    <span className="sub">Added {fmtDate(r.created_at)} · {r.status === "invited" ? "Login not set up" : r.status === "disabled" ? "Login off (subscription ended)" : r.last_login_at ? `Last signed in ${fmtDate(r.last_login_at)}` : "Active"}{r.rep_stripe_subscription ? ` · Stripe ${r.rep_stripe_subscription}` : " · No Stripe subscription"}</span>
+                    <span className="sub">Added {fmtDate(r.created_at)} · {r.status === "invited" ? "Login not set up" : r.status === "disabled" ? "Login off" : r.last_login_at ? `Last signed in ${fmtDate(r.last_login_at)}` : "Active"}{r.status !== "disabled" ? " · $20/mo" : ""}</span>
                   </div>
                   <form action="/api/admin/members/cpp" method="post">
                     <input type="hidden" name="id" value={m.id} />

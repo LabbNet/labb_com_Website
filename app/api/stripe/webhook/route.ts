@@ -43,11 +43,12 @@ export async function POST(req: Request) {
       await markPaid(s.metadata.quoteId, s.amount_total ?? 0, s.id);
     }
 
-    // CPP sales rep: $20/month subscription paid, so create the rep's login.
-    if (s.metadata?.kind === "cpp-rep" && s.metadata.accountId) {
-      const { createRepFromCheckout } = await import("@/lib/cppReps");
+    // CPP billing: member saved a card; store the customer and subscription on the account.
+    if (s.metadata?.kind === "cpp-billing" && s.metadata.accountId) {
+      const { billingCheckoutCompleted } = await import("@/lib/cppBilling");
       const sub = typeof s.subscription === "string" ? s.subscription : s.subscription?.id ?? null;
-      await createRepFromCheckout(s.metadata as Record<string, string>, sub);
+      const cust = typeof s.customer === "string" ? s.customer : s.customer?.id ?? null;
+      await billingCheckoutCompleted(s.metadata.accountId, cust, sub);
     }
 
     // Quick Test: mark the order paid, record it in the lead history and notify Labb.
@@ -78,10 +79,8 @@ export async function POST(req: Request) {
   }
   if (event.type === "customer.subscription.deleted" || event.type === "customer.subscription.updated") {
     const sub = event.data.object as unknown as { id: string; status: string };
-    if (event.type === "customer.subscription.deleted" || ["canceled", "unpaid", "incomplete_expired"].includes(sub.status)) {
-      const { repSubscriptionEnded } = await import("@/lib/cppReps");
-      if (await repSubscriptionEnded(sub.id)) return NextResponse.json({ received: true });
-    }
+    const { syncFromSubscription } = await import("@/lib/cppBilling");
+    if (await syncFromSubscription(sub)) return NextResponse.json({ received: true });
     const { quoteSubscriptionEvent } = await import("@/lib/salesQuotes");
     await quoteSubscriptionEvent(sub.id, event.type === "customer.subscription.deleted" ? "canceled" : "status", { status: sub.status });
   }

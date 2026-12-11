@@ -19,11 +19,11 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
 
   const { q = "", show = "current", cpp = "all" } = await searchParams;
   const like = `%${q.toLowerCase().slice(0, 80)}%`;
-  const rows = await sql()<(Member & { cpp_status: string; cpp_start: string | null; contracts: number; cpp_fee_status: string | null; cpp_fee_note: string | null })[]>`
+  const rows = await sql()<(Member & { cpp_status: string; cpp_start: string | null; contracts: number; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_billing_status: string | null })[]>`
     select id, username, email, name, clinic, role, status, session_version, created_at, last_login_at, cpp_status,
       to_char(cpp_start_date, 'Mon FMDD, YYYY') as cpp_start,
       (select count(*)::int from member_contracts c where c.member_id = members.id) as contracts,
-      cpp_fee_status, cpp_fee_note
+      cpp_fee_status, cpp_fee_note, cpp_billing_status
     from members
     where role not in ('reader', 'admin', 'rep') and (${q} = '' or lower(name) like ${like} or lower(email) like ${like} or lower(username) like ${like} or lower(coalesce(clinic, '')) like ${like})
       and (${show} = 'all' or (${show} = 'current' and status <> 'disabled') or status = ${show})
@@ -46,8 +46,12 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
            count(*) filter (where cpp_fee_status = 'not_billed')::int as not_billed
     from members where role = 'member' and cpp_status not in ('prospect', 'terminated') and status <> 'disabled'`.catch(() => [{ current: 0, past_due: 0, not_billed: 0 }]);
   // Rows on the fee sheet that didn't match a member account.
-  const feeUnmatched = await sql()<{ emails: string; partner: string; status: string }[]>`
-    select emails, partner, status from cpp_fee_sheet where member_id is null order by partner`.catch(() => []);
+  const feeUnmatched = await sql()<{ id: string; emails: string; partner: string; status: string }[]>`
+    select id::text, emails, partner, status from cpp_fee_sheet where member_id is null order by partner`.catch(() => []);
+  const linkable = feeUnmatched.length
+    ? await sql()<{ id: string; name: string; email: string; clinic: string | null }[]>`
+        select id, name, email, clinic from members where role = 'member' and cpp_status not in ('prospect', 'terminated') order by lower(coalesce(clinic, name)), lower(name)`
+    : [];
   // Signed CPP agreements (PandaDoc, and Fastest Labs Reseller Agreements from Jotform Sign) that could not be tied to a member account.
   const unmatched = await sql()<{ pandadoc_id: string; source: string; partner_company: string; partner_email: string; signed: string; drive_url: string }[]>`
     select pandadoc_id, 'PandaDoc' as source, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url, signed_on
@@ -186,6 +190,9 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                             : m.cpp_fee_status === "past_due" ? <span className="status s-flag" title={m.cpp_fee_note ?? undefined}>Past due</span>
                             : m.cpp_fee_status === "not_billed" ? <span className="status s-flag" title="Not on the CPP monthly fee list">Not billed</span>
                             : <span className="sub">Unknown</span>}
+                          {m.role === "member" && m.cpp_billing_status && ["trialing", "active", "past_due", "unpaid"].includes(m.cpp_billing_status) && (
+                            <span className="sub" style={{ display: "block" }}>{m.cpp_billing_status === "trialing" ? "Card on file (Jan 1)" : m.cpp_billing_status === "active" ? "Stripe: paid" : "Stripe: past due"}</span>
+                          )}
                         </td>
                         <td><span className={`status s-${m.status}`}>{m.status === "invited" ? (m.cpp_status === "prospect" ? "No login yet" : "Invited") : m.status === "active" ? "Active" : "Disabled"}</span></td>
                         <td>{fmt(m.last_login_at)}</td>
@@ -205,12 +212,20 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
               {feeUnmatched.length > 0 && (
                 <details className="hero-card" style={{ marginTop: 28 }}>
                   <summary><strong>{feeUnmatched.length} partner{feeUnmatched.length > 1 ? "s" : ""} on the CPP fee list (11/23/2026) not matched to a member</strong></summary>
-                  <p className="form-sub" style={{ marginTop: 10 }}>These emails on Kelly&apos;s monthly fee list don&apos;t match a member account. Update the member&apos;s email, or set their fee status on the member page.</p>
+                  <p className="form-sub" style={{ marginTop: 10 }}>These emails on Kelly&apos;s monthly fee list don&apos;t match a member account. Pick the member each one pays for and click Link; the member then shows as paying (or past due).</p>
                   <ul className="contract-list">
                     {feeUnmatched.map((u) => (
-                      <li key={u.emails}>
+                      <li key={u.id} style={{ flexWrap: "wrap", gap: 10 }}>
                         <div><strong>{u.partner}</strong><span className="sub">{u.emails.replace(/;/g, ", ")} · {u.status === "past_due" ? "Past due" : "Paying"}</span></div>
-                        <Link href={`/admin/members?q=${encodeURIComponent(u.partner.split(" ").slice(-1)[0])}`}>Find member</Link>
+                        <form action="/api/admin/members/cpp" method="post" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <input type="hidden" name="action" value="link-fee" />
+                          <input type="hidden" name="row" value={u.id} />
+                          <select name="id" required aria-label={`Member ${u.partner} pays for`} defaultValue="" style={{ maxWidth: 320 }}>
+                            <option value="" disabled>Choose member</option>
+                            {linkable.map((o) => <option key={o.id} value={o.id}>{o.clinic ? `${o.clinic} · ` : ""}{o.name} ({o.email})</option>)}
+                          </select>
+                          <button type="submit" className="btn btn-outline-dark">Link</button>
+                        </form>
                       </li>
                     ))}
                   </ul>

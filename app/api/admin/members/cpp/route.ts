@@ -83,6 +83,7 @@ export async function POST(req: Request) {
       where id = ${m.id}`;
     const changed = [t.name !== name && "name", t.email.toLowerCase() !== email && "email", t.username.toLowerCase() !== username && "username"].filter(Boolean).join(", ");
     await logEvent(m.id, "details_updated", changed || "details", admin.id);
+    await import("@/lib/cppBilling").then((b) => b.relinkFeeSheet()).catch((e) => console.error("[cpp] fee relink", e));
     await flash(`Saved ${name}'s details.${t.email.toLowerCase() !== email ? ` Sign-in and CPP emails now go to ${email}.` : ""}`);
     return go(req, back);
   }
@@ -206,17 +207,27 @@ export async function POST(req: Request) {
       return go(req, back);
     }
     // Stop billing for this account's sales reps before their logins are deleted with the account.
-    const { cancelAllRepSubscriptions } = await import("@/lib/cppReps");
-    const repCount = await cancelAllRepSubscriptions(t.id).catch((e) => { console.error("[cpp] rep cancel", e); return 0; });
+    const { cancelCppSubscription, activeRepCount } = await import("@/lib/cppBilling");
+    const repCount = await activeRepCount(t.id).catch(() => 0);
+    await cancelCppSubscription(t.id).catch((e) => console.error("[cpp] cancel billing on delete", e));
     let sent = false;
     if (notify) sent = await sendCppRemovalNotice(t.email, t.name, reason as "no-contract" | "non-payment" | "both").catch(() => false);
     await db`delete from members where id = ${t.id} and role = 'member'`;
     console.log(`[cpp] ${admin.name} deleted CPP account ${t.email} (notice: ${notify ? (sent ? `sent, ${reason}` : "failed") : "none"})`);
     await flash(
-      `Deleted ${t.name}'s CPP account (${t.email}).` + (repCount ? ` Its ${repCount} sales rep${repCount === 1 ? "" : "s"} were removed and their Stripe subscriptions canceled.` : "") +
+      `Deleted ${t.name}'s CPP account (${t.email}). Any Stripe CPP billing was canceled.` + (repCount ? ` Its ${repCount} sales rep${repCount === 1 ? "" : "s"} were removed.` : "") +
         (notify ? (sent ? " The removal notice was emailed." : " The removal notice did not send. Check the mail settings.") : " No email was sent."),
       notify && !sent ? "error" : "ok",
     );
+    return go(req, "/admin/members");
+  }
+
+  // Link a row on Kelly's CPP fee list to this member.
+  if (action === "link-fee") {
+    const { linkFeeRow } = await import("@/lib/cppBilling");
+    const r = await linkFeeRow(field(fd, "row", 20), m.id, admin.id);
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else await flash(`Linked "${r.partner}" on the CPP fee list to ${r.name}.`);
     return go(req, "/admin/members");
   }
 
@@ -241,12 +252,18 @@ export async function POST(req: Request) {
   // Merge another CPP account into this one; the other account's login is deleted.
   if (action === "merge") {
     const { mergeCppAccounts } = await import("@/lib/cppMerge");
+    const { cancelCppSubscription, syncRepQuantity } = await import("@/lib/cppBilling");
+    const fromId = field(fd, "from", 40);
+    if (/^[0-9a-f-]{36}$/i.test(fromId) && fromId !== m.id) await cancelCppSubscription(fromId).catch((e) => console.error("[cpp] cancel billing on merge", e));
     const r = await mergeCppAccounts(m.id, field(fd, "from", 40), admin.id).catch((e) => {
       console.error("[cpp] merge failed", e);
       return { error: "The merge failed and nothing was changed. Try again." };
     });
     if ("error" in r && r.error) await flash(r.error, "error");
-    else if ("from" in r && r.from) await flash(`Merged ${r.from.clinic || r.from.name} (${r.from.email}) into this account. Its login was deleted.`);
+    else if ("from" in r && r.from) {
+      await syncRepQuantity(m.id).catch((e) => console.error("[cpp] rep sync after merge", e));
+      await flash(`Merged ${r.from.clinic || r.from.name} (${r.from.email}) into this account. Its login was deleted and any Stripe CPP billing on it was canceled.`);
+    }
     return go(req, back);
   }
 

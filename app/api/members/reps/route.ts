@@ -1,10 +1,9 @@
-import { NextResponse } from "next/server";
 import { currentAccount, currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
-import { removeRep, REP_MONTHLY_LABEL, startRepCheckout } from "@/lib/cppReps";
+import { addRep, removeRep, REP_MONTHLY_LABEL } from "@/lib/cppReps";
 import { field, go } from "@/lib/http";
 
-// CPP member area: add a sales rep ($20/month, paid by card through Stripe Checkout) or remove one.
+// CPP member area: add a sales rep ($20/month on the account's monthly CPP charge) or remove one.
 export async function POST(req: Request) {
   const [account, login] = await Promise.all([currentAccount(), currentMember()]);
   if (!account || !login) return go(req, "/login?next=/members/reps");
@@ -19,25 +18,16 @@ export async function POST(req: Request) {
       await flash(`Check the box to confirm you understand each sales rep is ${REP_MONTHLY_LABEL}.`, "error");
       return go(req, back);
     }
-    const r = await startRepCheckout({
-      accountId: account.id,
-      accountName: account.clinic || account.name,
-      addedById: login.id,
-      payerEmail: login.email,
-      name: field(fd, "name", 120),
-      email: field(fd, "email", 160),
-    });
-    if ("error" in r && r.error) {
-      await flash(r.error, "error");
-      return go(req, back);
-    }
-    return NextResponse.redirect(r.url!, 303);
+    const r = await addRep({ accountId: account.id, addedById: login.id, name: field(fd, "name", 120), email: field(fd, "email", 160) });
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else await flash(`Added ${r.name}. They've been emailed a link to set up their login, and ${REP_MONTHLY_LABEL} was added to your monthly CPP charge.`);
+    return go(req, back);
   }
 
   if (action === "remove") {
     const r = await removeRep(account.id, field(fd, "rep", 40), login.id);
     if ("error" in r && r.error) await flash(r.error, "error");
-    else await flash(`Removed ${r.name}. Their login is deleted and the ${REP_MONTHLY_LABEL} charge for this rep has stopped.`);
+    else await flash(`Removed ${r.name}. Their login is deleted and ${REP_MONTHLY_LABEL} was taken off your monthly CPP charge.`);
     return go(req, back);
   }
 
