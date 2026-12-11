@@ -1,4 +1,4 @@
-import { currentMember, logEvent, sameOrigin } from "@/lib/auth";
+import { currentMember, EMAIL_RE, logEvent, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
@@ -61,6 +61,30 @@ export async function POST(req: Request) {
     select id, name, cpp_status, to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date from members where id = ${id}`;
   if (!m) return go(req, "/admin/members");
   const flash = (msg: string, kind: "ok" | "error" = "ok") => setFlash(msg, kind, undefined, "/admin");
+
+  // Edit the member's details: name, business, legal name, email, username, phone, city, state.
+  if (action === "details") {
+    const [t] = await db<{ name: string; email: string; username: string; role: string }[]>`
+      select name, email, username, role from members where id = ${m.id}`;
+    if (!t || t.role === "admin" || t.role === "reader") return go(req, "/admin/members");
+    const name = field(fd, "name", 120), email = field(fd, "email", 160).toLowerCase(), username = field(fd, "username", 40).toLowerCase();
+    const clinic = field(fd, "clinic", 160), legal = field(fd, "legal_name", 200), phone = field(fd, "phone", 40);
+    const city = field(fd, "city", 80), state = field(fd, "state", 40);
+    if (!name || !EMAIL_RE.test(email)) { await flash("Enter a name and a valid email address.", "error"); return go(req, back); }
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)) { await flash("Username must be 3 to 40 letters, numbers, dots, dashes or underscores.", "error"); return go(req, back); }
+    const [dupE] = await db<{ name: string }[]>`select name from members where lower(email) = ${email} and id <> ${m.id}`;
+    if (dupE) { await flash(`${email} is already used by ${dupE.name}.`, "error"); return go(req, back); }
+    const [dupU] = await db<{ name: string }[]>`select name from members where lower(username) = ${username} and id <> ${m.id}`;
+    if (dupU) { await flash(`The username ${username} is already taken.`, "error"); return go(req, back); }
+    await db`
+      update members set name = ${name}, email = ${email}, username = ${username}, clinic = ${clinic || null},
+        legal_name = ${legal || null}, phone = ${phone || null}, city = ${city || null}, state = ${state || null}, updated_at = now()
+      where id = ${m.id}`;
+    const changed = [t.name !== name && "name", t.email.toLowerCase() !== email && "email", t.username.toLowerCase() !== username && "username"].filter(Boolean).join(", ");
+    await logEvent(m.id, "details_updated", changed || "details", admin.id);
+    await flash(`Saved ${name}'s details.${t.email.toLowerCase() !== email ? ` Sign-in and CPP emails now go to ${email}.` : ""}`);
+    return go(req, back);
+  }
 
   if (action === "shelf-life") {
     const on = fd.get("on") === "1";

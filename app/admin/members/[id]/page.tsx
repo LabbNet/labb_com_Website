@@ -29,6 +29,7 @@ const EVENT_LABEL: Record<string, string> = {
   contract_uploaded: "Contract uploaded",
   contract_deleted: "Contract deleted",
   contract_pandadoc: "PandaDoc contract linked",
+  details_updated: "Details updated",
   shelf_life_on: "Shelf-Life Tracker turned on",
   shelf_life_off: "Shelf-Life Tracker turned off",
 };
@@ -95,6 +96,26 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
             </div>
             <span className={`status ${cppClass}`}>{cppLabel}</span>
           </div>
+
+          <details className="hero-card" style={{ marginTop: 28 }}>
+            <summary className="btn btn-outline-dark">Edit member details</summary>
+            <form action="/api/admin/members/cpp" method="post" autoComplete="off" style={{ marginTop: 16 }}>
+              <input type="hidden" name="id" value={m.id} />
+              <input type="hidden" name="action" value="details" />
+              <div className="fields" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+                <div className="field"><label htmlFor="d-name">Full name</label><input id="d-name" name="name" defaultValue={m.name} maxLength={120} required /></div>
+                <div className="field"><label htmlFor="d-email">Email</label><input id="d-email" name="email" type="email" defaultValue={m.email} maxLength={160} required /></div>
+                <div className="field"><label htmlFor="d-user">Username</label><input id="d-user" name="username" defaultValue={m.username} pattern="[a-zA-Z0-9._-]{3,40}" required /></div>
+                <div className="field"><label htmlFor="d-clinic">Clinic or business</label><input id="d-clinic" name="clinic" defaultValue={m.clinic ?? ""} maxLength={160} /></div>
+                <div className="field"><label htmlFor="d-legal">Legal name (on the agreement)</label><input id="d-legal" name="legal_name" defaultValue={m.legal_name ?? ""} maxLength={200} /></div>
+                <div className="field"><label htmlFor="d-phone">Phone</label><input id="d-phone" name="phone" defaultValue={m.phone ?? ""} maxLength={40} /></div>
+                <div className="field"><label htmlFor="d-city">City</label><input id="d-city" name="city" defaultValue={m.city ?? ""} maxLength={80} /></div>
+                <div className="field"><label htmlFor="d-state">State</label><input id="d-state" name="state" defaultValue={m.state ?? ""} maxLength={40} /></div>
+              </div>
+              <p className="form-sub" style={{ margin: "12px 0 0" }}>Changing the email changes where the member signs in and gets CPP emails.</p>
+              <button className="btn btn-primary" style={{ marginTop: 14 }} type="submit">Save details</button>
+            </form>
+          </details>
 
           <div className="hero-card agreement-card" style={{ marginTop: 28 }}>
             <div className="agreement-head">
