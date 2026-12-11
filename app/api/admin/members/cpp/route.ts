@@ -84,6 +84,7 @@ export async function POST(req: Request) {
     const changed = [t.name !== name && "name", t.email.toLowerCase() !== email && "email", t.username.toLowerCase() !== username && "username"].filter(Boolean).join(", ");
     await logEvent(m.id, "details_updated", changed || "details", admin.id);
     await import("@/lib/cppBilling").then((b) => b.relinkFeeSheet()).catch((e) => console.error("[cpp] fee relink", e));
+    await import("@/lib/cppAgreements").then((a) => a.relinkAgreements()).catch((e) => console.error("[cpp] agreement relink", e));
     await flash(`Saved ${name}'s details.${t.email.toLowerCase() !== email ? ` Sign-in and CPP emails now go to ${email}.` : ""}`);
     return go(req, back);
   }
@@ -229,6 +230,15 @@ export async function POST(req: Request) {
     const key = field(fd, "name_key", 160).toLowerCase();
     if (key) await db`insert into cpp_not_duplicates (name_key, dismissed_by) values (${key}, ${admin.id}) on conflict (name_key) do nothing`;
     await flash(`Okay. Accounts named "${key}" won't be offered for merging again.`);
+    return go(req, "/admin/members");
+  }
+
+  // Link an unmatched signed agreement (PandaDoc or Jotform, in Google Drive) to this member.
+  if (action === "link-agreement") {
+    const { linkAgreement } = await import("@/lib/cppAgreements");
+    const r = await linkAgreement(field(fd, "source", 10), field(fd, "key", 80), m.id, admin.id);
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else await flash(`Linked "${r.title}" to ${r.name}.`);
     return go(req, "/admin/members");
   }
 

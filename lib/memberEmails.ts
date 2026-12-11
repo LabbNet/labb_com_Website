@@ -35,6 +35,7 @@ export async function addAltEmail(memberId: string, raw: string, actorId: string
   await db`insert into member_emails (member_id, email, added_by) values (${memberId}, ${email}, ${actorId})`;
   await db`insert into member_events (member_id, actor_id, event, detail) values (${memberId}, ${actorId}, 'alt_email_added', ${email})`;
   await import("@/lib/cppBilling").then((b) => b.relinkFeeSheet()).catch((e) => console.error("[cpp] fee relink", e));
+    await import("@/lib/cppAgreements").then((a) => a.relinkAgreements()).catch((e) => console.error("[cpp] agreement relink", e));
   return { ok: true as const, email };
 }
 

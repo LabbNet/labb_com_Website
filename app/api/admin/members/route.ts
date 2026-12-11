@@ -63,6 +63,7 @@ export async function POST(req: Request) {
       returning id, email, name, username`;
     await logEvent(m.id, "created", `role ${role}`, admin.id);
     await import("@/lib/cppBilling").then((b) => b.relinkFeeSheet()).catch((e) => console.error("[cpp] fee relink", e));
+    await import("@/lib/cppAgreements").then((a) => a.relinkAgreements()).catch((e) => console.error("[cpp] agreement relink", e));
     const { link, sent } = await sendInvite(m);
     await logEvent(m.id, "invite_sent", sent ? "emailed" : "link only", admin.id);
     await flash(sent ? `Account created for ${name}. Setup email sent to ${email}.` : `Account created for ${name}. Email isn't set up, so send them this setup link (expires in 7 days):`, sent ? undefined : link);

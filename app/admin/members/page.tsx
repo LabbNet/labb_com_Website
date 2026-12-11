@@ -48,10 +48,8 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
   // Rows on the fee sheet that didn't match a member account.
   const feeUnmatched = await sql()<{ id: string; emails: string; partner: string; status: string }[]>`
     select id::text, emails, partner, status from cpp_fee_sheet where member_id is null order by partner`.catch(() => []);
-  const linkable = feeUnmatched.length
-    ? await sql()<{ id: string; name: string; email: string; clinic: string | null }[]>`
-        select id, name, email, clinic from members where role = 'member' and cpp_status not in ('prospect', 'terminated') order by lower(coalesce(clinic, name)), lower(name)`
-    : [];
+  const linkable = await sql()<{ id: string; name: string; email: string; clinic: string | null }[]>`
+        select id, name, email, clinic from members where role = 'member' and cpp_status not in ('prospect', 'terminated') order by lower(coalesce(clinic, name)), lower(name)`;
   // Signed CPP agreements (PandaDoc, and Fastest Labs Reseller Agreements from Jotform Sign) that could not be tied to a member account.
   const unmatched = await sql()<{ pandadoc_id: string; source: string; partner_company: string; partner_email: string; signed: string; drive_url: string }[]>`
     select pandadoc_id, 'PandaDoc' as source, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url, signed_on
@@ -288,15 +286,24 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
               {unmatched.length > 0 && (
                 <details className="hero-card" style={{ marginTop: 28 }}>
                   <summary><strong>{unmatched.length} signed CPP agreement{unmatched.length > 1 ? "s" : ""} not matched to a member</strong></summary>
-                  <p className="form-sub" style={{ marginTop: 10 }}>The signer&apos;s email didn&apos;t match a member account and the company name didn&apos;t match exactly one member. Open the member and upload or link the agreement, or update the member&apos;s email.</p>
+                  <p className="form-sub" style={{ marginTop: 10 }}>The signer&apos;s email didn&apos;t match a member account (or alternate email) and the company name didn&apos;t match exactly one member. Pick the member who signed it and click Link; it goes on their Contracts.</p>
                   <ul className="contract-list">
                     {unmatched.map((u) => (
-                      <li key={u.pandadoc_id}>
+                      <li key={u.pandadoc_id} style={{ flexWrap: "wrap", gap: 10 }}>
                         <div>
                           <a href={u.drive_url} target="_blank" rel="noopener">{u.partner_company}</a>
                           <span className="sub">{u.partner_email} · {u.source} · signed {u.signed}</span>
                         </div>
-                        <Link href={`/admin/members?q=${encodeURIComponent(u.partner_email.split("@")[0])}`}>Find member</Link>
+                        <form action="/api/admin/members/cpp" method="post" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <input type="hidden" name="action" value="link-agreement" />
+                          <input type="hidden" name="source" value={u.source.startsWith("Jotform") ? "jotform" : "pandadoc"} />
+                          <input type="hidden" name="key" value={u.pandadoc_id} />
+                          <select name="id" required aria-label={`Member who signed ${u.partner_company}`} defaultValue="" style={{ maxWidth: 320 }}>
+                            <option value="" disabled>Choose member</option>
+                            {linkable.map((o) => <option key={o.id} value={o.id}>{o.clinic ? `${o.clinic} · ` : ""}{o.name} ({o.email})</option>)}
+                          </select>
+                          <button type="submit" className="btn btn-outline-dark">Link</button>
+                        </form>
                       </li>
                     ))}
                   </ul>
