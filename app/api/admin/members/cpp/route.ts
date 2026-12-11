@@ -185,8 +185,10 @@ export async function POST(req: Request) {
     if (!subject || !body) { await flash("Enter the email subject and message.", "error"); return go(req, back); }
     await db`
       update members set cpp_status = 'terminated', cpp_terminated_at = now(),
-        cpp_status_changed_at = case when cpp_status <> 'terminated' then now() else cpp_status_changed_at end, updated_at = now()
+        cpp_status_changed_at = case when cpp_status <> 'terminated' then now() else cpp_status_changed_at end,
+        status = 'disabled', session_version = session_version + 1, updated_at = now()
       where id = ${m.id}`;
+    await db`update members set status = 'disabled', session_version = session_version + 1, updated_at = now() where parent_member_id = ${m.id} and role = 'rep'`;
     const sent = await sendTerminationNotice(t.email, subject, body);
     await logEvent(m.id, "cpp_terminated", sent ? `Notice emailed to ${t.email}` : "Notice did not send", admin.id);
     await flash(`${m.name}'s CPP contract is terminated.${sent ? ` The notice was emailed to ${t.email}.` : " The notice did not send. Check the mail settings."}`, sent ? "ok" : "error");

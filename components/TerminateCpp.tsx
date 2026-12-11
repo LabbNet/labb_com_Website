@@ -25,7 +25,7 @@ export function TerminateCpp({ id, name, email, subject, body }: { id: string; n
         <label htmlFor="t-body">Message</label>
         <textarea id="t-body" name="body" defaultValue={body} rows={12} maxLength={6000} required />
       </div>
-      <p className="form-sub" style={{ margin: "10px 0 12px" }}>Edit the email as needed. Terminating sets the CPP status to Terminated, which ends their CPP access and takes them off CPP emails. Their record, contracts and history stay.</p>
+      <p className="form-sub" style={{ margin: "10px 0 12px" }}>Edit the email as needed. Terminating sets the CPP status to Terminated and disables their login (and any reps under them), which ends their CPP access and takes them off CPP emails. Their record, contracts and history stay.</p>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <button type="submit" className="btn btn-primary" style={{ background: "var(--red)", borderColor: "var(--red)" }}>Terminate and send email</button>
         <button type="button" className="linkish" onClick={() => setOpen(false)}>Cancel</button>
