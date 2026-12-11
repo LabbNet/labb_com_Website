@@ -19,16 +19,18 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
 
   const { q = "", show = "current", cpp = "all" } = await searchParams;
   const like = `%${q.toLowerCase().slice(0, 80)}%`;
-  const rows = await sql()<(Member & { cpp_status: string; cpp_start: string | null; contracts: number })[]>`
+  const rows = await sql()<(Member & { cpp_status: string; cpp_start: string | null; contracts: number; cpp_fee_status: string | null; cpp_fee_note: string | null })[]>`
     select id, username, email, name, clinic, role, status, session_version, created_at, last_login_at, cpp_status,
       to_char(cpp_start_date, 'Mon FMDD, YYYY') as cpp_start,
-      (select count(*)::int from member_contracts c where c.member_id = members.id) as contracts
+      (select count(*)::int from member_contracts c where c.member_id = members.id) as contracts,
+      cpp_fee_status, cpp_fee_note
     from members
     where role not in ('reader', 'admin') and (${q} = '' or lower(name) like ${like} or lower(email) like ${like} or lower(username) like ${like} or lower(coalesce(clinic, '')) like ${like})
       and (${show} = 'all' or (${show} = 'current' and status <> 'disabled') or status = ${show})
       and (${cpp} = 'all' or (role = 'member' and cpp_status = ${cpp})
         or (${cpp} = 'missing' and role = 'member' and cpp_status <> 'prospect'
-            and not exists (select 1 from member_contracts mc where mc.member_id = members.id)))
+            and not exists (select 1 from member_contracts mc where mc.member_id = members.id))
+        or (${cpp} = 'unpaid' and role = 'member' and cpp_status <> 'prospect' and cpp_fee_status in ('past_due', 'not_billed')))
     order by status = 'disabled', cpp_status <> 'prospect', status <> 'invited', lower(name)`;
   const counts = await sql()<{ status: string; n: number }[]>`select status, count(*)::int as n from members where role not in ('reader', 'admin') and not (status = 'invited' and cpp_status = 'prospect') group by status`;
   const c = Object.fromEntries(counts.map((r) => [r.status, r.n]));
@@ -38,6 +40,14 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
     select count(*)::int as missing from members m
     where role = 'member' and cpp_status <> 'prospect' and status <> 'disabled'
       and not exists (select 1 from member_contracts c where c.member_id = m.id)`;
+  const [fees] = await sql()<{ current: number; past_due: number; not_billed: number }[]>`
+    select count(*) filter (where cpp_fee_status = 'current')::int as current,
+           count(*) filter (where cpp_fee_status = 'past_due')::int as past_due,
+           count(*) filter (where cpp_fee_status = 'not_billed')::int as not_billed
+    from members where role = 'member' and cpp_status <> 'prospect' and status <> 'disabled'`.catch(() => [{ current: 0, past_due: 0, not_billed: 0 }]);
+  // Rows on the fee sheet that didn't match a member account.
+  const feeUnmatched = await sql()<{ emails: string; partner: string; status: string }[]>`
+    select emails, partner, status from cpp_fee_sheet where member_id is null order by partner`.catch(() => []);
   // Signed PandaDoc CPP agreements that could not be tied to a member account.
   const unmatched = await sql()<{ pandadoc_id: string; partner_company: string; partner_email: string; signed: string; drive_url: string }[]>`
     select pandadoc_id, partner_company, partner_email, to_char(signed_on, 'Mon FMDD, YYYY') as signed, drive_url
@@ -88,6 +98,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                 <div><strong>{cc.prospect || 0}</strong><span>CPP prospects</span></div>
                 <div><strong>{cc.active || 0}</strong><span>CPP active</span></div>
                 <div><strong>{cc.inactive || 0}</strong><span>CPP inactive</span></div>
+                <Link href="/admin/members?cpp=unpaid" className="stat-link"><strong className={fees.past_due + fees.not_billed ? "missing-n" : undefined}>{fees.past_due + fees.not_billed}</strong><span>$60 fee past due or not billed</span></Link>
                 <Link href="/admin/members?cpp=missing" className="stat-link"><strong className={missing ? "missing-n" : undefined}>{missing}</strong><span>Missing contract</span></Link>
               </div>
               <details className="hero-card add-member" open={rows.length === 0}>
@@ -129,13 +140,14 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                   <option value="active">CPP active</option>
                   <option value="inactive">CPP inactive</option>
                   <option value="missing">Missing contract</option>
+                  <option value="unpaid">$60 fee past due or not billed</option>
                 </select>
                 <button className="btn btn-outline-dark" type="submit">Filter</button>
               </form>
               <div className="compare-wrap">
                 <table className="compare admin-table">
                   <thead>
-                    <tr><th scope="col" style={{ textAlign: "left" }}>Member</th><th scope="col">CPP</th><th scope="col">Account</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr>
+                    <tr><th scope="col" style={{ textAlign: "left" }}>Member</th><th scope="col">CPP</th><th scope="col">Contract</th><th scope="col">$60/mo fee</th><th scope="col">Account</th><th scope="col">Last sign-in</th><th scope="col">Actions</th></tr>
                   </thead>
                   <tbody>
                     {rows.map((m) => (
@@ -148,10 +160,22 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                           {m.role === "member" ? (
                             <>
                               <span className={`status ${m.cpp_status === "active" ? "s-active" : m.cpp_status === "prospect" ? "s-invited" : "s-disabled"}`}>{m.cpp_status === "active" ? "Active" : m.cpp_status === "prospect" ? "Prospect" : "Inactive"}</span>{" "}
-                              <span className="inline-sub">{m.cpp_start ? `since ${m.cpp_start}` : "no start date"}{m.contracts ? ` · ${m.contracts} contract${m.contracts > 1 ? "s" : ""}` : m.cpp_status === "prospect" ? " · no contract" : ""}</span>
-                              {!m.contracts && m.cpp_status !== "prospect" && <>{" "}<span className="status s-flag" title="No signed CPP agreement on file">Missing contract</span></>}
+                              <span className="inline-sub">{m.cpp_start ? `since ${m.cpp_start}` : "no start date"}</span>
                             </>
                           ) : <span className="sub">Labb staff</span>}
+                        </td>
+                        <td>
+                          {m.role !== "member" ? null
+                            : m.contracts ? <span className="status s-active">Yes{m.contracts > 1 ? ` (${m.contracts})` : ""}</span>
+                            : m.cpp_status === "prospect" ? <span className="sub">Not yet</span>
+                            : <span className="status s-flag" title="No signed CPP agreement on file">Missing</span>}
+                        </td>
+                        <td>
+                          {m.role !== "member" || m.cpp_status === "prospect" ? null
+                            : m.cpp_fee_status === "current" ? <span className="status s-active">Paying</span>
+                            : m.cpp_fee_status === "past_due" ? <span className="status s-flag" title={m.cpp_fee_note ?? undefined}>Past due</span>
+                            : m.cpp_fee_status === "not_billed" ? <span className="status s-flag" title="Not on the CPP monthly fee list">Not billed</span>
+                            : <span className="sub">Unknown</span>}
                         </td>
                         <td><span className={`status s-${m.status}`}>{m.status === "invited" ? (m.cpp_status === "prospect" ? "No login yet" : "Invited") : m.status === "active" ? "Active" : "Disabled"}</span></td>
                         <td>{fmt(m.last_login_at)}</td>
@@ -164,10 +188,24 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                         </td>
                       </tr>
                     ))}
-                    {!rows.length && <tr><td colSpan={5}>No members match.</td></tr>}
+                    {!rows.length && <tr><td colSpan={7}>No members match.</td></tr>}
                   </tbody>
                 </table>
               </div>
+              {feeUnmatched.length > 0 && (
+                <details className="hero-card" style={{ marginTop: 28 }}>
+                  <summary><strong>{feeUnmatched.length} partner{feeUnmatched.length > 1 ? "s" : ""} on the CPP fee list (11/23/2026) not matched to a member</strong></summary>
+                  <p className="form-sub" style={{ marginTop: 10 }}>These emails on Kelly&apos;s monthly fee list don&apos;t match a member account. Update the member&apos;s email, or set their fee status on the member page.</p>
+                  <ul className="contract-list">
+                    {feeUnmatched.map((u) => (
+                      <li key={u.emails}>
+                        <div><strong>{u.partner}</strong><span className="sub">{u.emails.replace(/;/g, ", ")} · {u.status === "past_due" ? "Past due" : "Paying"}</span></div>
+                        <Link href={`/admin/members?q=${encodeURIComponent(u.partner.split(" ").slice(-1)[0])}`}>Find member</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {unmatched.length > 0 && (
                 <details className="hero-card" style={{ marginTop: 28 }}>
                   <summary><strong>{unmatched.length} signed PandaDoc CPP agreement{unmatched.length > 1 ? "s" : ""} not matched to a member</strong></summary>

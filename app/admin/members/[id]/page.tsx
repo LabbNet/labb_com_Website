@@ -30,6 +30,7 @@ const EVENT_LABEL: Record<string, string> = {
   contract_deleted: "Contract deleted",
   contract_pandadoc: "PandaDoc contract linked",
   details_updated: "Details updated",
+  cpp_fee_status: "CPP fee status changed",
   shelf_life_on: "Shelf-Life Tracker turned on",
   shelf_life_off: "Shelf-Life Tracker turned off",
 };
@@ -42,7 +43,7 @@ type Row = {
   id: string; name: string; email: string; username: string; clinic: string | null; phone: string | null;
   city: string | null; state: string | null; role: string; status: string; created_at: Date; last_login_at: Date | null;
   cpp_start_date: string | null; cpp_status: "prospect" | "active" | "inactive"; cpp_status_changed_at: Date | null; legal_name: string | null;
-  shelf_life_tracker: boolean;
+  shelf_life_tracker: boolean; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_fee_as_of: string | null;
 };
 
 export default async function AdminMember({ params }: { params: Promise<{ id: string }> }) {
@@ -52,7 +53,8 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
   const db = sql();
   const [m] = await db<Row[]>`
     select id, name, email, username, clinic, phone, city, state, role, status, created_at, last_login_at,
-      to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date, cpp_status, cpp_status_changed_at, legal_name, shelf_life_tracker
+      to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date, cpp_status, cpp_status_changed_at, legal_name, shelf_life_tracker,
+      cpp_fee_status, cpp_fee_note, to_char(cpp_fee_as_of, 'Mon FMDD, YYYY') as cpp_fee_as_of
     from members where id = ${id}`;
   if (!m || m.role === "reader" || m.role === "admin") notFound(); // admin users are managed in Settings -> Admin users
   const [contracts, events, flash, template, requests] = await Promise.all([
@@ -181,6 +183,16 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                 <input type="hidden" name="id" value={m.id} />
                 <input type="hidden" name="action" value="program" />
                 <div className="fields" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                  <div className="field" style={{ gridColumn: "1 / -1" }}>
+                    <label htmlFor="cpp-fee">$60/mo CPP fee</label>
+                    <select id="cpp-fee" name="cpp_fee_status" defaultValue={m.cpp_fee_status ?? ""}>
+                      <option value="">Unknown</option>
+                      <option value="current">Paying (current)</option>
+                      <option value="past_due">Past due</option>
+                      <option value="not_billed">Not billed</option>
+                    </select>
+                    {(m.cpp_fee_note || m.cpp_fee_as_of) && <span className="sub" style={{ display: "block", marginTop: 6 }}>{m.cpp_fee_note ? `${m.cpp_fee_note}. ` : ""}{m.cpp_fee_as_of ? `As of ${m.cpp_fee_as_of}.` : ""}</span>}
+                  </div>
                   <div className="field">
                     <label htmlFor="cpp-start">CPP start date</label>
                     <input id="cpp-start" name="start" type="date" defaultValue={m.cpp_start_date ?? ""} />

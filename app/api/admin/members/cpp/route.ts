@@ -57,8 +57,8 @@ export async function POST(req: Request) {
     await setFlash(`${title} version ${version} is now the agreement sent for signature.`, "ok", undefined, "/admin");
     return go(req, backT);
   }
-  const [m] = await db<{ id: string; name: string; cpp_status: string; cpp_start_date: string | null }[]>`
-    select id, name, cpp_status, to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date from members where id = ${id}`;
+  const [m] = await db<{ id: string; name: string; cpp_status: string; cpp_start_date: string | null; cpp_fee_status: string | null }[]>`
+    select id, name, cpp_status, to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date, cpp_fee_status from members where id = ${id}`;
   if (!m) return go(req, "/admin/members");
   const flash = (msg: string, kind: "ok" | "error" = "ok") => setFlash(msg, kind, undefined, "/admin");
 
@@ -103,6 +103,12 @@ export async function POST(req: Request) {
       return go(req, back);
     }
     const startVal = start || null;
+    const rawFee = field(fd, "cpp_fee_status", 20);
+    const fee = ["current", "past_due", "not_billed"].includes(rawFee) ? rawFee : null;
+    if (fee !== m.cpp_fee_status) {
+      await db`update members set cpp_fee_status = ${fee}, cpp_fee_as_of = current_date, cpp_fee_note = null where id = ${m.id}`;
+      await logEvent(m.id, "cpp_fee_status", fee ?? "unknown", admin.id);
+    }
     await db`
       update members set cpp_start_date = ${startVal}, cpp_status = ${status},
         cpp_status_changed_at = case when cpp_status <> ${status} then now() else cpp_status_changed_at end,
