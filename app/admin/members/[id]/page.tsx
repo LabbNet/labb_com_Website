@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
+import { DeleteCppAccount } from "@/components/DeleteCppAccount";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { activeTemplate } from "@/lib/contracts";
@@ -273,6 +274,12 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                 <button className={m.shelf_life_tracker ? "btn btn-outline-dark" : "btn btn-primary"} type="submit">{m.shelf_life_tracker ? "Turn off" : "Turn on"}</button>
               </form>
             </div>
+          </div>
+
+          <div className="hero-card" style={{ marginTop: 28 }}>
+            <h2 className="form-title" style={{ marginBottom: 4 }}>Delete CPP account</h2>
+            <p className="form-sub">Removes this member from the CPP and deletes their login. You&apos;ll be asked whether to email them a removal notice.</p>
+            <DeleteCppAccount id={m.id} name={m.name} email={m.email} />
           </div>
 
           <div className="hero-card" style={{ marginTop: 28 }}>

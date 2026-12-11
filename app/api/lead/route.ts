@@ -1,6 +1,6 @@
 import { clientIp, RateLimiter } from "@/lib/http";
 import { NextResponse } from "next/server";
-import { addCppProspect, sendCppRequestWelcome } from "@/lib/contracts";
+import { sendCppRequestWelcome } from "@/lib/contracts";
 import { linkVisitor } from "@/lib/visitors";
 import { cookies } from "next/headers";
 import { deliverLead, detailsOf, leadToken, saveLead, STAGE_CONTACT, type Lead } from "@/lib/leads";
@@ -165,13 +165,9 @@ export async function POST(req: Request) {
   // Known visitors: link this browser's visits to the person who submitted the form.
   await linkVisitor((await cookies()).get("labb_v")?.value, lead.email, saved.id ?? null, "form").catch((e) => console.error("[visitors] link", e));
 
-  // A CPP application also becomes a Prospect on the CPP member list. Never blocks the form.
+  // A CPP application stays a lead only. Nobody is added to the CPP member list
+  // (prospect or otherwise) unless a Labb admin adds them manually. Never blocks the form.
   if (lead.type === "cpp-application") {
-    try {
-      await addCppProspect(lead);
-    } catch (e) {
-      console.error("[lead] CPP prospect not created", e);
-    }
     try {
       await sendCppRequestWelcome(lead.email);
     } catch (e) {

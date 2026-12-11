@@ -2,7 +2,7 @@ import { currentMember, EMAIL_RE, logEvent, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
-import { countersign, saveTemplate, sendContract } from "@/lib/contracts";
+import { countersign, saveTemplate, sendContract, sendCppRemovalNotice } from "@/lib/contracts";
 
 // CPP program record for a member: start date, active/inactive, and signed contract files.
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -173,6 +173,31 @@ export async function POST(req: Request) {
       await flash(`Countersigned. The fully executed agreement was emailed to ${r.company ?? "the partner"} and saved to Contracts.`);
     }
     return go(req, back);
+  }
+
+  // Delete a CPP account (members only, never admins or readers), optionally emailing a removal notice first.
+  if (action === "delete-account") {
+    const [t] = await db<{ id: string; name: string; email: string; role: string }[]>`select id, name, email, role from members where id = ${m.id}`;
+    if (!t || t.role !== "member") {
+      await flash("Only CPP member accounts can be deleted here.", "error");
+      return go(req, back);
+    }
+    const notify = field(fd, "notify", 3) === "yes";
+    const reason = field(fd, "reason", 20);
+    if (notify && !["no-contract", "non-payment", "both"].includes(reason)) {
+      await flash("Choose why the member is being removed before sending a notice.", "error");
+      return go(req, back);
+    }
+    let sent = false;
+    if (notify) sent = await sendCppRemovalNotice(t.email, t.name, reason as "no-contract" | "non-payment" | "both").catch(() => false);
+    await db`delete from members where id = ${t.id} and role = 'member'`;
+    console.log(`[cpp] ${admin.name} deleted CPP account ${t.email} (notice: ${notify ? (sent ? `sent, ${reason}` : "failed") : "none"})`);
+    await flash(
+      `Deleted ${t.name}'s CPP account (${t.email}).` +
+        (notify ? (sent ? " The removal notice was emailed." : " The removal notice did not send. Check the mail settings.") : " No email was sent."),
+      notify && !sent ? "error" : "ok",
+    );
+    return go(req, "/admin/members");
   }
 
   if (action === "delete-contract") {

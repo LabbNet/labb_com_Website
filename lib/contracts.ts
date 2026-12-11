@@ -307,24 +307,22 @@ async function buildPdf(original: Uint8Array, r: SignRequest, p: Partner, labb: 
   return doc.save();
 }
 
-// A CPP application becomes a Prospect on the member list (no login until Labb invites them).
-export async function addCppProspect(lead: {
-  email: string; firstName?: string; lastName?: string; company?: string; legalName?: string; phone?: string; city?: string; state?: string;
-}) {
-  const db = sql();
-  const email = lead.email.trim().toLowerCase();
-  const [existing] = await db<{ id: string }[]>`select id from members where lower(email) = ${email}`;
-  if (existing) return existing.id;
-  const { uniqueUsername } = await import("@/lib/courses");
-  const username = await uniqueUsername(email);
-  const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || lead.company || email;
-  const [m] = await db<{ id: string }[]>`
-    insert into members (username, email, name, clinic, legal_name, phone, city, state, role, status, cpp_status, cpp_status_changed_at)
-    values (${username}, ${email}, ${name}, ${lead.company || null}, ${lead.legalName || null}, ${lead.phone || null}, ${lead.city || null},
-      ${lead.state || null}, 'member', 'invited', 'prospect', now())
-    returning id`;
-  await db`insert into member_events (member_id, event, detail) values (${m.id}, 'prospect_created', 'CPP application on the website')`;
-  return m.id;
+// Notice emailed when Labb deletes a CPP account and the admin chooses to tell the member why.
+export async function sendCppRemovalNotice(email: string, name: string, reason: "no-contract" | "non-payment" | "both") {
+  const first = name.split(" ")[0] || name;
+  const noContract = "We do not have a signed CPP agreement on file for your account.";
+  const nonPayment = "Your monthly CPP membership fee has not been paid.";
+  const why = reason === "both" ? [noContract, nonPayment] : reason === "no-contract" ? [noContract] : [nonPayment];
+  const html = emailLayout(
+    "Your CPP membership has ended",
+    `<p>Hi ${esc(first)},</p>
+     <p>This email confirms that you have been removed from the Labb Channel Partner Program (CPP) and your CPP account access has ended.</p>
+     <p><strong>Reason:</strong></p>
+     <ul>${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+     <p>If you believe this is an error or would like to rejoin the CPP, reply to this email or write to ${cppEmail}.</p>`,
+  );
+  const text = `Hi ${first},\n\nThis email confirms that you have been removed from the Labb Channel Partner Program (CPP) and your CPP account access has ended.\n\nReason:\n${why.map((w) => `- ${w}`).join("\n")}\n\nIf you believe this is an error or would like to rejoin the CPP, reply to this email or write to ${cppEmail}.`;
+  return sendMail(email, "Your Labb Channel Partner Program membership has ended", html, text, { replyTo: cppEmail });
 }
 
 // Welcome email sent to everyone who submits the CPP agreement request form (private/emails/cpp-request-welcome.html).

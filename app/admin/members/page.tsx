@@ -103,7 +103,7 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
               </div>
               <details className="hero-card add-member" open={rows.length === 0}>
                 <summary className="btn btn-primary">+ Add a member</summary>
-                <p className="form-sub" style={{ marginTop: 14 }}>Creates the account and emails a setup link. CPP applications from the website appear here as Prospects. Open one to send the agreement for signature; add the login once it is signed.</p>
+                <p className="form-sub" style={{ marginTop: 14 }}>Creates the account and emails a setup link. CPP applications from the website go to Leads only; nobody is added here unless you add them.</p>
               <form action="/api/admin/members" method="post" autoComplete="off">
                 <input type="hidden" name="action" value="create" />
                 <div className="fields add-member-fields">
