@@ -28,6 +28,7 @@ const EVENT_LABEL: Record<string, string> = {
   contract_countersigned: "Contract countersigned by Labb",
   contract_uploaded: "Contract uploaded",
   contract_deleted: "Contract deleted",
+  contract_pandadoc: "PandaDoc contract linked",
   shelf_life_on: "Shelf-Life Tracker turned on",
   shelf_life_off: "Shelf-Life Tracker turned off",
 };
@@ -54,8 +55,8 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
     from members where id = ${id}`;
   if (!m || m.role === "reader" || m.role === "admin") notFound(); // admin users are managed in Settings -> Admin users
   const [contracts, events, flash, template, requests] = await Promise.all([
-    db<{ id: string; filename: string; size_bytes: number; note: string | null; uploaded_at: Date; by_name: string | null }[]>`
-      select c.id, c.filename, c.size_bytes, c.note, c.uploaded_at, u.name as by_name
+    db<{ id: string; filename: string; size_bytes: number; note: string | null; uploaded_at: Date; by_name: string | null; external_url: string | null }[]>`
+      select c.id, c.filename, c.size_bytes, c.note, c.uploaded_at, u.name as by_name, c.external_url
       from member_contracts c left join members u on u.id = c.uploaded_by
       where c.member_id = ${id} order by c.uploaded_at desc`,
     db<{ id: string; event: string; detail: string | null; actor: string | null; created_at: Date }[]>`
@@ -202,9 +203,11 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                 {contracts.map((c) => (
                   <li key={c.id}>
                     <div>
-                      <a href={`/api/admin/members/contracts/${c.id}`} target="_blank" rel="noopener">{c.filename}</a>
+                      <a href={c.external_url || `/api/admin/members/contracts/${c.id}`} target="_blank" rel="noopener">{c.filename}</a>
                       <span className="sub">
-                        {kb(c.size_bytes)} · Uploaded {fmtDate(c.uploaded_at)}{c.by_name ? ` by ${c.by_name}` : ""}{c.note ? ` · ${c.note}` : ""}
+                        {c.external_url
+                          ? <>{kb(c.size_bytes)} · {c.note || "Signed copy in Google Drive"}</>
+                          : <>{kb(c.size_bytes)} · Uploaded {fmtDate(c.uploaded_at)}{c.by_name ? ` by ${c.by_name}` : ""}{c.note ? ` · ${c.note}` : ""}</>}
                       </span>
                     </div>
                     <form action="/api/admin/members/cpp" method="post">
@@ -215,7 +218,7 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                     </form>
                   </li>
                 ))}
-                {!contracts.length && <li className="muted">No contract on file yet.</li>}
+                {!contracts.length && <li className="muted">{m.cpp_status === "prospect" ? "No contract on file yet." : <span className="status s-flag">Missing contract</span>}</li>}
               </ul>
             </div>
           </div>

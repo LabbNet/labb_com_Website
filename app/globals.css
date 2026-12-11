@@ -155,6 +155,8 @@ p { margin: 0 0 1em; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: #fff; overflow: hidden; }
 .stats div { padding: 26px 24px; border-right: 1px solid var(--border); }
 .stats div:last-child { border-right: 0; }
+.stats a.stat-link { display: block; padding: 26px 24px; text-decoration: none; }
+.stats a.stat-link:hover { background: var(--bg-soft); }
 .stats strong { display: block; font-size: 1.9rem; font-weight: 800; color: var(--orange); line-height: 1.1; }
 .stats span { color: var(--muted); font-size: 0.93rem; }
 
@@ -523,6 +525,8 @@ td.acts { white-space: nowrap; }
 .s-active { background: #eaf7ef; color: #1c7a37; }
 .s-invited { background: #e8f3f7; color: #2f6f82; }
 .s-disabled { background: #eef0f2; color: var(--muted); }
+.s-flag { background: #fdecea; color: #b3261e; }
+.missing-n { color: #b3261e; }
 
 /* Lead admin */
 .s-new { background: #fdf1e8; color: #9a4f1f; }

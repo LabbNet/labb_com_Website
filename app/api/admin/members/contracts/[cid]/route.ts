@@ -7,9 +7,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ cid: st
   if (!admin || admin.role !== "admin") return new Response("Not found", { status: 404 });
   const { cid } = await params;
   if (!/^\d+$/.test(cid)) return new Response("Not found", { status: 404 });
-  const [c] = await sql()<{ filename: string; content_type: string; data: Buffer }[]>`
-    select filename, content_type, data from member_contracts where id = ${cid}`;
+  const [c] = await sql()<{ filename: string; content_type: string; data: Buffer | null; external_url: string | null }[]>`
+    select filename, content_type, data, external_url from member_contracts where id = ${cid}`;
   if (!c) return new Response("Not found", { status: 404 });
+  // Signed copy kept in Google Drive (PandaDoc agreements): send the admin there.
+  if (!c.data && c.external_url) return Response.redirect(c.external_url, 302);
+  if (!c.data) return new Response("Not found", { status: 404 });
   const inline = c.content_type === "application/pdf" || c.content_type.startsWith("image/");
   return new Response(new Uint8Array(c.data), {
     headers: {
