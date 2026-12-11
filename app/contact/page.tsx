@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function Page() {
   return (
     <>
-      <Breadcrumbs items={[{ name: "Contact", href: "/contact" }]} />
+      <Breadcrumbs items={[{ name: "Contact", href: "/contact" }]} share={false} />
       <AskBanner />
       <section className="section" style={{ paddingTop: 40 }}>
         <div className="wrap split" style={{ alignItems: "start" }}>

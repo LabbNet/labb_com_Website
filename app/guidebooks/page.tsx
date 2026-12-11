@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { GuidebookPicker } from "@/components/GuidebookPicker";
 import { currentMember } from "@/lib/auth";
+import { ShareBar } from "@/components/ShareBar";
+import { absoluteUrl } from "@/lib/site";
 import { GUIDEBOOKS, GUIDEBOOKS_LIVE, LATEST_NOTE } from "@/lib/guidebooks";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,7 @@ export default async function Guidebooks() {
         <span className="eyebrow">Labb Guidebooks</span>
         <h1>Free guidebooks for clinics and employers</h1>
         <p className="lede">Practical training guides on drug testing law, policy, collection, background screening and costs, written by people who have run testing programs since 1997. Tell us who you are, pick your guidebooks, and we&apos;ll email you a link to read them on labb.com.</p>
+        <ShareBar url={absoluteUrl("/guidebooks")} title="Free drug testing guidebooks from Labb" className="share-inline" />
         <div className="gb-latest"><strong>Always the current edition.</strong> {LATEST_NOTE}</div>
         <GuidebookPicker books={GUIDEBOOKS.map(({ slug, title, blurb, cover, for: f }) => ({ slug, title, blurb, cover, for: f }))} note={LATEST_NOTE} />
       </div>

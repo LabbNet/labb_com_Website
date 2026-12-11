@@ -17,7 +17,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   const kit = sp.kit?.replace(/[^A-Za-z0-9: ]/g, "").slice(0, 12);
   return (
     <>
-      <Breadcrumbs items={[{ name: "Get a quote", href: "/get-a-quote" }]} />
+      <Breadcrumbs items={[{ name: "Get a quote", href: "/get-a-quote" }]} share={false} />
       <section className="hero form-hero">
         <div className="wrap">
           <div>

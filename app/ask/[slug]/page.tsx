@@ -35,7 +35,7 @@ export default async function AskAnswer({ params, searchParams }: { params: Prom
     <>
       <section className="section" style={{ paddingTop: 28 }}>
         <div className="wrap" style={{ maxWidth: 860 }}>
-          <Breadcrumbs items={[{ name: "Ask Labb", href: "/ask" }, { name: q.question.slice(0, 60), href: `/ask/${q.slug}` }]} />
+          <Breadcrumbs items={[{ name: "Ask Labb", href: "/ask" }, { name: q.question.slice(0, 60), href: `/ask/${q.slug}` }]} shareTitle={q.question} />
           {asked && <p className="form-ok" role="status">We&apos;ve answered a question like yours before. Here&apos;s the answer from the Labb team.</p>}
           <span className="eyebrow">Ask Labb</span>
           <h1 style={{ fontSize: "clamp(1.7rem, 3.4vw, 2.4rem)", margin: "8px 0 18px" }}>{q.question}</h1>

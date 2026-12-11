@@ -17,7 +17,7 @@ export function LegalDoc({ file, title, eyebrow, updated, crumbs, intro }: {
   });
   return (
     <>
-      <Breadcrumbs items={crumbs} />
+      <Breadcrumbs items={crumbs} share={false} />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="prose wrap legal-doc">
           {eyebrow && <p className="eyebrow">{eyebrow}</p>}

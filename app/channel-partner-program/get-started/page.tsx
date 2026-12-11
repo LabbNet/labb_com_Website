@@ -27,7 +27,7 @@ export default function CppGetStarted() {
         title="Apply to join the CPP."
         lede="Fill out the application and we'll take it from there. Applying doesn't commit you to anything."
       />
-      <Breadcrumbs items={[{ name: "Partner program", href: "/channel-partner-program" }, { name: "Get started", href: "/channel-partner-program/get-started" }]} />
+      <Breadcrumbs items={[{ name: "Partner program", href: "/channel-partner-program" }, { name: "Get started", href: "/channel-partner-program/get-started" }]} share={false} />
       <CppNav current="/channel-partner-program/get-started" />
 
       <section className="section" id="apply">

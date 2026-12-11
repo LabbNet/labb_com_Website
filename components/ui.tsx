@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ConnectButton } from "@/components/visual/ConnectDrawer";
 import { absoluteUrl } from "@/lib/site";
+import { ShareBar } from "@/components/ShareBar";
 import { badgeLabel, type Kit } from "@/lib/kits";
 
 export function LabbHR() {
@@ -16,21 +17,26 @@ export function JsonLd({ data }: { data: object | object[] }) {
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
 }
 
-export function Breadcrumbs({ items }: { items: { name: string; href: string }[] }) {
+// Breadcrumb trail, with a Share bar for the page on the right. Pass share={false} on forms and legal pages.
+export function Breadcrumbs({ items, share = true, shareTitle }: { items: { name: string; href: string }[]; share?: boolean; shareTitle?: string }) {
   const all = [{ name: "Home", href: "/" }, ...items];
+  const here = all[all.length - 1];
   return (
     <>
-      <nav className="crumbs wrap" aria-label="Breadcrumb">
-        <ol>
-          {all.map((c, i) =>
-            i === all.length - 1 ? (
-              <li key={c.href} aria-current="page">{c.name}</li>
-            ) : (
-              <li key={c.href}><Link href={c.href}>{c.name}</Link></li>
-            ),
-          )}
-        </ol>
-      </nav>
+      <div className="crumbs-row wrap">
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <ol>
+            {all.map((c, i) =>
+              i === all.length - 1 ? (
+                <li key={c.href} aria-current="page">{c.name}</li>
+              ) : (
+                <li key={c.href}><Link href={c.href}>{c.name}</Link></li>
+              ),
+            )}
+          </ol>
+        </nav>
+        {share && <ShareBar url={absoluteUrl(here.href)} title={shareTitle ?? `${here.name} | Labb`} />}
+      </div>
       <JsonLd
         data={{
           "@context": "https://schema.org",

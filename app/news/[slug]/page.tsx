@@ -43,7 +43,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
   return (
     <>
-      <Breadcrumbs items={[{ name: "News", href: "/news" }, { name: a.title.length > 48 ? `${a.title.slice(0, 46)}...` : a.title, href: `/news/${a.slug}` }]} />
+      <Breadcrumbs items={[{ name: "News", href: "/news" }, { name: a.title.length > 48 ? `${a.title.slice(0, 46)}...` : a.title, href: `/news/${a.slug}` }]} shareTitle={a.title} />
       <article className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <header className="prose" style={{ marginBottom: 32 }}>
