@@ -1,5 +1,5 @@
 import { cppEmail, absoluteUrl } from "@/lib/site";
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
@@ -13,7 +13,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(req: Request) {
   const back = "/members/shelf-life#request";
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members/shelf-life");
   if (!m.shelf_life_tracker && m.role !== "admin") return go(req, "/members");
   if (!(await sameOrigin())) return go(req, back);

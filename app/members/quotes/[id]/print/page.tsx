@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/PrintButton";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { quotesFor } from "@/lib/quotes";
 
@@ -14,7 +14,7 @@ const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currenc
 // Printable copy of a member's quote. The member prints or saves it as a PDF; the site never sends it to the client.
 export default async function PrintQuote({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const m = (await currentMember())!;
+  const m = (await currentAccount())!;
   if (!/^\d+$/.test(id)) notFound();
   const q = (await quotesFor({ memberId: m.id })).find((x) => x.id === id);
   if (!q) notFound();

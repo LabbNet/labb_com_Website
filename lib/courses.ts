@@ -62,8 +62,10 @@ export async function getCourse(slug: string): Promise<Course | null> {
 
 // Price for a buyer: active CPP members get the course's CPP discount (unless it's included free for them).
 export async function isActiveCpp(m: Member | null) {
-  if (!m || m.role !== "member") return false;
-  const [row] = await sql()<{ cpp_status: string | null }[]>`select cpp_status from members where id = ${m.id}`;
+  if (!m || (m.role !== "member" && m.role !== "rep")) return false;
+  // A sales rep gets their CPP account's status.
+  const [row] = await sql()<{ cpp_status: string | null }[]>`
+    select a.cpp_status from members u join members a on a.id = coalesce(u.parent_member_id, u.id) where u.id = ${m.id} and a.role = 'member'`;
   return row?.cpp_status === "active";
 }
 // Free for CPP members: included, or a 100% discount.
@@ -105,8 +107,7 @@ export async function courseAccess(m: Member, c: Course): Promise<Enrollment | n
   const db = sql();
   const [e] = await db<Enrollment[]>`select * from course_enrollments where member_id = ${m.id} and course = ${c.slug}`;
   if (e) return e;
-  const [row] = await db<{ cpp_status: string | null }[]>`select cpp_status from members where id = ${m.id}`;
-  const cpp = m.role === "member" && row?.cpp_status === "active";
+  const cpp = await isActiveCpp(m);
   if ((cpp && (c.cppIncluded || c.cppDiscountPct >= 100) && c.status === "live") || m.role === "admin") {
     const [n] = await db<Enrollment[]>`
       insert into course_enrollments (member_id, course, source) values (${m.id}, ${c.slug}, ${m.role === "admin" ? "admin" : "cpp"})

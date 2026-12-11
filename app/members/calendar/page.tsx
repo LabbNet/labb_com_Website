@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Flash } from "@/components/AdminBar";
 import { CopyLink } from "@/components/CopyLink";
 import { fmtDate, readFlash } from "@/lib/admin";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import { DAYS, fmtWhen, hoursFor, minToClock, slugify } from "@/lib/meetings";
@@ -16,7 +16,7 @@ const TIMES = Array.from({ length: 33 }, (_, i) => 360 + i * 30); // 6:00 AM to 
 // A CPP member's meeting hours, calendar link and booking page. Prospects book video calls with them
 // from their booking page or from a "Send discovery call link" email on one of their leads.
 export default async function MemberCalendar() {
-  const m = (await currentMember())!;
+  const m = (await currentAccount())!;
   const db = sql();
   const [hours, [cal], upcoming, flash] = await Promise.all([
     hoursFor(m.id),

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Flash } from "@/components/AdminBar";
 import { QuoteList } from "@/components/QuoteList";
 import { readFlash } from "@/lib/admin";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { quotesFor, QUOTE_STATUSES } from "@/lib/quotes";
 import { leadName, type LeadRow } from "@/lib/leads";
@@ -17,7 +17,7 @@ const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currenc
 
 // Every quote this CPP member has recorded, across all leads.
 export default async function MemberQuotes() {
-  const m = (await currentMember())!;
+  const m = (await currentAccount())!;
   const db = sql();
   const [quotes, flash, sent, myLeads, [me]] = await Promise.all([
     quotesFor({ memberId: m.id }), readFlash(),

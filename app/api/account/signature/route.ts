@@ -30,7 +30,7 @@ async function cleanSignature(buf: Buffer) {
 // Save (or remove) the signature an admin or CPP member uses to countersign agreements when a client signs.
 export async function POST(req: Request) {
   const m = await currentMember();
-  if (!m || (m.role !== "admin" && m.role !== "member")) return go(req, "/login");
+  if (!m || (m.role !== "admin" && m.role !== "member" && m.role !== "rep")) return go(req, "/login");
   const fd = await req.formData();
   const back = field(fd, "back", 80).startsWith("/admin") && m.role === "admin" ? "/admin/signature" : "/members/account#signature";
   if (!(await sameOrigin())) return go(req, back);

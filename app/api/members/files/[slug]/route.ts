@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { go } from "@/lib/http";
 import { memberFile } from "@/lib/memberFiles";
 import { sql } from "@/lib/db";
@@ -8,7 +8,7 @@ import { STAMPED, stampPartner } from "@/lib/brochureStamp";
 
 // Serves a member-only PDF to signed-in CPP members. The files are not in /public.
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members");
   const { slug } = await params;
   const f = memberFile(slug);

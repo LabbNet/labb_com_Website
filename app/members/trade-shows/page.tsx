@@ -1,14 +1,14 @@
 import { site } from "@/lib/site";
 import { Flash } from "@/components/AdminBar";
 import { readFlash } from "@/lib/admin";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { showDates, TS_COLUMNS, TS_LIMIT_NOTE, tsStatusLabel, type TsRow, TS_BROCHURES, BROCHURE_LIMIT, brochureSummary } from "@/lib/tradeShows";
 
 export const dynamic = "force-dynamic";
 
 export default async function TradeShows() {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return null; // layout redirects to sign in
   const [rows, flash] = await Promise.all([
     sql().unsafe(`select ${TS_COLUMNS} from trade_show_requests where member_id = $1 order by created_at desc`, [m.id]) as unknown as Promise<TsRow[]>,

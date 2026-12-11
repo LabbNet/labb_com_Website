@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { Flash } from "@/components/AdminBar";
 import { fmtDate, readFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
@@ -19,7 +19,7 @@ const STATUS_HELP: [string, string][] = [
 ];
 
 export default async function ShelfLife({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return null; // layout redirects to sign in
   if (!m.shelf_life_tracker && m.role !== "admin") notFound();
 

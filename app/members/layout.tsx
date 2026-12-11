@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { dbConfigured } from "@/lib/db";
 import { MemberNav } from "@/components/MemberNav";
 
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function MembersLayout({ children }: { children: React.ReactNode }) {
   if (!dbConfigured) redirect("/login?error=unavailable");
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) redirect("/login?next=/members");
   if (m.role === "learner") redirect("/learn");
   if (m.role === "reader") redirect("/reads");
@@ -22,7 +22,7 @@ export default async function MembersLayout({ children }: { children: React.Reac
             <div>
               <span className="eyebrow">CPP member area</span>
               <strong>{m.clinic || m.name}</strong>
-              {m.clinic && <span className="muted"> · {m.name}</span>}
+              {m.rep ? <span className="muted"> · {m.rep.name} (sales rep)</span> : m.clinic && <span className="muted"> · {m.name}</span>}
             </div>
             <div className="ab-util">
               <Link href="/members/account">My account</Link>

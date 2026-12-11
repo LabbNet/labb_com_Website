@@ -11,6 +11,7 @@ const TABS = [
   { href: "/members/calendar", label: "Calendar", d: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" },
   { href: "/members/quotes", label: "Quotes", d: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M9 13h6M9 17h6" },
   { href: "/members/trade-shows", label: "Trade shows", d: "M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6" },
+  { href: "/members/reps", label: "Sales reps", d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6" },
 ];
 
 // Shown only to members Labb has switched it on for (Admin > CPP member > Shelf-Life Tracker).

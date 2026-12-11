@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
 import { DeleteCppAccount } from "@/components/DeleteCppAccount";
+import { MergeCppAccount } from "@/components/MergeCppAccount";
+import { listReps } from "@/lib/cppReps";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { activeTemplate } from "@/lib/contracts";
@@ -34,6 +36,10 @@ const EVENT_LABEL: Record<string, string> = {
   cpp_fee_status: "CPP fee status changed",
   shelf_life_on: "Shelf-Life Tracker turned on",
   shelf_life_off: "Shelf-Life Tracker turned off",
+  rep_added: "Sales rep added",
+  rep_removed: "Sales rep removed",
+  rep_disabled: "Sales rep login turned off",
+  merged: "Account merged in",
 };
 
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -44,7 +50,7 @@ type Row = {
   id: string; name: string; email: string; username: string; clinic: string | null; phone: string | null;
   city: string | null; state: string | null; role: string; status: string; created_at: Date; last_login_at: Date | null;
   cpp_start_date: string | null; cpp_status: "prospect" | "active" | "inactive"; cpp_status_changed_at: Date | null; legal_name: string | null;
-  shelf_life_tracker: boolean; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_fee_as_of: string | null;
+  shelf_life_tracker: boolean; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_fee_as_of: string | null; parent_member_id: string | null;
 };
 
 export default async function AdminMember({ params }: { params: Promise<{ id: string }> }) {
@@ -55,9 +61,15 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
   const [m] = await db<Row[]>`
     select id, name, email, username, clinic, phone, city, state, role, status, created_at, last_login_at,
       to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date, cpp_status, cpp_status_changed_at, legal_name, shelf_life_tracker,
-      cpp_fee_status, cpp_fee_note, to_char(cpp_fee_as_of, 'Mon FMDD, YYYY') as cpp_fee_as_of
+      cpp_fee_status, cpp_fee_note, to_char(cpp_fee_as_of, 'Mon FMDD, YYYY') as cpp_fee_as_of, parent_member_id
     from members where id = ${id}`;
   if (!m || m.role === "reader" || m.role === "admin") notFound(); // admin users are managed in Settings -> Admin users
+  if (m.role === "rep" && m.parent_member_id) redirect(`/admin/members/${m.parent_member_id}`); // reps are managed on their CPP account
+  const [reps, others] = await Promise.all([
+    listReps(m.id),
+    db<{ id: string; name: string; email: string; clinic: string | null }[]>`
+      select id, name, email, clinic from members where role = 'member' and id <> ${m.id} order by lower(coalesce(clinic, name))`,
+  ]);
   const [contracts, events, flash, template, requests] = await Promise.all([
     db<{ id: string; filename: string; size_bytes: number; note: string | null; uploaded_at: Date; by_name: string | null; external_url: string | null }[]>`
       select c.id, c.filename, c.size_bytes, c.note, c.uploaded_at, u.name as by_name, c.external_url
@@ -274,6 +286,34 @@ export default async function AdminMember({ params }: { params: Promise<{ id: st
                 <button className={m.shelf_life_tracker ? "btn btn-outline-dark" : "btn btn-primary"} type="submit">{m.shelf_life_tracker ? "Turn off" : "Turn on"}</button>
               </form>
             </div>
+          </div>
+
+          <div className="hero-card" style={{ marginTop: 28 }}>
+            <h2 className="form-title" style={{ marginBottom: 4 }}>Sales reps</h2>
+            <p className="form-sub">Reps the member added from their member area. Each is a $20/month Stripe subscription. Removing a rep cancels the subscription and deletes their login.</p>
+            <ul className="contract-list">
+              {reps.map((r) => (
+                <li key={r.id}>
+                  <div>
+                    <strong>{r.name}</strong> · {r.email} · {r.username}
+                    <span className="sub">Added {fmtDate(r.created_at)} · {r.status === "invited" ? "Login not set up" : r.status === "disabled" ? "Login off (subscription ended)" : r.last_login_at ? `Last signed in ${fmtDate(r.last_login_at)}` : "Active"}{r.rep_stripe_subscription ? ` · Stripe ${r.rep_stripe_subscription}` : " · No Stripe subscription"}</span>
+                  </div>
+                  <form action="/api/admin/members/cpp" method="post">
+                    <input type="hidden" name="id" value={m.id} />
+                    <input type="hidden" name="action" value="remove-rep" />
+                    <input type="hidden" name="rep" value={r.id} />
+                    <button type="submit" className="linkish danger">Remove</button>
+                  </form>
+                </li>
+              ))}
+              {!reps.length && <li className="muted">No sales reps.</li>}
+            </ul>
+          </div>
+
+          <div className="hero-card" style={{ marginTop: 28 }}>
+            <h2 className="form-title" style={{ marginBottom: 4 }}>Merge accounts</h2>
+            <p className="form-sub">Merge another CPP account into this one. This account stays; the other account&apos;s records move here and its login is deleted.</p>
+            <MergeCppAccount id={m.id} name={m.clinic || m.name} options={others.map((o) => ({ id: o.id, label: `${o.clinic ? `${o.clinic} · ` : ""}${o.name} (${o.email})` }))} />
           </div>
 
           <div className="hero-card" style={{ marginTop: 28 }}>

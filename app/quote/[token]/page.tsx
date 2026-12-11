@@ -4,7 +4,7 @@ import { QuoteFrame } from "@/components/QuoteFrame";
 import { QuoteOrder } from "@/components/QuoteOrder";
 import { QuoteBilling } from "@/components/QuoteBilling";
 import { SignaturePad } from "@/components/SignaturePad";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
 import { drugsFor, termChoice, getQuoteByToken, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
@@ -21,7 +21,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const data = await getQuoteByToken(token);
   if (!data) notFound();
   const { q, items, lead, rep } = data;
-  const me = await currentMember();
+  const me = await currentAccount();
   const owner = !!q.member_id && me?.id === q.member_id;
   const staff = me?.role === "admin" || owner;
   if (q.status === "draft" && !staff) notFound();

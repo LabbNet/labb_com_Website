@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { budget } from "@/lib/cppBudget";
 import { Alert } from "@/components/AuthCard";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { publishedKits } from "@/lib/kits";
 import { library } from "@/lib/resources";
 import { cppEmail, site } from "@/lib/site";
@@ -40,7 +40,7 @@ function DocTile({ title, url, tag }: { title: string; url: string; tag?: string
 
 export default async function MembersHome({ searchParams }: { searchParams: Promise<{ welcome?: string; reset?: string }> }) {
   const { welcome, reset } = await searchParams;
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return null; // layout redirects to sign in
   const [[row], flash, bud] = await Promise.all([sql()<{ marketing_contact: string | null }[]>`select marketing_contact from members where id = ${m.id}`, readFlash(), budget()]);
   const usd = (c: number) => `$${(c / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;

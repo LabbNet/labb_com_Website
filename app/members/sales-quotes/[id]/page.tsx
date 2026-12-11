@@ -6,7 +6,7 @@ import { Flash } from "@/components/AdminBar";
 import { MemberQuoteLines } from "@/components/MemberQuoteLines";
 import { QuoteEmailCard } from "@/components/QuoteEmailCard";
 import { readFlash } from "@/lib/admin";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // A CPP member's quote for their client: prices, quantities, payment terms, send.
 export default async function MemberSalesQuote({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const m = (await currentMember())!;
+  const m = (await currentAccount())!;
   const [own] = await sql()<{ id: string }[]>`select id::text from sales_quotes where id = ${/^\d+$/.test(id) ? id : "0"} and member_id = ${m.id}`;
   if (!own) notFound();
   await syncCatalogLines(id);

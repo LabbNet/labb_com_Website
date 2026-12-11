@@ -1,4 +1,4 @@
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
@@ -7,7 +7,7 @@ import { isMemberSlug, slugify } from "@/lib/meetings";
 
 // A CPP member saves their meeting hours, calendar link and booking page address.
 export async function POST(req: Request) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members/calendar");
   if (!(await sameOrigin())) return go(req, "/members/calendar");
   const back = "/members/calendar";

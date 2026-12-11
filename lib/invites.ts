@@ -24,6 +24,25 @@ export async function sendInvite(m: { id: string; email: string; name: string; u
     );
     return { link, sent };
   }
+  if (m.role === "rep") {
+    // courseTitle carries the CPP account's name for a sales rep invite.
+    const account = courseTitle || "a Labb CPP member";
+    const sent = await sendMail(
+      m.email,
+      "Your Labb CPP sales rep account",
+      emailLayout(
+        "Your Labb sales rep account is ready",
+        `<p>Hi ${esc(m.name.split(" ")[0])},</p>
+         <p>${esc(account)} added you as a sales rep on their Labb Channel Partner Program account. Your login gives you the same CPP member area they use: resources, pricing, leads, quotes and certifications.</p>
+         <p>Your username is <strong>${esc(m.username)}</strong>. Use the button below to choose your password. The link works once and expires in 7 days.</p>
+         <p>Questions? Reply to this email or write to <a href="mailto:${cppEmail}">${cppEmail}</a>.</p>`,
+        { href: link, label: "Set up my account" },
+      ),
+      `${account} added you as a sales rep on their Labb Channel Partner Program account.\nYour username is ${m.username}.\nSet your password here (expires in 7 days): ${link}\nQuestions? Email ${cppEmail}.`,
+      { replyTo: cppEmail },
+    );
+    return { link, sent };
+  }
   if (m.role === "learner") {
     const sent = await sendMail(
       m.email,

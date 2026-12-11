@@ -188,16 +188,40 @@ export async function POST(req: Request) {
       await flash("Choose why the member is being removed before sending a notice.", "error");
       return go(req, back);
     }
+    // Stop billing for this account's sales reps before their logins are deleted with the account.
+    const { cancelAllRepSubscriptions } = await import("@/lib/cppReps");
+    const repCount = await cancelAllRepSubscriptions(t.id).catch((e) => { console.error("[cpp] rep cancel", e); return 0; });
     let sent = false;
     if (notify) sent = await sendCppRemovalNotice(t.email, t.name, reason as "no-contract" | "non-payment" | "both").catch(() => false);
     await db`delete from members where id = ${t.id} and role = 'member'`;
     console.log(`[cpp] ${admin.name} deleted CPP account ${t.email} (notice: ${notify ? (sent ? `sent, ${reason}` : "failed") : "none"})`);
     await flash(
-      `Deleted ${t.name}'s CPP account (${t.email}).` +
+      `Deleted ${t.name}'s CPP account (${t.email}).` + (repCount ? ` Its ${repCount} sales rep${repCount === 1 ? "" : "s"} were removed and their Stripe subscriptions canceled.` : "") +
         (notify ? (sent ? " The removal notice was emailed." : " The removal notice did not send. Check the mail settings.") : " No email was sent."),
       notify && !sent ? "error" : "ok",
     );
     return go(req, "/admin/members");
+  }
+
+  // Remove a sales rep (cancels their $20/month Stripe subscription and deletes the login).
+  if (action === "remove-rep") {
+    const { removeRep } = await import("@/lib/cppReps");
+    const r = await removeRep(m.id, field(fd, "rep", 40), admin.id);
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else await flash(`Removed sales rep ${r.name} and canceled their $20/month subscription.`);
+    return go(req, back);
+  }
+
+  // Merge another CPP account into this one; the other account's login is deleted.
+  if (action === "merge") {
+    const { mergeCppAccounts } = await import("@/lib/cppMerge");
+    const r = await mergeCppAccounts(m.id, field(fd, "from", 40), admin.id).catch((e) => {
+      console.error("[cpp] merge failed", e);
+      return { error: "The merge failed and nothing was changed. Try again." };
+    });
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else if ("from" in r && r.from) await flash(`Merged ${r.from.clinic || r.from.name} (${r.from.email}) into this account. Its login was deleted.`);
+    return go(req, back);
   }
 
   if (action === "delete-contract") {

@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const cardPay = q.payment_mode === "labb-card" && stripeEnabled;
   const biller = q.payment_mode === "partner" ? rep?.clinic || rep?.name || "your Labb partner" : q.member_id ? "Labb" : "your Labb rep";
   const action = field(fd, "action", 20);
-  const me = await currentMember();
+  const me = await currentAccount();
   const staff = me?.role === "admin" || (!!q.member_id && me?.id === q.member_id);
   const expired = new Date(q.expires_on) < new Date(new Date().toISOString().slice(0, 10));
 

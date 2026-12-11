@@ -1,6 +1,6 @@
 import { site } from "@/lib/site";
 import { cppEmail } from "@/lib/site";
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
@@ -13,7 +13,7 @@ import { showDates, TS_BROCHURES, BROCHURE_LIMIT, brochureSummary, type Brochure
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(req: Request) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members/trade-shows");
   if (!(await sameOrigin())) return go(req, "/members/trade-shows");
   const fd = await req.formData();

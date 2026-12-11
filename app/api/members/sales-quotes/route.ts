@@ -1,4 +1,4 @@
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
@@ -10,7 +10,7 @@ import {
 
 // CPP members build, price and send quotes to their own clients. Only quotes they own, for leads assigned to them.
 export async function POST(req: Request) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members/quotes");
   if (!(await sameOrigin())) return go(req, "/members/quotes");
   const fd = await req.formData();

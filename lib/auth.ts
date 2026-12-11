@@ -20,10 +20,11 @@ export type Member = {
   city: string | null;
   state: string | null;
   postal_code: string | null;
-  role: "member" | "admin" | "learner" | "reader";
+  role: "member" | "admin" | "learner" | "reader" | "rep";
   status: "invited" | "active" | "disabled";
   session_version: number;
   shelf_life_tracker?: boolean;
+  parent_member_id?: string | null;
   created_at: Date;
   last_login_at: Date | null;
 };
@@ -107,6 +108,18 @@ export async function currentMember(): Promise<Member | null> {
   const m = rows[0];
   if (!m || m.status !== "active" || m.session_version !== access.sv) return null;
   return m;
+}
+
+// The CPP account for the member area. A sales rep (role 'rep') works inside the account they belong to,
+// so they get that account's record (same data and access as the member) plus who they are in "rep".
+export type Account = Member & { rep?: { id: string; name: string; email: string } };
+export async function currentAccount(): Promise<Account | null> {
+  const m = await currentMember();
+  if (!m || m.role !== "rep") return m;
+  if (!m.parent_member_id) return null;
+  const [p] = await sql()<Member[]>`select * from members where id = ${m.parent_member_id} and role = 'member'`;
+  if (!p || p.status === "disabled") return null;
+  return { ...p, rep: { id: m.id, name: m.name, email: m.email } };
 }
 
 // ---- Login rate limiting (per instance) ----

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Flash } from "@/components/AdminBar";
 import { fmtDate, readFlash } from "@/lib/admin";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import { fmtWhen } from "@/lib/meetings";
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 // Leads Labb has passed to this CPP member. Partners can update status and add notes; Labb sees every change.
 export default async function MemberLeads() {
-  const m = (await currentMember())!; // layout guarantees a signed-in member
+  const m = (await currentAccount())!; // layout guarantees a signed-in member
   const [rows, flash] = await Promise.all([
     sql()<LeadRow[]>`select * from leads where partner_id = ${m.id} and owner = 'partner' and not archived order by passed_at desc nulls last, created_at desc`,
     readFlash(),

@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 import { itemImage } from "@/lib/supplies";
-import { currentMember } from "@/lib/auth";
+import { currentAccount } from "@/lib/auth";
 import { fmtDate } from "@/lib/admin";
 import { money, PRICE_CATEGORIES, productImage, productKit, productLink, WALK_IN_SHARE, type PriceItem } from "@/lib/cppPricing";
 import { cppEmail, site } from "@/lib/site";
@@ -10,7 +10,7 @@ import { backgroundPrices, BG_CATEGORIES, cppBackgroundCents } from "@/lib/backg
 export const dynamic = "force-dynamic";
 
 export default async function MemberPricing({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return null; // layout redirects to sign in
   const tab = (await searchParams).tab === "background" ? "background" : "drug";
   return (

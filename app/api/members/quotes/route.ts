@@ -1,4 +1,4 @@
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
@@ -13,7 +13,7 @@ const money = (c: number) => (c / 100).toLocaleString("en-US", { style: "currenc
 
 // CPP members record quotes for leads Labb passed them. Stored for tracking and price analytics; never sent to the client.
 export async function POST(req: Request) {
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members/leads");
   if (!(await sameOrigin())) return go(req, "/members/leads");
   const fd = await req.formData();

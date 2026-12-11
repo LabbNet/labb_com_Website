@@ -1,4 +1,4 @@
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { go } from "@/lib/http";
@@ -6,7 +6,7 @@ import { go } from "@/lib/http";
 // Saves the contact block a CPP member wants printed on downloaded brochures and booklets.
 export async function POST(req: Request) {
   const back = "/members#your-details";
-  const m = await currentMember();
+  const m = await currentAccount();
   if (!m) return go(req, "/login?next=/members");
   if (!(await sameOrigin())) return go(req, back);
   const fd = await req.formData();
