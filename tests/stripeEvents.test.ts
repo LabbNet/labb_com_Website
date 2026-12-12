@@ -23,10 +23,10 @@ const invoice = (inv: Record<string, unknown>, type = "invoice.paid") => ({ type
 
 describe("labbOwnsEvent", () => {
   it("lists labb.com's kinds", () => {
-    expect([...LABB_KINDS]).toEqual(["sales-quote", "lead-to-client", "course", "quick-test", "certification"]);
+    expect([...LABB_KINDS]).toEqual(["sales-quote", "lead-to-client", "course", "quick-test", "certification", "cpp-billing"]);
   });
 
-  it.each(["sales-quote", "lead-to-client", "course", "quick-test", "certification"])("owns a session of kind %s", (kind) => {
+  it.each(["sales-quote", "lead-to-client", "course", "quick-test", "certification", "cpp-billing"])("owns a session of kind %s", (kind) => {
     expect(labbOwnsEvent(session({ kind }))).toBe(true);
     expect(labbOwnsEvent(session({ kind }, "checkout.session.async_payment_succeeded"))).toBe(true);
   });
@@ -48,6 +48,13 @@ describe("labbOwnsEvent", () => {
   it("owns a subscription event of kind sales-quote or without a kind", () => {
     expect(labbOwnsEvent({ type: "customer.subscription.updated", data: { object: { id: "sub_1", metadata: { kind: "sales-quote" } } } })).toBe(true);
     expect(labbOwnsEvent({ type: "customer.subscription.deleted", data: { object: { id: "sub_1", metadata: {} } } })).toBe(true);
+  });
+
+  it("owns CPP billing subscription events (rebase onto CPP billing, 2026-12-12)", () => {
+    const sub = (metadata: Record<string, string>, type: string) => ({ type, data: { object: { id: "sub_1", object: "subscription", status: "active", metadata } } });
+    expect(labbOwnsEvent(sub({ kind: "cpp-billing", accountId: "a1" }, "customer.subscription.updated"))).toBe(true);
+    expect(labbOwnsEvent(sub({ kind: "cpp-billing", accountId: "a1" }, "customer.subscription.deleted"))).toBe(true);
+    expect(labbOwnsEvent(sub({ kind: "freddy-subscription" }, "customer.subscription.updated"))).toBe(false);
   });
 
   it("ignores the billing system's card-update session", () => {
