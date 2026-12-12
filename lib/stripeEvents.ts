@@ -1,8 +1,8 @@
 // labb.com shares its Stripe account with Labb's billing system, so the webhook sees events it didn't
 // create. It acts only on its own: sessions carrying one of its metadata kinds (or the legacy certification
-// shape), and invoices and subscriptions of its sales-quote subscriptions. Everything else is ignored.
+// shape), invoices and subscriptions of its sales-quote subscriptions, and CPP billing subscriptions. Everything else is ignored.
 
-export const LABB_KINDS = ["sales-quote", "lead-to-client", "course", "quick-test", "certification"] as const;
+export const LABB_KINDS = ["sales-quote", "lead-to-client", "course", "quick-test", "certification", "cpp-billing"] as const;
 
 type Meta = Record<string, unknown> | null | undefined;
 const asObj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
@@ -32,7 +32,8 @@ export function labbOwnsEvent(event: { type: string; data: { object: unknown } }
   }
   if (event.type.startsWith("customer.subscription.")) {
     const kind = kindOf(metaOf(o));
-    return kind === null || kind === "sales-quote";
+    // CPP billing (lib/cppBilling.ts) keeps its account in step with these.
+    return kind === null || kind === "sales-quote" || kind === "cpp-billing";
   }
   return false;
 }
