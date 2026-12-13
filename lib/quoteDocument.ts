@@ -142,8 +142,9 @@ export function renderQuoteV2(q: Q, allItems: QuoteItem[], lead: LeadRow, rep: R
   const showMsrp = cpp && items.some((i) => discountOf(i) > 0);
 
   const sw = items.filter((i) => docSectionOf(i) === "software");
-  // Kits with no boxes stay off the document (the client can still add boxes in the order form under the quote).
-  const kits = items.filter((i) => docSectionOf(i) === "kits" && i.qty > 0);
+  // Every kit on the quote is listed with its price, the same kits the client can order under the quote,
+  // including ones with no boxes chosen yet.
+  const kits = items.filter((i) => docSectionOf(i) === "kits");
   const svc = items.filter((i) => docSectionOf(i) === "services");
   const hasContracts = contracts.length > 0;
 
@@ -180,7 +181,7 @@ ${contactLine ? `<div class="si">${icon("person")}<div><b>${cpp ? "Your partner 
   const guide = prospect === "clinic" ? "The Clinic Owners Guidebook, a complete drug testing manual updated every quarter." : prospect === "employer" ? "Free industry guidebooks for employers: construction, manufacturing, logistics and more." : "Free guidebooks on drug testing, written for the people who run testing programs.";
   const training = `<div class="card"><h3>Training</h3><div class="trh"><p>Labb training is written guidebooks (PDF), each paired with an online certification exam. There are no videos to sit through, so your team learns at its own pace.</p><img src="/img/${prospect === "clinic" ? "clinic-owners" : "employers"}-drug-testing-guidebook.webp" alt="Labb guidebook cover"></div>
 <ul class="plus"><li>Every chapter ends with an exam. About 85% passes and opens the next chapter.</li><li>Progress saves to each learner's Labb account, so they can stop and pick up on any device.</li><li>${guide}</li></ul></div>`;
-  const series = new Set(kits.map((i) => kitFor(i.sku) ?? kitFor(i.name)).filter(Boolean).map((k) => k!.series));
+  const series = new Set(kits.filter((i) => i.qty > 0).map((i) => kitFor(i.sku) ?? kitFor(i.name)).filter(Boolean).map((k) => k!.series));
   const certs: string[][] = [["Collectors", `${platName} software`, platform === "hr" ? "Sales, marketing, contracting and accounting tools, plus every Labb Station workflow." : "Setting up a test, guided collection, reading the device and sending non-negatives to the lab.", "Included"]];
   if (series.has("UA Series")) certs.push(["Collectors", "UA Series urine cups", "Cup collection, temperature and validity checks, reading each side, and lab confirmation.", "Included"]);
   if (series.has("OR Series")) certs.push(["Collectors", "OR Series oral fluid (eTest Swab)", "Observed oral fluid collection, saturation and reading the device.", "Included"]);
@@ -240,7 +241,7 @@ ${contactLine ? `<div class="si">${icon("person")}<div><b>${cpp ? "Your partner 
     const drugs = kit ? kit.drugs.map((d) => `<abbr title="${esc(d.name)}">${esc(d.code)}</abbr> ${esc(d.cutoff.replace(/\s*ng\/mL/i, ""))}`).join(", ") : "";
     const img = kit?.image ? `<span class="kc"><img src="${esc(kit.image)}" alt="${esc(kit.code)} kit"></span>` : "";
     const desc = shownDescription(i).replace(/\s*Includes lab confirmation and MRO review\.?\s*/i, " ").replace(/\s*Sold 25 per box\.?\s*/i, " ").trim();
-    return `<tr><td><div class="kit">${img}<div>${esc(i.name)}${desc ? `<span class="d">${esc(desc)}</span>` : ""}${drugs ? `<p class="drs"><span>Drugs and cutoffs (ng/mL):</span> ${drugs}</p>` : ""}<p class="fp">Includes lab confirmation of non-negative results and MRO review, up to a 5% positive rate.</p></div></div></td>${priceCells(i, "per test")}<td class="num">${i.qty.toLocaleString()}<span class="d">${(i.qty * KIT_BOX).toLocaleString()} tests</span></td><td class="num">${money(total)}</td></tr>`;
+    return `<tr><td><div class="kit">${img}<div>${esc(i.name)}${desc ? `<span class="d">${esc(desc)}</span>` : ""}${drugs ? `<p class="drs"><span>Drugs and cutoffs (ng/mL):</span> ${drugs}</p>` : ""}<p class="fp">Includes lab confirmation of non-negative results and MRO review, up to a 5% positive rate.</p></div></div></td>${priceCells(i, "per test")}<td class="num">${i.qty ? `${i.qty.toLocaleString()}<span class="d">${(i.qty * KIT_BOX).toLocaleString()} tests</span>` : `<span class="d">Optional</span>`}</td><td class="num">${i.qty ? money(total) : ""}</td></tr>`;
   }).join("")).join("");
   const shipRow = t.boxes ? `<tr><td colspan="${cols - 1}">Shipping<span class="d">${t.boxes} ${t.boxes === 1 ? "box" : "boxes"} at ${money(shipRate(q))}</span></td><td class="num">${money(t.shipping)}</td></tr>` : "";
   const kitTable = kits.length
