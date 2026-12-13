@@ -41,13 +41,15 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow, now: Date = new Dat
 }
 
 // ---- Scheduled sender ----
-// Due: scheduled and its start date (ET) has come, or a failed handover whose next retry time has passed.
+// Due: scheduled (the card is saved; the handover runs at signing, LC-32, whatever the start date), or a
+// failed handover whose next retry time has passed. The body carries the chosen start date; the billing
+// system holds the first bill and first order until then.
 // Every time check uses the caller's `now`, so the rule is the same in tests and on the server.
 const STALE_CLAIM = "15 minutes";
 
 type Db = ReturnType<typeof sql>;
 const dueWhere = (db: Db, now: Date) => db`flow = 'lead-to-client' and (
-    (status = 'scheduled' and start_date <= ${todayEt(now)}::date)
+    status = 'scheduled'
     or (status = 'handover_failed' and handover_next_at <= ${now}))
   and (handover_claimed_at is null or handover_claimed_at < ${now}::timestamptz - ${STALE_CLAIM}::interval)`;
 
@@ -55,7 +57,7 @@ const dueWhere = (db: Db, now: Date) => db`flow = 'lead-to-client' and (
  * Claims a due quote for this instance. The conditional UPDATE is the only guard: during a deploy two
  * instances run the sender, and only one gets the row. The first claim also stores the body, in the
  * same transaction; every later send posts that stored string unchanged (contract A5).
- * A start date already gone (a late card save, or a day the sender missed) is sent as today (ET): the
+ * A future start date is sent as chosen. A start date already gone (a late card save) is sent as today (ET): the
  * account can't start earlier. The stored start date moves with it, and the move is logged, in the same
  * transaction, so the quote, admin and the billing system agree.
  * Throws InvalidQuote, with the claim kept, when the quote's data can't make a body; any other error
@@ -156,7 +158,10 @@ export async function recordHandoverOutcome(quoteId: string, o: HandoverOutcome,
   await db`update sales_quotes set handover_alerted_at = ${now} where id = ${quoteId}`;
 }
 
-/** Staff alert for a scheduled quote still not handed over a day after its start date. Never names the billing system. */
+/**
+ * Staff alert for a scheduled quote still not handed over a day after its start date. The handover is due at
+ * signing, so a quote still scheduled then has been stuck since its card was saved. Never names the billing system.
+ */
 export function overdueAlertEmail(q: SalesQuote, lead: LeadRow): { subject: string; html: string; text: string } {
   const who = lead.company || leadName(lead);
   const link = absoluteUrl(`/admin/sales-quotes/${q.id}`);

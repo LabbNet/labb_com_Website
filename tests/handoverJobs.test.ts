@@ -67,15 +67,29 @@ function fakeFetch(...answers: (() => Response)[]) {
 }
 const alerts = () => mail.sendMail.mock.calls.filter((c) => /setup/i.test(String(c[1])) && /fail|stopped/i.test(String(c[1])));
 
-describe("due rule (America/New_York)", () => {
-  it("is not due before ET midnight, is due after, and posts under quote-<id>", async () => {
+describe("due at signing (LC-32)", () => {
+  const SIGNED = new Date("2026-12-20T15:00:00Z"); // two weeks before the start date
+  it("scheduled_quote_with_future_start_is_due_now, and posts under quote-<id>", async () => {
     const { q } = await scheduled();
     const f = fakeFetch(() => json(200, STARTED));
-    expect(await runHandoverJobs(new Date("2027-01-04T04:30:00Z"), f as unknown as typeof fetch)).toBe(0);
-    expect(f).not.toHaveBeenCalled();
-    expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(1);
+    expect(await runHandoverJobs(SIGNED, f as unknown as typeof fetch)).toBe(1);
     expect(f).toHaveBeenCalledTimes(1);
     expect(new Headers(f.mock.calls[0][1].headers).get("x-idempotency-key")).toBe(`quote-${q.id}`);
+    expect((await row(q.id)).status).toBe("started");
+  });
+  it("body_keeps_future_start_date", async () => {
+    const { q, lead } = await scheduled();
+    const c = await claimHandover(q.id, SIGNED);
+    expect(JSON.parse(c!.handover_body!).start_date).toBe("2027-01-04");
+    expect((await row(q.id)).start_date).toEqual(new Date("2027-01-04T00:00:00Z"));
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).not.toContainEqual(expect.stringMatching(/start date moved/));
+  });
+  it("past_start_still_moves_to_today", async () => {
+    const { q } = await scheduled({ start_date: new Date("2026-12-18T00:00:00Z") });
+    const c = await claimHandover(q.id, SIGNED);
+    expect(JSON.parse(c!.handover_body!).start_date).toBe("2026-12-20");
+    expect((await row(q.id)).start_date).toEqual(new Date("2026-12-20T00:00:00Z"));
   });
 });
 
@@ -179,9 +193,9 @@ describe("retry", () => {
 });
 
 describe("ignored quotes", () => {
-  it("never posts a checkout-flow quote or a scheduled quote whose date is still ahead", async () => {
+  it("never posts a checkout-flow quote or a signed quote whose card isn't saved", async () => {
     await scheduled({ status: "signed", flow: "checkout" });
-    await scheduled({ start_date: new Date("2027-01-05T00:00:00Z") });
+    await scheduled({ status: "signed" });
     const f = fakeFetch(() => json(200, STARTED));
     expect(await runHandoverJobs(T0, f as unknown as typeof fetch)).toBe(0);
     expect(f).not.toHaveBeenCalled();
@@ -342,6 +356,21 @@ describe("overdue scheduled quotes (review LC-5 #2)", () => {
     expect(await runHandoverJobs(DAY2, f as unknown as typeof fetch)).toBe(1);
     expect((await row(q.id)).status).toBe("started");
     expect(overdue()).toHaveLength(0);
+  });
+  it("overdue_alert_only_for_unsent_quotes_past_start", async () => {
+    // Due at signing but stuck (claim errors every tick): no overdue alert until the day after its start date.
+    const { q } = await scheduled({ start_date: new Date("2027-01-10T00:00:00Z") });
+    await scheduled({ status: "started", start_date: new Date("2027-01-01T00:00:00Z") });
+    rep.fail = 1000;
+    const f = fakeFetch(() => json(200, STARTED));
+    await runHandoverJobs(new Date("2026-12-20T15:00:00Z"), f as unknown as typeof fetch);
+    await runHandoverJobs(DAY2, f as unknown as typeof fetch);
+    await runHandoverJobs(new Date("2027-01-10T15:00:00Z"), f as unknown as typeof fetch);
+    expect(overdue()).toHaveLength(0);
+    await runHandoverJobs(new Date("2027-01-11T05:05:00Z"), f as unknown as typeof fetch);
+    expect(overdue()).toHaveLength(1);
+    expect(String(overdue()[0][1])).toContain("(Q-");
+    expect((await row(q.id)).status).toBe("scheduled");
   });
   it("leaves failed, started and checkout quotes alone", async () => {
     await scheduled({ status: "handover_failed", handover_next_at: new Date("2027-02-01T00:00:00Z") });
