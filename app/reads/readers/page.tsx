@@ -51,7 +51,7 @@ export default async function ReadsReaders({ searchParams }: { searchParams: Pro
             </tbody>
           </table>
         </div>
-        <p className="fine" style={{ textAlign: "left" }}>&quot;This week&quot; counts day shifts from Monday, {fmtDay(monday)}; default night coverage isn&apos;t included. Times are Eastern.{(a.approver || a.superadmin) ? <> Add or remove readers on <Link href="/reads/team">Team</Link>.</> : null}</p>
+        <p className="fine" style={{ textAlign: "left" }}>&quot;This week&quot; counts day shifts in the week of {fmtDay(monday)}; default night coverage isn&apos;t included. Times are Eastern.{(a.approver || a.superadmin) ? <> Add or remove readers on <Link href="/reads/team">Team</Link>.</> : null}</p>
 
         <div className="rd-grid" id="assign">
           <div className="hero-card rd-card">

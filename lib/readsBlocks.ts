@@ -1,7 +1,7 @@
 import { easternToDate } from "@/lib/imageSize";
 
 // A block of reads time for one person: the same start and end time on chosen weekdays between two dates
-// (Eastern time). An end time at or before the start runs past midnight into the next day.
+// (Eastern time). An end time at or before the start runs past midnight into the next day (equal = 24 hours).
 export const MAX_BLOCK_DAYS = 120;
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
@@ -21,7 +21,6 @@ export function blockShifts(b: Block): BlockResult {
   const span = Math.round((new Date(`${b.to}T12:00:00Z`).getTime() - new Date(`${b.from}T12:00:00Z`).getTime()) / 86_400_000) + 1;
   if (span > MAX_BLOCK_DAYS) return { ok: false, error: `Assign up to ${MAX_BLOCK_DAYS} days at a time.` };
   if (!/^\d{2}:\d{2}$/.test(b.start) || !/^\d{2}:\d{2}$/.test(b.end)) return { ok: false, error: "Enter a start and end time." };
-  if (b.start === b.end) return { ok: false, error: "The start and end time are the same." };
   const days = new Set(b.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6));
   if (!days.size) return { ok: false, error: "Choose at least one day of the week." };
   const shifts: { s: Date; e: Date }[] = [];

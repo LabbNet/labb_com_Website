@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Flash } from "@/components/AdminBar";
+import { ReadsWeekSelect } from "@/components/ReadsWeekSelect";
 import { readFlash } from "@/lib/admin";
 import { easternToDate } from "@/lib/imageSize";
 import { addDays, etParts, fmtDay, fmtTime, hrs, mondayOf, onCallNow, openSwaps, readTeam, requireReads, shiftsBetween, todayET } from "@/lib/reads";
@@ -71,30 +72,35 @@ export default async function ReadsSchedule({ searchParams }: { searchParams: Pr
           {start !== mondayOf(today) && <Link href="/reads">This week</Link>}
         </div>
 
-        <div className="rd-week" role="table" aria-label="On-call schedule">
-          <div className="rd-hours" aria-hidden="true">
-            <div className="rd-dayhead" />
-            {Array.from({ length: 24 }, (_, h) => <div key={h} style={{ height: HOUR }}>{h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`}</div>)}
-          </div>
-          {days.map((d, i) => (
-            <div key={d} className={`rd-day${d === today ? " today" : ""}`} role="row">
-              <div className="rd-dayhead" role="columnheader">{fmtDay(d)}</div>
-              <div className="rd-col" style={{ height: HOUR * 24 }}>
-                <div className="rd-night" style={{ top: 0, height: HOUR * 7 }} aria-hidden="true" />
-                <div className="rd-night" style={{ top: HOUR * 21, height: HOUR * 3 }} aria-hidden="true" />
-                {pieces[i].map(({ s, top, height, lane, lanes }) => (
-                  <div key={`${s.id}-${d}`} className={`rd-shift${s.status === "requested" ? " pending" : ""}`} role="cell"
-                    style={{ top: top * HOUR, height: height * HOUR - 2, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)`, right: "auto", background: s.status === "requested" ? "#fff" : color(s.member_id), borderColor: color(s.member_id), color: s.status === "requested" ? color(s.member_id) : "#fff" }}
-                    title={`${s.name}: ${fmtTime(s.starts_at)} to ${fmtTime(s.ends_at)}${s.status === "requested" ? " (pending approval)" : ""}`}>
-                    <strong>{s.name.split(" ")[0]}</strong>
-                    {height * HOUR > 30 && <span>{fmtTime(s.starts_at)}–{fmtTime(s.ends_at)}</span>}
-                  </div>
-                ))}
+        {(() => {
+          const grid = (
+            <div className="rd-week" role="table" aria-label="On-call schedule">
+              <div className="rd-hours" aria-hidden="true">
+                <div className="rd-dayhead" />
+                {Array.from({ length: 24 }, (_, h) => <div key={h} style={{ height: HOUR }}>{h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : `${h - 12}p`}</div>)}
               </div>
+              {days.map((d, i) => (
+                <div key={d} className={`rd-day${d === today ? " today" : ""}`} role="row">
+                  <div className="rd-dayhead" role="columnheader">{fmtDay(d)}</div>
+                  <div className="rd-col" style={{ height: HOUR * 24 }}>
+                    <div className="rd-night" style={{ top: 0, height: HOUR * 7 }} aria-hidden="true" />
+                    <div className="rd-night" style={{ top: HOUR * 21, height: HOUR * 3 }} aria-hidden="true" />
+                    {pieces[i].map(({ s, top, height, lane, lanes }) => (
+                      <div key={`${s.id}-${d}`} className={`rd-shift${s.status === "requested" ? " pending" : ""}`} role="cell"
+                        style={{ top: top * HOUR, height: height * HOUR - 2, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)`, right: "auto", background: s.status === "requested" ? "#fff" : color(s.member_id), borderColor: color(s.member_id), color: s.status === "requested" ? color(s.member_id) : "#fff" }}
+                        title={`${s.name}: ${fmtTime(s.starts_at)} to ${fmtTime(s.ends_at)}${s.status === "requested" ? " (pending approval)" : ""}`}>
+                        <strong>{s.name.split(" ")[0]}</strong>
+                        {height * HOUR > 30 && <span>{fmtTime(s.starts_at)}–{fmtTime(s.ends_at)}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <p className="fine" style={{ textAlign: "left" }}>Solid blocks are approved. Outlined blocks are waiting for approval. Shaded hours, 9 PM to 7 AM, are night hours covered by Angela unless she assigns them. Times are Eastern.</p>
+          );
+          return a.superRead ? <ReadsWeekSelect days={days} team={team.map((t) => ({ id: t.id, name: t.name }))} back={back} hour={HOUR}>{grid}</ReadsWeekSelect> : grid;
+        })()}
+        <p className="fine" style={{ textAlign: "left" }}>Solid blocks are approved. Outlined blocks are waiting for approval. Shaded hours, 9 PM to 7 AM, are night hours covered by Angela unless she assigns them. Times are Eastern.{a.superRead ? " To assign time, drag on the calendar (across days for the same hours each day), then choose a reader." : ""}</p>
 
         {swaps.length > 0 && (
           <div id="swaps" className="hero-card rd-card" style={{ marginTop: 20 }}>
