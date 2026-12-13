@@ -5,6 +5,7 @@ import { emailLayout, esc, partnerFrom, sendMail } from "@/lib/mail";
 import { cancelTeamsMeeting, createTeamsMeeting, graphOn, moveTeamsMeeting } from "@/lib/msgraph";
 import { absoluteUrl } from "@/lib/site";
 import { linkToken, tagLinks } from "@/lib/visitors";
+import { pullMeeting, pushMeeting } from "@/lib/calendarConnect";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 
 // Labb lead meetings: weekly hours per Labb team member (Eastern time), 30 minute video calls that
@@ -305,21 +306,23 @@ export async function emailHostBooked(lead: LeadRow, m: Mtg, host: { name: strin
   });
 }
 
-export async function emailCancelled(lead: LeadRow, m: Mtg, host: { name: string; email: string }, byProspect: boolean, token: string | null) {
+export async function emailCancelled(lead: LeadRow, m: Mtg, host: { name: string; email: string } & Org, byProspect: boolean, token: string | null) {
+  const org = orgName(host);
   const when = fmtWhen(m.starts_at);
   // A Teams meeting in Outlook: cancelling it there updates both calendars, so no calendar file is attached.
   const outlook = await cancelTeams(m.id, byProspect ? "The prospect cancelled this meeting." : "This meeting has been cancelled.");
-  const cancelIcs = (to: string) => ics(m, "Call with Labb", "Cancelled", { name: `${host.name}, Labb`, email: host.email }, to, true, Math.floor(Date.now() / 1000) - 1_700_000_000);
+  await pullMeeting(m.id); // off the host's connected Google or Outlook calendar
+  const cancelIcs = (to: string) => ics(m, `Call with ${org}`, "Cancelled", { name: `${host.name}, ${org}`, email: host.email }, to, true, Math.floor(Date.now() / 1000) - 1_700_000_000);
   if (byProspect) {
     await sendMail(host.email, `Meeting cancelled: ${leadName(lead)}, ${when}`,
-      emailLayout("Meeting cancelled", `<p>${esc(leadName(lead))} cancelled the call set for ${esc(when)}.</p>`, { href: absoluteUrl(`/admin/leads/${lead.id}`), label: "Open the lead" }),
+      emailLayout("Meeting cancelled", `<p>${esc(leadName(lead))} cancelled the call set for ${esc(when)}.</p>`, { href: leadUrlFor(lead), label: "Open the lead" }),
       `${leadName(lead)} cancelled the call set for ${when}.`, { attachments: outlook ? [] : [{ filename: "labb-meeting.ics", content: cancelIcs(host.email), type: "text/calendar; method=CANCEL" }] });
   } else {
     const link = token ? absoluteUrl(`/meet/${token}`) : null;
-    await sendMail(lead.email, `Cancelled: your call with Labb, ${when}`,
-      emailLayout("Your call has been cancelled", `<p>Hi ${first(lead)},</p><p>Your call with Labb set for ${esc(when)} has been cancelled. We're sorry for the change.${link ? " Please choose another time that works for you." : ""}</p>`, link ? { href: link, label: "Choose a new time" } : undefined),
-      `Hi ${lead.first_name || "there"},\n\nYour call with Labb set for ${when} has been cancelled.${link ? ` Choose another time: ${link}` : ""}\n\n${footer}`,
-      { replyTo: host.email, attachments: outlook ? [] : [{ filename: "labb-meeting.ics", content: cancelIcs(lead.email), type: "text/calendar; method=CANCEL" }] });
+    await sendMail(lead.email, `Cancelled: your call with ${org}, ${when}`,
+      emailLayout("Your call has been cancelled", `<p>Hi ${first(lead)},</p><p>Your call with ${esc(org)} set for ${esc(when)} has been cancelled. We're sorry for the change.${link ? " Please choose another time that works for you." : ""}</p>`, link ? { href: link, label: "Choose a new time" } : undefined),
+      `Hi ${lead.first_name || "there"},\n\nYour call with ${org} set for ${when} has been cancelled.${link ? ` Choose another time: ${link}` : ""}\n\n${footer}`,
+      { replyTo: host.email, from: fromFor(host), attachments: outlook ? [] : [{ filename: "labb-meeting.ics", content: cancelIcs(lead.email), type: "text/calendar; method=CANCEL" }] });
   }
 }
 
@@ -354,6 +357,7 @@ export async function bookMeeting(lead: LeadRow, token: string, startIso: string
   // Booked calls use the Labb video room (Jitsi). Outlook busy times still decide which slots are open.
   const outlook = false;
   const sent = await emailBooked(fresh, mt, host, token, false, outlook);
+  await pushMeeting(mt.id); // onto the host's connected Google or Outlook calendar
   await emailHostBooked(fresh, mt, host, notes, outlook);
   await logLeadEvent(lead.id, "meeting", `${old ? "Rescheduled to" : "Booked"} ${fmtWhen(mt.starts_at)} with ${host.name}${sent ? "; confirmation and video link emailed" : "; confirmation email did not send"}${notes ? `. Note: ${notes}` : ""}`, null);
   return "booked";
@@ -442,7 +446,7 @@ export async function nextKind(leadId: string): Promise<MeetingKind> {
   return MEETING_KINDS[Math.min(done, 2)].value;
 }
 
-type Host2 = { id: string; name: string; email: string; meeting_url: string | null };
+type Host2 = { id: string; name: string; email: string; meeting_url: string | null } & Org;
 type SalesMtg = Mtg & { kind: string; agenda: string | null };
 const seqNow = () => Math.floor(Date.now() / 1000) - 1_700_000_000;
 
@@ -453,7 +457,7 @@ function inviteEmail(lead: LeadRow, m: SalesMtg, host: Host2, updated: boolean, 
   const html = emailLayout(
     updated ? `Updated: ${k.title}` : k.title,
     `<p>Hi ${first(lead)},</p>
-     <p>${updated ? "The time for our meeting has changed. Here are the new details." : `${esc(host.name)} from Labb has scheduled a ${mins} minute video meeting with you.`}</p>
+     <p>${updated ? "The time for our meeting has changed. Here are the new details." : `${esc(host.name)} from ${esc(orgFrom(host))} has scheduled a ${mins} minute video meeting with you.`}</p>
      <p style="font-size:17px;margin:14px 0 4px"><strong>${esc(when)}</strong></p>
      <p style="margin-top:0">${esc(k.title)} with ${esc(host.name)}</p>
      <p>${esc(k.blurb)}</p>
@@ -462,7 +466,7 @@ function inviteEmail(lead: LeadRow, m: SalesMtg, host: Host2, updated: boolean, 
      <p style="font-size:13px">${joinLine(m.room_url)}<br>Need a different time? Just reply to this email.</p>`,
     joinCta(m.room_url),
   );
-  const text = `Hi ${lead.first_name || "there"},\n\n${updated ? "The time for our meeting has changed." : `${host.name} from Labb has scheduled a ${mins} minute video meeting with you.`}\n\n${k.title}\n${when}\n\n${k.blurb}\n${m.agenda ? `\nAgenda:\n${m.agenda}\n` : ""}\n${joinText(m.room_url)}\n\nNeed a different time? Reply to this email.\n\n${host.name}\nLabb\n\n${footer}`;
+  const text = `Hi ${lead.first_name || "there"},\n\n${updated ? "The time for our meeting has changed." : `${host.name} from ${orgFrom(host)} has scheduled a ${mins} minute video meeting with you.`}\n\n${k.title}\n${when}\n\n${k.blurb}\n${m.agenda ? `\nAgenda:\n${m.agenda}\n` : ""}\n${joinText(m.room_url)}\n\nNeed a different time? Reply to this email.\n\n${host.name}\n${orgName(host)}\n\n${footer}`;
   return { html, text, subject: `${updated ? "Updated invitation" : "Invitation"}: ${k.title}, ${when}` };
 }
 
@@ -571,4 +575,70 @@ export async function pipeline() {
       count(*) filter (where status = 'completed')::int as completed, count(*) filter (where status = 'no-show')::int as noshow,
       count(*) filter (where status = 'completed' and starts_at > now() - interval '30 days')::int as completed30
     from lead_meetings group by kind`;
+}
+
+// ---- CPP members: schedule an appointment with a prospect from a quote (or a lead) ----
+// Titles CPP members' prospects see: the same three steps, named for the member's company instead of Labb.
+export const memberKindTitle = (k: MeetingKind, org: string) =>
+  k === "discussion" ? `Initial discussion with ${org}` : k === "demo" ? `Labb demo with ${org}` : `Proposal and quote review with ${org}`;
+export const MEMBER_MINUTES: Record<MeetingKind, number> = { discussion: 30, demo: 45, close: 30 };
+
+// Open start times for a member appointment of a given length: every 30 minute slot it covers must be open.
+export async function memberSlots(memberId: string, minutes: number) {
+  const open = await openSlots(memberId);
+  const set = new Set(open.map((s) => s.start.getTime()));
+  const steps = Math.ceil(minutes / SLOT_MIN);
+  return open.filter((s) => Array.from({ length: steps }, (_, i) => s.start.getTime() + i * SLOT_MIN * 60000).every((t) => set.has(t))).map((s) => s.start);
+}
+
+// The member picks a time: saves it, emails the prospect an invite (from "<Company> via Labb", replies to the
+// member), adds it to the member's connected calendar (or emails them a calendar file), and logs it.
+export async function scheduleMemberMeeting(lead: LeadRow, member: { id: string; name: string; email: string; clinic: string | null; meeting_url: string | null },
+  o: { kind: MeetingKind; start: Date; note?: string | null; quoteId?: string | null; by: { id: string; name: string } }) {
+  const db = sql();
+  const minutes = MEMBER_MINUTES[o.kind];
+  if (!(await memberSlots(member.id, minutes)).some((t) => t.getTime() === o.start.getTime())) throw new Error("That time is no longer open. Pick another.");
+  const host = { ...member, role: "member" as const };
+  const org = orgName(host);
+  const end = new Date(o.start.getTime() + minutes * 60000);
+  let m: SalesMtg;
+  try {
+    [m] = await db<SalesMtg[]>`insert into lead_meetings (lead_id, host_id, starts_at, ends_at, room_url, notes, kind, scheduled_by, platform, notify_lead, quote_id)
+      values (${lead.id}, ${member.id}, ${o.start}, ${end}, ${member.meeting_url || labbRoom()}, ${o.note || null}, ${o.kind}, ${member.id}, ${member.meeting_url ? "link" : "labb"}, true, ${o.quoteId || null})
+      returning id, starts_at, ends_at, room_url, kind, notes as agenda`;
+  } catch {
+    throw new Error("You already have an appointment at that time. Pick another.");
+  }
+  const k = kindInfo(o.kind);
+  const title = memberKindTitle(o.kind, org);
+  const e = inviteEmail(lead, m, host, false, false);
+  const sent = await sendMail(lead.email, `Invitation: ${title}, ${fmtWhen(m.starts_at)}`, e.html.split(esc(k.title)).join(esc(title)), e.text.split(k.title).join(title), {
+    replyTo: member.email, from: fromFor(host), track: { lead_meeting: String(m.id) },
+    attachments: [{ filename: "meeting.ics", content: ics(m, title, `${k.blurb}${m.agenda ? `\n\n${m.agenda}` : ""}\n\nVideo meeting: ${m.room_url}`, { name: `${member.name}, ${org}`, email: member.email }, lead.email), type: "text/calendar; method=REQUEST" }],
+  });
+  const onCalendar = await pushMeeting(m.id);
+  const who = leadName(lead);
+  const rec = leadUrlFor({ id: lead.id, owner: "partner" });
+  await sendMail(member.email, `Scheduled: ${k.label} with ${who}, ${fmtWhen(m.starts_at)}`,
+    emailLayout(`${k.label} scheduled`, `<p>${esc(k.label)} with <strong>${esc(who)}</strong>${lead.company && lead.company !== who ? `, ${esc(lead.company)}` : ""}.</p><p style="font-size:17px"><strong>${esc(fmtWhen(m.starts_at))}</strong></p><p>${onCalendar ? "It's on your connected calendar." : "A calendar file is attached."} ${joinLine(m.room_url)}</p>`, { href: rec, label: "Open the lead" }),
+    `${k.label} with ${who}: ${fmtWhen(m.starts_at)}\n${joinText(m.room_url)}\nLead: ${rec}`,
+    { replyTo: lead.email, attachments: onCalendar ? [] : [{ filename: "meeting.ics", content: ics(m, `${k.label}: ${who}`, `Video meeting: ${m.room_url}\nLead: ${rec}`, { name: "Labb", email: "info@labb.com" }, member.email), type: "text/calendar; method=REQUEST" }] });
+  await db`update leads set status = case when status = 'new' then 'contacted' else status end, updated_at = now() where id = ${lead.id}`;
+  await logLeadEvent(lead.id, "meeting", `${k.label} scheduled for ${fmtWhen(m.starts_at)} with ${member.name}${o.quoteId ? " from a quote" : ""}${sent ? `; invite emailed to ${lead.email}` : "; the invite email did not send"}${onCalendar ? "; added to their calendar" : ""}`, o.by);
+  return { meeting: m, sent, onCalendar };
+}
+
+// A CPP member cancels an appointment they scheduled: off their calendar, and the prospect is told.
+export async function cancelMemberMeeting(memberId: string, meetingId: string) {
+  const db = sql();
+  const [g] = await db<(Mtg & { lead_id: string })[]>`update lead_meetings set status = 'cancelled' where id = ${meetingId} and host_id = ${memberId} and status = 'booked' and ends_at > now()
+    returning id, starts_at, ends_at, room_url, lead_id`;
+  if (!g) return false;
+  const [lead] = await db<LeadRow[]>`select * from leads where id = ${g.lead_id}`;
+  const [h] = await db<{ name: string; email: string; role: string; clinic: string | null }[]>`select name, email, role, clinic from members where id = ${memberId}`;
+  if (lead && h) {
+    await emailCancelled(lead, g, h, false, lead.book_token || null);
+    await logLeadEvent(lead.id, "meeting", `Appointment on ${fmtWhen(g.starts_at)} cancelled by ${h.name}`, null);
+  }
+  return true;
 }

@@ -5,6 +5,8 @@ import { QuoteOrder } from "@/components/QuoteOrder";
 import { QuoteBilling } from "@/components/QuoteBilling";
 import { SignaturePad } from "@/components/SignaturePad";
 import { currentAccount } from "@/lib/auth";
+import { sql } from "@/lib/db";
+import { fmtWhen, kindInfo, newToken } from "@/lib/meetings";
 import { contractLink, contractsForQuote } from "@/lib/quoteContracts";
 import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
@@ -50,6 +52,8 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
     : { email: lead.email, phone: lead.phone || "", address1: det.address1, address2: det.address2, city: det.city || lead.city || "", state: det.state || lead.state || "", zip: det.zip };
   // On CPP member quotes the member is the client's authorized Labb rep.
   const repLabel = q.member_id ? `${rep?.name || "your rep"}${rep?.clinic ? ` at ${rep.clinic}` : ""}` : "your Labb rep";
+  // CPP member quotes: the client can book a time with the member, and sees what's already booked.
+  const meet = q.member_id && lead.owner === "partner" && lead.partner_id === q.member_id ? await meetingBox(lead.id, q.member_id, lead.book_token, lead.meeting_host) : null;
 
   return (
     <section className="section qp">
@@ -108,6 +112,24 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
               <div className="qp-banner">This quote is no longer active. Contact {rep?.email || "info@labb.com"} with any questions.</div>
             ) : null}
 
+            {meet && (meet.next || meet.hours > 0) && (
+              <div className="hero-card qp-meet" id="meet">
+                {meet.next ? (
+                  <>
+                    <h2>Your next appointment</h2>
+                    <p><strong>{kindInfo(meet.next.kind).value === "close" ? "Quote review" : kindInfo(meet.next.kind).label}, {fmtWhen(meet.next.starts_at)}</strong> with {repLabel}.</p>
+                    <p><a href={meet.next.room_url} target="_blank" rel="noreferrer">Join the video meeting</a> · <a href={`/meet/${meet.token}`}>Reschedule or cancel</a></p>
+                  </>
+                ) : (
+                  <>
+                    <h2>Questions about this quote?</h2>
+                    <p>Pick a time to go over it with {repLabel}. Only times they&apos;re free are shown.</p>
+                    <p><a className="btn btn-primary" href={`/meet/${meet.token}`}>Pick a time</a></p>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="qp-doc">
               <p className="qp-print"><a href={`/quote/${token}/print`} target="_blank" rel="noreferrer">Print or save as PDF</a></p>
               <QuoteFrame src={`/quote/${token}/print?v=${new Date(q.updated_at).getTime()}`} title={`Quote ${quoteNumber(q)}`} />
@@ -154,4 +176,19 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
       </div>
     </section>
   );
+}
+
+// The client's private booking link with the member (created the first time it's needed) and their next appointment.
+async function meetingBox(leadId: string, memberId: string, token?: string | null, host?: string | null) {
+  const db = sql();
+  let t = token;
+  if (!t || host !== memberId) {
+    t = t || newToken();
+    await db`update leads set book_token = ${t}, meeting_host = ${memberId} where id = ${leadId}`;
+  }
+  const [[h], [next]] = await Promise.all([
+    db<{ n: number }[]>`select count(*)::int as n from meeting_hours where member_id = ${memberId}`,
+    db<{ starts_at: Date; kind: string; room_url: string }[]>`select starts_at, kind, room_url from lead_meetings where lead_id = ${leadId} and host_id = ${memberId} and status = 'booked' and ends_at > now() order by starts_at limit 1`,
+  ]);
+  return { token: t, hours: h?.n ?? 0, next: next ?? null };
 }
