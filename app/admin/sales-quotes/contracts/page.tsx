@@ -32,25 +32,32 @@ export default async function ContractLibrary() {
 
           <div className="hero-card" style={{ overflowX: "auto" }}>
             <h2>In use</h2>
-            <table className="meet-table">
+            {/* One row per contract. Each row's fields belong to that row's form (form attribute), so every value sits in its own column. */}
+            <table className="meet-table ctl-table">
+              <colgroup><col style={{ width: "30%" }} /><col style={{ width: "8%" }} /><col style={{ width: "23%" }} /><col style={{ width: "25%" }} /><col style={{ width: "14%" }} /></colgroup>
               <thead><tr><th>Contract</th><th>Version</th><th>Available to</th><th>Added automatically when the quote includes</th><th></th></tr></thead>
               <tbody>
                 {!live.length && <tr><td colSpan={5}>No contracts yet. Upload the first one below.</td></tr>}
-                {live.map((c) => (
-                  <tr key={c.id}>
-                    <td colSpan={4}>
-                      {form("contract-lib-update", <div className="qb-add" style={{ flexWrap: "wrap" }}>
-                        <input name="title" defaultValue={c.title} maxLength={200} aria-label="Title" style={{ minWidth: 260, flex: 3 }} />
-                        <input name="version" defaultValue={c.version} maxLength={20} aria-label="Version" style={{ maxWidth: 80 }} />
-                        <select name="audience" defaultValue={c.audience} aria-label="Available to">{CONTRACT_AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
-                        <select name="auto_rule" defaultValue={c.auto_rule} aria-label="Added automatically when">{CONTRACT_RULES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
-                        <button className="btn btn-outline-dark btn-sm" type="submit">Save</button>
-                      </div>, { contract: c.id })}
-                      <span className="fine"><a href={contractLink(c.id)} target="_blank" rel="noreferrer">{c.filename}</a> · {Math.max(1, Math.round(c.size_bytes / 1024))} KB · uploaded {fmtDate(c.created_at)}{c.uploaded_by_name ? ` by ${c.uploaded_by_name}` : ""}</span>
-                    </td>
-                    <td style={{ textAlign: "right" }}>{form("contract-lib-toggle", <button className="linkish" type="submit">Retire</button>, { contract: c.id })}</td>
-                  </tr>
-                ))}
+                {live.map((c) => {
+                  const f = `ct-${c.id}`;
+                  return (
+                    <tr key={c.id}>
+                      <td>
+                        <input form={f} name="title" defaultValue={c.title} maxLength={200} aria-label="Title" />
+                        <span className="fine" style={{ display: "block", marginTop: 4, textAlign: "left" }}><a href={contractLink(c.id)} target="_blank" rel="noreferrer">{c.filename}</a> · {Math.max(1, Math.round(c.size_bytes / 1024))} KB · uploaded {fmtDate(c.created_at)}{c.uploaded_by_name ? ` by ${c.uploaded_by_name}` : ""}</span>
+                      </td>
+                      <td><input form={f} name="version" defaultValue={c.version} maxLength={20} aria-label="Version" /></td>
+                      <td><select form={f} name="audience" defaultValue={c.audience} aria-label="Available to">{CONTRACT_AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select></td>
+                      <td><select form={f} name="auto_rule" defaultValue={c.auto_rule} aria-label="Added automatically when the quote includes">{CONTRACT_RULES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select></td>
+                      <td>
+                        <div className="ctl-acts">
+                          <form id={f} action="/api/admin/sales-quotes" method="post"><input type="hidden" name="action" value="contract-lib-update" /><input type="hidden" name="contract" value={c.id} /><button className="btn btn-outline-dark btn-sm" type="submit">Save</button></form>
+                          {form("contract-lib-toggle", <button className="linkish" type="submit">Retire</button>, { contract: c.id })}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             <p className="fine" style={{ textAlign: "left" }}>To change a contract&apos;s text, upload the new PDF below and pick it under Replaces. Quotes already signed keep the version the client signed.</p>

@@ -2204,6 +2204,11 @@ td.acts { white-space: nowrap; }
 .qb form { display: grid; gap: 10px; }
 .qb form > * { min-width: 0; }
 .qp-contracts { margin: 4px 0 0; padding-left: 18px; }
+.ctl-table { table-layout: fixed; width: 100%; min-width: 820px; }
+.ctl-table td { vertical-align: top; text-align: left; }
+.ctl-table th { vertical-align: bottom; text-align: left; }
+.ctl-acts { display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
+.ctl-acts form { display: block; }
 .qp-contracts li { margin-bottom: 4px; }
 .qb input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .qb select, .qb textarea { min-height: 38px; border: 1px solid var(--gray); border-radius: 8px; padding: 6px 10px; font: 400 .9rem Poppins, sans-serif; width: 100%; background: #fff; }
 .qb-head { display: grid; grid-template-columns: 1fr 320px; gap: 24px; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 22px 24px; margin-bottom: 16px; }
