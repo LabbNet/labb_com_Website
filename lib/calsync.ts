@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { busyFromIcs } from "@/lib/ics";
 import { busyTimes, graphOn } from "@/lib/msgraph";
+import { connectedBusy } from "@/lib/calendarConnect";
 
 // Reads each team member's published Outlook calendar (free/busy link) and stores their busy times,
 // so the booking page never offers a time they're already booked in Outlook.
@@ -10,6 +11,21 @@ const DAYS_AHEAD = 95;
 export async function syncHostCalendar(hostId: string): Promise<{ ok: boolean; count: number; error?: string }> {
   const db = sql();
   const [h] = await db<{ busy_ics_url: string | null; email: string }[]>`select busy_ics_url, email from members where id = ${hostId}`;
+  // A CPP member who connected Google Calendar or Outlook with one click: read it directly.
+  const [conn] = await db<{ n: number }[]>`select 1 as n from member_calendars where member_id = ${hostId}`.catch(() => []);
+  if (conn) {
+    try {
+      const busy = await connectedBusy(hostId, new Date(Date.now() - 86400000), new Date(Date.now() + DAYS_AHEAD * 86400000));
+      if (busy) {
+        await save(hostId, busy);
+        return { ok: true, count: busy.length };
+      }
+    } catch (e) {
+      const error = e instanceof Error ? e.message : "The connected calendar couldn't be read.";
+      await db`update members set busy_error = ${error.slice(0, 300)} where id = ${hostId}`;
+      if (!h?.busy_ics_url) return { ok: false, count: 0, error };
+    }
+  }
   // Microsoft 365 connected: read the Outlook calendar directly (no published link needed).
   if (h && graphOn() && /@labb\.com$/i.test(h.email)) {
     try {
@@ -60,7 +76,7 @@ export async function runCalendarSync() {
     // Labb team plus CPP members who linked a calendar in their portal.
     const hosts = await sql()<{ id: string }[]>`select id from members where status <> 'disabled'
       and ((role = 'admin' and (busy_ics_url is not null or (${graphOn()} and email ilike '%@labb.com' and exists (select 1 from meeting_hours h where h.member_id = members.id))))
-        or (role = 'member' and cpp_status = 'active' and busy_ics_url is not null))`;
+        or (role = 'member' and cpp_status = 'active' and (busy_ics_url is not null or exists (select 1 from member_calendars c where c.member_id = members.id))))`;
     for (const h of hosts) await syncHostCalendar(h.id);
   } catch (e) {
     console.error("[calsync] failed", e);

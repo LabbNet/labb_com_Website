@@ -5,8 +5,9 @@ import { fmtDate, readFlash } from "@/lib/admin";
 import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
-import { DAYS, fmtWhen, hoursFor, minToClock, slugify } from "@/lib/meetings";
+import { DAYS, fmtWhen, hoursFor, kindInfo, minToClock, slugify } from "@/lib/meetings";
 import { absoluteUrl } from "@/lib/site";
+import { connectionFor, PROVIDERS, providerLabel, providerOn } from "@/lib/calendarConnect";
 
 export const metadata: Metadata = { title: "My calendar", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -18,16 +19,19 @@ const TIMES = Array.from({ length: 33 }, (_, i) => 360 + i * 30); // 6:00 AM to 
 export default async function MemberCalendar() {
   const m = (await currentAccount())!;
   const db = sql();
-  const [hours, [cal], upcoming, flash] = await Promise.all([
+  const [hours, [cal], upcoming, flash, conn] = await Promise.all([
     hoursFor(m.id),
     db<{ busy_ics_url: string | null; busy_synced_at: Date | null; busy_error: string | null; booking_slug: string | null; n: number }[]>`
       select busy_ics_url, busy_synced_at, busy_error, booking_slug, (select count(*)::int from host_busy b where b.host_id = members.id and b.ends_at > now()) as n
       from members where id = ${m.id}`,
-    db<(Pick<LeadRow, "id" | "first_name" | "last_name" | "company" | "email"> & { starts_at: Date; room_url: string })[]>`
-      select l.id, l.first_name, l.last_name, l.company, l.email, g.starts_at, g.room_url from lead_meetings g join leads l on l.id = g.lead_id
+    db<(Pick<LeadRow, "id" | "first_name" | "last_name" | "company" | "email"> & { mid: string; starts_at: Date; room_url: string; kind: string; quote_id: string | null; on_cal: boolean })[]>`
+      select l.id, l.first_name, l.last_name, l.company, l.email, g.id::text as mid, g.starts_at, g.room_url, g.kind, g.quote_id::text, (g.cal_event_id is not null) as on_cal
+      from lead_meetings g join leads l on l.id = g.lead_id
       where g.host_id = ${m.id} and g.status = 'booked' and g.ends_at > now() order by g.starts_at limit 50`,
     readFlash(),
+    connectionFor(m.id),
   ]);
+  const anyProvider = PROVIDERS.some((p) => providerOn(p.value));
   const dayRange = (d: number) => hours.find((h) => h.dow === d);
   const slug = cal?.booking_slug || slugify(m.clinic || m.name);
   const page = absoluteUrl(`/schedule/${slug}`);
@@ -51,15 +55,43 @@ export default async function MemberCalendar() {
           ) : <p className="fine" style={{ textAlign: "left", margin: 0 }}>Set your hours below and save. Your booking page goes live at {page}.</p>}
         </div>
 
+        <div className="hero-card" style={{ marginBottom: 20 }} id="connect">
+          <h2 style={{ fontSize: "1.2rem", margin: "0 0 6px" }}>Connected calendar</h2>
+          {conn ? (
+            <>
+              <p style={{ margin: "0 0 6px" }}><strong>{providerLabel(conn.provider)}{conn.account_email ? `: ${conn.account_email}` : ""}</strong></p>
+              {conn.error ? <p className="form-error" style={{ margin: "0 0 8px" }}>{conn.error}</p>
+                : <p className="fine" style={{ textAlign: "left", margin: "0 0 8px" }}>Connected {fmtDate(conn.connected_at)}. Your busy times are checked every 10 minutes{cal?.busy_synced_at ? ` (last ${fmtDate(cal.busy_synced_at)} ET, ${cal.n} upcoming busy ${cal.n === 1 ? "time" : "times"})` : ""}, and appointments you book here are added to this calendar.</p>}
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                {conn.error && <a className="btn btn-primary btn-sm" href={`/api/members/calendar/connect?provider=${conn.provider}`}>Reconnect</a>}
+                <form action="/api/members/calendar" method="post"><input type="hidden" name="action" value="sync" /><button className="linkish" type="submit">Check busy times now</button></form>
+                <form action="/api/members/calendar" method="post"><input type="hidden" name="action" value="disconnect" /><button className="linkish" type="submit">Disconnect</button></form>
+              </div>
+            </>
+          ) : (
+            <p className="fine" style={{ textAlign: "left", margin: "0 0 10px" }}>Connect your calendar so appointments you book from a quote or a lead land on it, and prospects only see times you&apos;re free.</p>
+          )}
+          {anyProvider ? (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+              {PROVIDERS.filter((p) => providerOn(p.value) && p.value !== conn?.provider).map((p) => (
+                <a key={p.value} className="btn btn-outline-dark" href={`/api/members/calendar/connect?provider=${p.value}`}>{conn ? `Switch to ${p.label}` : `Connect ${p.label}`}</a>
+              ))}
+            </div>
+          ) : !conn && <p className="fine" style={{ textAlign: "left", margin: 0 }}>One-click Google and Outlook connections are coming soon. Until then, paste your calendar link under Meeting hours below.</p>}
+          <p className="fine" style={{ textAlign: "left", margin: "10px 0 0" }}>Labb reads only when you&apos;re busy, never titles or attendees, and only adds the appointments you book through Labb.</p>
+        </div>
+
         <h2 style={{ fontSize: "1.2rem", margin: "0 0 10px" }}>Upcoming calls ({upcoming.length})</h2>
         {!upcoming.length ? <p className="fine" style={{ textAlign: "left" }}>No calls booked yet.</p> : (
           <table className="meet-table" style={{ marginBottom: 24 }}>
-            <thead><tr><th>When (ET)</th><th>With</th><th>Meeting link</th></tr></thead>
+            <thead><tr><th>When (ET)</th><th>With</th><th>Meeting link</th><th></th></tr></thead>
             <tbody>{upcoming.map((u) => (
               <tr key={`${u.id}-${u.starts_at.toISOString()}`}>
                 <td>{fmtWhen(u.starts_at)}</td>
-                <td><a href={`/members/leads#lead-${u.id}`}>{leadName(u as unknown as LeadRow)}</a>{u.company && leadName(u as unknown as LeadRow) !== u.company ? <span className="fine">, {u.company}</span> : null}</td>
+                <td><a href={`/members/leads#lead-${u.id}`}>{leadName(u as unknown as LeadRow)}</a>{u.company && leadName(u as unknown as LeadRow) !== u.company ? <span className="fine">, {u.company}</span> : null}
+                  <span className="fine" style={{ display: "block" }}>{kindInfo(u.kind).label}{u.quote_id ? <> · <a href={`/members/sales-quotes/${u.quote_id}`}>from a quote</a></> : null}{u.on_cal ? " · on your calendar" : ""}</span></td>
                 <td><a href={u.room_url} target="_blank" rel="noreferrer">{u.room_url}</a></td>
+                <td><form action="/api/members/calendar" method="post"><input type="hidden" name="action" value="cancel" /><input type="hidden" name="meeting" value={u.mid} /><button className="linkish" type="submit">Cancel</button></form></td>
               </tr>
             ))}</tbody>
           </table>
@@ -88,10 +120,10 @@ export default async function MemberCalendar() {
           </div>
 
           <div className="field outlook-sync" style={{ marginTop: 18 }}>
-            <label htmlFor="ics">Calendar link (blocks the times you&apos;re already busy)</label>
+            <label htmlFor="ics">{conn ? "Another calendar's link (optional, e.g. Apple iCloud)" : "Calendar link (blocks the times you're already busy)"}</label>
             <input id="ics" name="busy_ics_url" type="url" maxLength={1000} defaultValue={cal?.busy_ics_url || ""} placeholder="https://.../calendar.ics" />
             <span className="fine" style={{ textAlign: "left", display: "block" }}>
-              {cal?.busy_ics_url
+              {conn && !cal?.busy_ics_url ? "Not needed while your calendar is connected above." : cal?.busy_ics_url
                 ? cal.busy_error ? <strong style={{ color: "#9a3412" }}>Last sync failed: {cal.busy_error}</strong>
                 : <>Synced {cal.busy_synced_at ? `${fmtDate(cal.busy_synced_at)} ET` : "soon"}. {cal.n} upcoming busy {cal.n === 1 ? "time" : "times"} blocked. Syncs every 10 minutes.</>
                 : "Not linked. Prospects see your hours minus calls booked here, so link your calendar to avoid double bookings."}

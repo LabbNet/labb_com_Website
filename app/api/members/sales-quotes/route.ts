@@ -9,6 +9,7 @@ import {
 } from "@/lib/salesQuotes";
 import { setQuoteContract } from "@/lib/quoteContracts";
 import { isPlatform, isProspect } from "@/lib/quoteDocument";
+import { emailBookingInvite, fmtWhen, isKind, newToken, scheduleMemberMeeting } from "@/lib/meetings";
 
 // CPP members build, price and send quotes to their own clients. Only quotes they own, for leads assigned to them.
 export async function POST(req: Request) {
@@ -52,6 +53,35 @@ export async function POST(req: Request) {
   const { q, items } = data;
   const back = `/members/sales-quotes/${q.id}`;
   const locked = isLockedStatus(q.status);
+
+  // Appointments from the quote: the member books a time on their own calendar, or emails a link to pick one.
+  if (action === "appt" || action === "appt-link") {
+    const [lead] = await db<LeadRow[]>`select * from leads where id = ${q.lead_id} and partner_id = ${m.id} and owner = 'partner' and not archived`;
+    if (!lead) { await flash("This quote's client isn't one of your leads, so appointments can't be booked from it.", "error"); return go(req, back); }
+    const [me] = await db<{ id: string; name: string; email: string; clinic: string | null; meeting_url: string | null; hours: number }[]>`
+      select id, name, email, clinic, meeting_url, (select count(*)::int from meeting_hours h where h.member_id = members.id) as hours from members where id = ${m.id}`;
+    if (!me?.hours) { await flash("Set your meeting hours on My calendar first, so there are times to pick.", "error"); return go(req, "/members/calendar"); }
+    const who = m.clinic ? `${m.name} (${m.clinic})` : m.name;
+    if (action === "appt-link") {
+      const token = lead.book_token || newToken();
+      const [fresh] = await db<LeadRow[]>`update leads set book_token = ${token}, meeting_host = ${m.id}, status = case when status = 'new' then 'contacted' else status end, updated_at = now()
+        where id = ${lead.id} returning *`;
+      const sent = await emailBookingInvite(fresh, { name: me.name, email: me.email, role: "member", clinic: me.clinic }, token);
+      await logLeadEvent(lead.id, "prospect_emailed", sent ? `Link to pick a meeting time sent to ${lead.email} from quote ${q.id} by ${who}` : `Link to pick a meeting time to ${lead.email} did not send`, { id: m.id, name: who });
+      await flash(sent ? `Emailed ${lead.email} a link to pick a time. You'll get an email when they book.` : `The email to ${lead.email} didn't send. Try again.`, sent ? "ok" : "error");
+      return go(req, `${back}#appointments`);
+    }
+    const kind = field(fd, "kind", 20);
+    const start = new Date(field(fd, "start", 40));
+    if (!isKind(kind) || Number.isNaN(start.getTime())) { await flash("Choose the type of appointment and a time.", "error"); return go(req, `${back}#appointments`); }
+    try {
+      const r = await scheduleMemberMeeting(lead, me, { kind, start, note: field(fd, "note", 1000) || null, quoteId: String(q.id), by: { id: m.id, name: who } });
+      await flash(`Booked ${fmtWhen(r.meeting.starts_at)}.${r.sent ? ` ${lead.email} was emailed an invite.` : " The invite email didn't send."}${r.onCalendar ? " It's on your calendar." : " A calendar file was emailed to you."}`, r.sent ? "ok" : "error");
+    } catch (e) {
+      await flash(e instanceof Error ? e.message : "That appointment couldn't be booked.", "error");
+    }
+    return go(req, `${back}#appointments`);
+  }
 
   if (action === "save") {
     if (locked) { await flash("This quote is signed and can't be changed.", "error"); return go(req, back); }

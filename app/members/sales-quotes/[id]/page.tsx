@@ -11,6 +11,9 @@ import { sql } from "@/lib/db";
 import { addableContracts, contractLink, contractsForQuote } from "@/lib/quoteContracts";
 import { PLATFORMS, PROSPECTS, docSectionOf, type Provider } from "@/lib/quoteDocument";
 import { leadName, type LeadRow } from "@/lib/leads";
+import { AppointmentPicker } from "@/components/AppointmentPicker";
+import { connectionFor, providerLabel } from "@/lib/calendarConnect";
+import { fmtWhen, kindInfo, MEETING_KINDS, MEMBER_MINUTES, memberSlots } from "@/lib/meetings";
 import {
   getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, isLockedStatus, type ServiceLevel } from "@/lib/salesQuotes";
 
@@ -38,6 +41,18 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
   const t = totals(items, q.saas_term, shipRate(q));
   const emailDraft = await quoteEmailDraft(id);
   const locked = isLockedStatus(q.status);
+  // Appointments with this client: only for the member's own leads, with meeting hours set.
+  const ownLead = lead.owner === "partner" && lead.partner_id === m.id;
+  const [[hrs], appts, conn] = await Promise.all([
+    sql()<{ n: number }[]>`select count(*)::int as n from meeting_hours where member_id = ${m.id}`,
+    sql()<{ id: string; starts_at: Date; kind: string; room_url: string; on_cal: boolean }[]>`select id::text, starts_at, kind, room_url, (cal_event_id is not null) as on_cal
+      from lead_meetings where lead_id = ${lead.id} and host_id = ${m.id} and status = 'booked' and ends_at > now() order by starts_at`,
+    connectionFor(m.id),
+  ]);
+  const apptKinds = ownLead && hrs?.n ? await Promise.all(MEETING_KINDS.map(async (k) => ({
+    value: k.value, label: k.value === "close" ? "Quote review" : k.label, minutes: MEMBER_MINUTES[k.value],
+    slots: (await memberSlots(m.id, MEMBER_MINUTES[k.value])).slice(0, 400).map((d) => d.toISOString()),
+  }))) : [];
   const v2 = q.design === "v2";
   const contracts = v2 ? await contractsForQuote(q, items) : [];
   const addable = v2 && !locked ? await addableContracts(q, contracts) : [];
@@ -166,6 +181,28 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
               <select id="mq-ct" name="contract">{addable.map((c) => <option key={c.id} value={c.id}>{c.title} (v{c.version})</option>)}</select>
               <button className="btn btn-outline-dark btn-sm" type="submit">Add to quote</button>
             </div>)}
+          </div>
+        )}
+
+        {ownLead && (
+          <div className="hero-card" id="appointments">
+            <h2>Schedule an appointment</h2>
+            <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>With {leadName(lead)}, {lead.email}. {conn
+              ? <>Times already busy on your {providerLabel(conn.provider)} are hidden, and what you book is added to it.</>
+              : <><a href="/members/calendar#connect">Connect your calendar</a> so busy times are hidden and appointments land on it.</>}</p>
+            {appts.length > 0 && <ul className="qb-versions" style={{ marginBottom: 14 }}>{appts.map((a) => (
+              <li key={a.id}><span><strong>{fmtWhen(a.starts_at)}</strong><span className="fine">{kindInfo(a.kind).value === "close" ? "Quote review" : kindInfo(a.kind).label}{a.on_cal ? " · on your calendar" : ""} · <a href={a.room_url} target="_blank" rel="noreferrer">video link</a></span></span>
+                <form action="/api/members/calendar" method="post"><input type="hidden" name="action" value="cancel" /><input type="hidden" name="meeting" value={a.id} /><input type="hidden" name="back" value={`/members/sales-quotes/${q.id}#appointments`} /><button className="linkish" type="submit">Cancel</button></form></li>
+            ))}</ul>}
+            {!hrs?.n ? <p className="fine" style={{ textAlign: "left" }}>Set your meeting hours on <a href="/members/calendar">My calendar</a> first, so there are times to pick.</p> : (
+              <>
+                <AppointmentPicker quoteId={String(q.id)} kinds={apptKinds} />
+                <div className="appt-actions">
+                  <span className="fine">Rather let them choose?</span>
+                  {act("appt-link", <button className="linkish" type="submit">Email {lead.first_name || "them"} a link to pick a time</button>)}
+                </div>
+              </>
+            )}
           </div>
         )}
 

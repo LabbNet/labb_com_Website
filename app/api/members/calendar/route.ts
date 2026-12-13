@@ -1,9 +1,10 @@
 import { currentAccount, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
-import { field, go } from "@/lib/http";
+import { field, go, safePath } from "@/lib/http";
 import { syncHostCalendar } from "@/lib/calsync";
-import { isMemberSlug, slugify } from "@/lib/meetings";
+import { cancelMemberMeeting, isMemberSlug, slugify } from "@/lib/meetings";
+import { disconnect } from "@/lib/calendarConnect";
 
 // A CPP member saves their meeting hours, calendar link and booking page address.
 export async function POST(req: Request) {
@@ -15,6 +16,17 @@ export async function POST(req: Request) {
   const fd = await req.formData();
   const db = sql();
 
+  if (field(fd, "action", 20) === "disconnect") {
+    await disconnect(m.id);
+    await syncHostCalendar(m.id); // falls back to a pasted calendar link, if any
+    await flash("Calendar disconnected. Labb no longer reads it or adds appointments to it.");
+    return go(req, back);
+  }
+  if (field(fd, "action", 20) === "cancel") {
+    const ok = await cancelMemberMeeting(m.id, field(fd, "meeting", 20).replace(/\D/g, "") || "0");
+    await flash(ok ? "Appointment cancelled. Your prospect was emailed, and it's off your calendar." : "That appointment was already cancelled or has passed.", ok ? "ok" : "error");
+    return go(req, safePath(field(fd, "back", 200), back));
+  }
   if (field(fd, "action", 20) === "sync") {
     const r = await syncHostCalendar(m.id);
     await flash(r.ok ? `Calendar synced: ${r.count} busy ${r.count === 1 ? "time" : "times"} blocked.` : `Calendar sync failed: ${r.error}`, r.ok ? "ok" : "error");

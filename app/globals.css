@@ -2869,3 +2869,10 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .share-btn:hover, .share-btn:focus-visible { border-color: var(--blue); background: var(--blue); color: #fff; }
 .share-btn.is-copied { border-color: var(--green); color: var(--green); }
 .share-inline { margin: 14px 0 18px; }
+
+/* Schedule an appointment from a CPP member's quote */
+.appt-kinds { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.appt-kinds legend { font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+.appt-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 14px; }
+.qp-meet h2 { margin: 0 0 6px; }
+.qp-meet p { margin: 6px 0; }
