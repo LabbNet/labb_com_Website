@@ -16,6 +16,14 @@ type MailOpts = { replyTo?: string; from?: string; attachments?: MailAttachment[
 
 const defaultFrom = () => process.env.MAIL_FROM || process.env.LEAD_FROM_EMAIL || "Labb <info@mail.labb.com>";
 
+// Mail a CPP member sends to their prospects and clients: "Acme Testing via Labb <info@mail.labb.com>".
+// The address stays Labb's sending domain (the only one the mail service can send as); replies go to the member.
+export function partnerFrom(name: string | null | undefined): string | undefined {
+  const clean = (name || "").replace(/[<>"\r\n]/g, "").trim().slice(0, 80);
+  if (!clean) return undefined;
+  return `${clean} via Labb <${parseFrom(defaultFrom()).email}>`;
+}
+
 // "Labb Website <leads@labb.com>" -> { name, email }
 function parseFrom(from: string) {
   const m = from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);

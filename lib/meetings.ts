@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
-import { emailLayout, esc, sendMail } from "@/lib/mail";
+import { emailLayout, esc, partnerFrom, sendMail } from "@/lib/mail";
 import { cancelTeamsMeeting, createTeamsMeeting, graphOn, moveTeamsMeeting } from "@/lib/msgraph";
 import { absoluteUrl } from "@/lib/site";
 import { linkToken, tagLinks } from "@/lib/visitors";
@@ -62,6 +62,8 @@ export type Org = { role?: string | null; clinic?: string | null };
 export const orgName = (h: Org | null | undefined) => (h?.role === "member" && h.clinic ? h.clinic : "Labb");
 export const orgFrom = (h: Org | null | undefined) => (h?.role === "member" ? `${h.clinic || "a Labb partner"}${h.clinic ? ", a Labb partner" : ""}` : "Labb");
 // Where the host opens the lead: Labb staff in admin, CPP members in their portal.
+// CPP members' emails to their prospects show "Acme Testing via Labb" as the sender; Labb's own stay "Labb".
+export const fromFor = (h: Org | null | undefined) => (h?.role === "member" && h.clinic ? partnerFrom(h.clinic) : undefined);
 export const leadUrlFor = (lead: { id: string | number; owner?: string | null }) =>
   absoluteUrl(lead.owner === "partner" ? `/members/leads#lead-${lead.id}` : `/admin/leads/${lead.id}`);
 
@@ -259,7 +261,7 @@ export async function emailBookingInvite(lead: LeadRow, host: ({ name: string; e
   const paras = message.split(/\n\s*\n/).map((p) => `<p>${esc(p.trim()).replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#CF743C;font-weight:bold">$1</a>').replace(/\n/g, "<br>")}</p>`).join("\n");
   const html = emailLayout("Let's schedule a call", paras, { href: link, label: "Choose a meeting time" });
   const text = `${message}\n\nChoose a time: ${link}\n\n${footer}`;
-  return sendMail(custom?.to || lead.email, `${test ? "[Test] " : ""}${subject}`, tagLinks(html, linkToken(lead.email)), text, { replyTo: host?.email || "info@labb.com" });
+  return sendMail(custom?.to || lead.email, `${test ? "[Test] " : ""}${subject}`, tagLinks(html, linkToken(lead.email)), text, { replyTo: host?.email || "info@labb.com", from: fromFor(host) });
 }
 
 type Mtg = { id: string; starts_at: Date; ends_at: Date; room_url: string };
@@ -280,7 +282,7 @@ export async function emailBooked(lead: LeadRow, m: Mtg, host: { name: string; e
   );
   const text = `Hi ${lead.first_name || "there"},\n\nYou're booked for a ${SLOT_MIN} minute video call with ${host.name} from ${from}.\n\n${when}\n\n${joinText(m.room_url)}\n\nNeed a different time? ${manage}\n\n${org === "Labb" ? "The Labb team" : host.name}\n\n${footer}`;
   return sendMail(lead.email, `${test ? "[Test] " : ""}Confirmed: your call with ${org}, ${when}`, html, text, {
-    replyTo: host.email, attachments: outlook ? [] : [{ filename: "labb-meeting.ics", content: invite, type: "text/calendar; method=REQUEST" }],
+    replyTo: host.email, from: fromFor(host), attachments: outlook ? [] : [{ filename: "labb-meeting.ics", content: invite, type: "text/calendar; method=REQUEST" }],
   });
 }
 
@@ -392,7 +394,7 @@ export async function runMeetingJobs() {
       const org = orgName(g), from = orgFrom(g);
       if (g.notify_lead) await sendMail(lead.email, `Reminder: your call with ${org} at ${when}`,
         emailLayout(`Your call with ${org} starts soon`, `<p>Hi ${first(lead)},</p><p>This is a reminder that your video call with ${esc(g.host_name)} from ${esc(from)} starts at <strong>${esc(when)}</strong>.</p>`, joinCta(g.room_url)),
-        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from ${from} starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email });
+        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from ${from} starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email, from: fromFor(g) });
       await sendMail(g.host_email, `Reminder: call with ${leadName(lead)} at ${when}`,
         emailLayout("Meeting starts soon", `<p>Your call with ${esc(leadName(lead))}${lead.company ? `, ${esc(lead.company)}` : ""} starts at <strong>${esc(when)}</strong>.</p><p><a href="${leadUrlFor(lead)}" style="color:#CF743C">Open the lead</a></p>`, joinCta(g.room_url)),
         `Your call with ${leadName(lead)} starts at ${when}. ${joinText(g.room_url)}`);
@@ -411,7 +413,7 @@ export async function runMeetingJobs() {
       const from = orgFrom(g);
       await sendMail(lead.email, `Starting in 10 minutes: your call with ${g.host_name} from ${orgName(g)}`,
         emailLayout("Your call starts in 10 minutes", `<p>Hi ${first(lead)},</p><p>Your video call with ${esc(g.host_name)} from ${esc(from)} starts at <strong>${esc(when)}</strong>. Use the button below to join from your computer or phone.</p><p style="font-size:13px">${joinLine(g.room_url)}</p>`, joinCta(g.room_url)),
-        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from ${from} starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email });
+        `Hi ${lead.first_name || "there"},\n\nYour video call with ${g.host_name} from ${from} starts at ${when}.\n\n${joinText(g.room_url)}\n\n${footer}`, { replyTo: g.host_email, from: fromFor(g) });
     }
   } catch (e) {
     console.error("[meetings] job failed", e);

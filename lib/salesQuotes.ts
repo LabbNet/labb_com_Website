@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
-import { emailLayout, esc, sendMail } from "@/lib/mail";
+import { emailLayout, esc, partnerFrom, sendMail } from "@/lib/mail";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { absoluteUrl } from "@/lib/site";
 import { kits, type Kit } from "@/lib/kits";
@@ -821,7 +821,7 @@ export async function sendQuote(quoteId: string, by: { id: string; name: string 
   const message = (custom?.message || "").trim().slice(0, 5000) || draft?.message || "";
   const html = emailLayout(`Your quote from ${from}`, paragraphs(message), { href: url, label: "Open your quote" });
   const text = `${message}\n\nOpen your quote: ${url}`;
-  const sent = await sendMail(lead.email, subject, html, text, { replyTo: rep.email, track: { sales_quote: String(q.id) } });
+  const sent = await sendMail(lead.email, subject, html, text, { replyTo: rep.email, from: q.member_id ? partnerFrom(from) : undefined, track: { sales_quote: String(q.id) } });
   if (!sent) throw new Error("The email didn't send. Check the email settings.");
   await db`update sales_quotes set status = case when status = 'draft' then 'sent' else status end, sent_at = coalesce(sent_at, now()), approved_by = ${by.id}, updated_at = now() where id = ${q.id}`;
   // Sending a quote moves the lead to Quote sent (a won lead or an existing client keeps its status).
@@ -962,7 +962,8 @@ export async function markPaid(quoteId: string, cents: number, session: string |
     await notifyRep(q, lead, `Quote ${quoteNumber(q)} accepted and paid`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} accepted <strong>${esc(q.title)}</strong> and paid <strong>${money(cents)}</strong>.</p><p>Signed by ${esc(q.signed_name || "")}${q.signed_title ? `, ${esc(q.signed_title)}` : ""}. Time to start onboarding and ship the order.</p>`);
     await sendMail(lead.email, `Order confirmed: ${q.title}`,
       emailLayout("Thank you. Your order is confirmed", `<p>Hi ${esc(lead.first_name || "there")},</p><p>We received your signed quote ${quoteNumber(q)} and your payment of <strong>${money(cents)}</strong>. Your Labb team will contact you shortly about onboarding and shipping.</p><p>Lab and MRO services are billed later, only as they are used.</p>`, { href: quoteUrl(q.token), label: "View your quote" }),
-      `We received your signed quote ${quoteNumber(q)} and your payment of ${money(cents)}. Your Labb team will contact you shortly. View your quote: ${quoteUrl(q.token)}`);
+      `We received your signed quote ${quoteNumber(q)} and your payment of ${money(cents)}. Your Labb team will contact you shortly. View your quote: ${quoteUrl(q.token)}`,
+      q.member_id ? await repFor(q).then((r) => ({ replyTo: r?.email, from: partnerFrom(r?.clinic || r?.name) })) : {});
   }
 }
 
