@@ -70,6 +70,47 @@ const echo = (init: RequestInit) => json(200, { start_date: JSON.parse(String(in
 const started = (over: Partial<SalesQuote> = {}) => scheduled({ status: "started", handover_body: "{}", started_at: new Date(), ...over });
 
 describe("changeStartDate after the handover (LC-32, contract C5)", () => {
+  // Review S1: changes for one quote run one at a time, so labb.com always ends on the billing system's date.
+  it("two overlapping changes end with the same date here and in billing, whatever order the answers come in", async () => {
+    const { q } = await started();
+    let billing = "";
+    let calls = 0;
+    // The billing system applies each change when it arrives; the first answer comes back last.
+    const f = vi.fn(async (_url: string, init: RequestInit) => {
+      const n = ++calls;
+      billing = JSON.parse(String(init.body)).start_date;
+      const sent = billing;
+      await new Promise((r) => setTimeout(r, n === 1 ? 150 : 5));
+      return json(200, { start_date: sent, order_release_on: null });
+    }) as unknown as typeof fetch;
+    const by = await staff();
+    const [a, b] = await Promise.all([
+      changeStartDate(q.id, addDays(TODAY, 10), "client", new Date(), f),
+      changeStartDate(q.id, addDays(TODAY, 20), by, new Date(), f),
+    ]);
+    expect([a, b]).toContainEqual({ ok: true });
+    expect(await startOf(q.id)).toBe(billing);
+    // The second change saw the date move under it and was refused instead of overwriting.
+    expect(calls).toBe(1);
+    expect([a, b]).toContainEqual({ ok: false, error: "try_later" });
+  });
+
+  it("a double submit of the same date succeeds twice with one billing call and one change logged", async () => {
+    const { q, lead } = await started();
+    const f = vi.fn(async (_url: string, init: RequestInit) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return echo(init);
+    }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    const by = await staff();
+    const day = addDays(TODAY, 12);
+    expect(await Promise.all([changeStartDate(q.id, day, by, new Date(), f), changeStartDate(q.id, day, by, new Date(), f)])).toEqual([{ ok: true }, { ok: true }]);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(await startOf(q.id)).toBe(day);
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id} and detail like 'Start date%'`;
+    expect(ev).toHaveLength(1);
+    expect(mail.sendMail).toHaveBeenCalledTimes(1);
+  });
+
   it("change_after_handover_calls_freddy_and_saves", async () => {
     const { q } = await started();
     const f = fakeFetch(echo);
@@ -201,7 +242,8 @@ describe("changeStartDate", () => {
     expect(mail.sendMail).toHaveBeenCalledTimes(1);
     const [to, subject, , text] = mail.sendMail.mock.calls[0] as [string, string, string, string];
     expect(to).toBe("billing@example.test");
-    expect(subject).toContain("Your Labb account is ready");
+    // Still scheduled (handover not yet confirmed): the setting-up wording (review N1).
+    expect(subject).toContain("setting up your Labb account");
     expect(text).toContain("Nothing was charged");
     expect(lead.id).toBeTruthy();
   });

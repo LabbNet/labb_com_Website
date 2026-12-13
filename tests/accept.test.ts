@@ -32,7 +32,7 @@ import { POST } from "@/app/api/quote/route";
 import { GET as PRINT } from "@/app/quote/[token]/print/route";
 import QuotePage from "@/app/quote/[token]/page";
 import { renderToStaticMarkup } from "react-dom/server";
-import { buildHandoverBody } from "@/lib/handover";
+import { buildHandoverBody, hasFirstShipment } from "@/lib/handover";
 import { getQuote, getQuoteByToken } from "@/lib/salesQuotes";
 import { makeMember, makeQuote, resetDb } from "./helpers";
 
@@ -237,13 +237,18 @@ describe("scheduledEmail", () => {
   it("scheduled_email_wording_with_and_without_products", async () => {
     const withKit = await scheduledQuote();
     const a = scheduledEmail(withKit.q, withKit.lead, withKit.items, new Date("2026-12-09T15:00:00Z"));
+    // Sent when the card is saved, before the handover is confirmed: the account is still being set up (review N1).
+    expect(a.text).toContain("We're setting up your account now. It'll be ready in a few minutes. Billing starts on January 4, 2027.");
+    expect(a.text).not.toContain("ready now");
+    expect(a.subject).not.toContain("is ready");
     for (const part of [a.text, a.html]) {
-      expect(part).toContain("Your account is ready now. Billing starts on January 4, 2027.");
+      expect(part).toContain("setting up your account now");
       expect(part).toContain("Your first shipment goes out on January 4, 2027.");
       expect(part).not.toMatch(/freddy/i);
     }
     const subOnly = await scheduledQuote({}, [ITEMS[1], { name: "Reader", category: "readers", unit: "each", unit_cents: 49900, qty: 1, billing: "once", excluded: true }]);
-    const b = scheduledEmail(subOnly.q, subOnly.lead, subOnly.items, new Date("2026-12-09T15:00:00Z"));
+    const b = scheduledEmail({ ...subOnly.q, status: "started" }, subOnly.lead, subOnly.items, new Date("2026-12-09T15:00:00Z"));
+    expect(b.subject).toContain("Your Labb account is ready");
     for (const part of [b.text, b.html]) {
       expect(part).toContain("Your account is ready now. Billing starts on January 4, 2027.");
       expect(part).not.toContain("first shipment");
@@ -277,7 +282,7 @@ describe("subscription only (LC-32)", () => {
 
   it("subscription_only_with_no_monthly_items_refused", async () => {
     const { q } = await sentQuote({}, [ITEMS[0], { name: "DOT lab test", category: "lab-mro", unit: "test", unit_cents: 3500, qty: 0, billing: "invoiced" }]);
-    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(`/quote/${q.token}?open=1&e=empty#accept`);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(`/quote/${q.token}?open=1&e=subonly#accept`);
     const r = await row(q.id);
     expect(r.status).toBe("sent");
     expect(r.signed_at).toBeNull();
@@ -305,8 +310,45 @@ describe("subscription only (LC-32)", () => {
     expect(html).not.toContain("12 panel cup");
     expect(html).not.toContain("Reader");
     expect(html).toContain("Labb software");
-    expect(html).toContain("Your account is ready now.");
+    expect(html).toContain("We&#x27;re setting up your account now. It&#x27;ll be ready in a few minutes.");
+    expect(html).not.toContain("ready now");
     expect(html).not.toContain("first shipment");
+  });
+
+  // Review B1: subscription only leaves off the products that make up a first order; setup and services stay.
+  const SERVICE: Partial<QuoteItem> = { name: "Setup and training", category: "services", unit: "each", unit_cents: 50000, qty: 1, adjustable: false, billing: "once" };
+  it("subscription only keeps setup and services and leaves off readers", async () => {
+    const { q, lead } = await sentQuote({}, [ITEMS[1], SERVICE, ITEMS[0]]);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    const after = await items(q.id);
+    expect(after.find((i) => i.name === "Setup and training")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "Labb software")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "Reader")!.excluded).toBe(true);
+    const all = await getQuote(String(q.id));
+    const body = buildHandoverBody({ ...all!.q, start_date: new Date(`${todayEt()}T00:00:00Z`) }, all!.items, lead as LeadRow, "rep@example.test");
+    expect(body.lines.map((l) => l.name).sort()).toEqual(["Labb software", "Setup and training"]);
+    // The setup fee is not a shipment.
+    expect(hasFirstShipment(all!.items)).toBe(false);
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/1 product left off/));
+  });
+
+  it("SaaS and services only: no shipment line and no subscription-only box", async () => {
+    const { q, lead, items: its } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], SERVICE]);
+    expect(hasFirstShipment(its)).toBe(false);
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1" }) }));
+    expect(html).not.toContain('name="subscription_only"');
+    const m = scheduledEmail({ ...q, status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") }, lead, its, new Date("2026-12-09T15:00:00Z"));
+    expect(m.text).not.toContain("first shipment");
+    // Products with a quantity are a first shipment; a reader at 0 is not.
+    expect(hasFirstShipment([...its, { ...its[0], category: "readers", billing: "once", qty: 1 }])).toBe(true);
+    expect(hasFirstShipment([...its, { ...its[0], category: "readers", billing: "once", qty: 0 }])).toBe(false);
+  });
+
+  it("explains a refusal caused by subscription only (review N2)", async () => {
+    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[0], SERVICE]);
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1", e: "subonly" }) }));
+    expect(html).toContain("Subscription only needs a monthly plan on the quote. Untick it or ask your Labb rep.");
   });
 
   it("records every agreement the form listed, even one whose items were left off", async () => {

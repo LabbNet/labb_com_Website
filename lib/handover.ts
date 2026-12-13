@@ -62,10 +62,19 @@ export function handoverLines(items: QuoteItem[]): HandoverLine[] {
 }
 
 /**
- * Whether the quote, as accepted, has a first shipment: a one-time line the billing system will hold as the
- * first order until the start date (LC-32). The same rule as handoverLines, so the client's wording matches.
+ * The product categories that make up a first order (something ships). Setup and services are one-time fees,
+ * not products: "Subscription only" keeps them and they are never a shipment (review B1). Every shippable
+ * category in QUOTE_PRICE_CATEGORIES is here; saas is monthly and lab-mro is billed as used.
  */
-export const hasFirstShipment = (items: QuoteItem[]): boolean => handoverLines(items).some((l) => l.billing === "once");
+export const FIRST_ORDER_CATEGORIES: readonly string[] = ["readers", "stands", "rapid-kits"];
+export const isFirstOrderProduct = (i: Pick<QuoteItem, "billing" | "category">): boolean =>
+  i.billing === "once" && FIRST_ORDER_CATEGORIES.includes(i.category ?? "");
+
+/**
+ * Whether the quote, as accepted, has a first shipment: a product line (FIRST_ORDER_CATEGORIES) the billing
+ * system will hold as the first order until the start date (LC-32). Lines are those handoverLines sends.
+ */
+export const hasFirstShipment = (items: QuoteItem[]): boolean => items.some((i) => !i.excluded && i.qty > 0 && isFirstOrderProduct(i));
 
 const last10 = (s: string | null | undefined) => (s || "").replace(/\D/g, "").slice(-10);
 const place = (a: Address): Place => ({ address: a.address1, address2: a.address2 ?? "", city: a.city, state: a.state, zip: a.zip });

@@ -28,18 +28,21 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow, items: QuoteItem[],
   const link = startDateLink(q.token);
   const changeable = !!q.start_date && ymd(new Date(q.start_date)) > todayEt(now);
   const ships = hasFirstShipment(items);
-  const subject = `Your Labb account is ready. Billing starts ${date}`;
+  // Until the handover is confirmed (still scheduled, as when the card is saved) the account is being set up;
+  // "ready now" only for a started quote (review N1).
+  const ready = q.status === "started";
+  const subject = ready ? `Your Labb account is ready. Billing starts ${date}` : `We're setting up your Labb account. Billing starts ${date}`;
   const paras = [
     `Hi ${lead.first_name || "there"},`,
     `Thank you for signing quote ${quoteNumber(q)}. Your card is saved. Nothing was charged.`,
-    `Your account is ready now. Billing starts on ${date}.${ships ? ` Your first shipment goes out on ${date}.` : ""} Look out for a separate email with your login.`,
+    `${ready ? "Your account is ready now." : "We're setting up your account now. It'll be ready in a few minutes."} Billing starts on ${date}.${ships ? ` Your first shipment goes out on ${date}.` : ""} Look out for a separate email with your login.`,
     ships
       ? `From ${date} your card on file is billed: software billed ${term.value}, and equipment and shipping when it ships. Taxes are added where they apply.`
       : `From ${date} your card on file is billed for software, billed ${term.value}. Taxes are added where they apply. Your Labb team will contact you to set up your first order.`,
     ...(changeable ? [`Need a different start date? You can change it until the day before ${date}: ${link}`] : []),
   ];
   const html = emailLayout(
-    "Your account is ready",
+    ready ? "Your account is ready" : "We're setting up your account",
     paras.map((p) => `<p>${esc(p)}</p>`).join(""),
     changeable ? { href: link, label: "Change your start date" } : undefined,
   );
@@ -292,17 +295,28 @@ export async function changeStartDate(
   if (client && !(q.start_date && ymd(new Date(q.start_date)) > today)) return { ok: false, error: "not_scheduled" };
   if (!validStartDate(newYmd, today)) return { ok: false, error: "invalid_date" };
   const old = q.start_date ? ymd(new Date(q.start_date)) : "none";
-  let u: SalesQuote | undefined;
-  if (q.status === "scheduled" && !q.handover_body && !q.handover_claimed_at) {
-    [u] = await db<SalesQuote[]>`update sales_quotes set start_date = ${newYmd}::date, updated_at = now()
-      where id = ${id} and flow = 'lead-to-client' and status = 'scheduled' and handover_body is null and handover_claimed_at is null
-        and (${!client}::boolean or start_date > ${today}::date)
-      returning *`;
-    if (!u) {
-      const [r] = await db<SalesQuote[]>`select * from sales_quotes where id = ${id}`;
+  // Changes for one quote run one at a time (review S1): a per-quote transaction lock is held across the
+  // billing system call and the local update, so labb.com always ends on the date the billing system took.
+  // Inside the lock the row is read again; if another change moved it (or its state changed) since the
+  // first read, this one is refused and the caller is asked to try again with the page as it is now.
+  // A repeat of the date the quote already has (a double click) is a success with nothing to do.
+  const res = await db.begin(async (tx): Promise<{ ok: true; u: SalesQuote | null } | { ok: false; error: StartDateError }> => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`sales_quote_start_date:${id}`}, 0))`;
+    const [n] = await tx<SalesQuote[]>`select * from sales_quotes where id = ${id}`;
+    if (n && n.flow === "lead-to-client" && (n.status === "scheduled" || n.status === "started") && n.start_date && ymd(new Date(n.start_date)) === newYmd) return { ok: true, u: null };
+    const same = !!n && (n.start_date ? ymd(new Date(n.start_date)) : "none") === old && n.status === q.status
+      && !!n.handover_body === !!q.handover_body && !!n.handover_claimed_at === !!q.handover_claimed_at;
+    if (!same) return { ok: false, error: n && n.flow === "lead-to-client" && (n.status === "scheduled" || n.status === "started") ? "try_later" : "not_scheduled" };
+    if (n.status === "scheduled" && !n.handover_body && !n.handover_claimed_at) {
+      // Not yet sent: the local change. The UPDATE repeats every guard, so a sender claim made since wins.
+      const [u] = await tx<SalesQuote[]>`update sales_quotes set start_date = ${newYmd}::date, updated_at = now()
+        where id = ${id} and flow = 'lead-to-client' and status = 'scheduled' and handover_body is null and handover_claimed_at is null
+          and (${!client}::boolean or start_date > ${today}::date)
+        returning *`;
+      if (u) return { ok: true, u };
+      const [r] = await tx<SalesQuote[]>`select * from sales_quotes where id = ${id}`;
       return { ok: false, error: r?.handover_body || r?.handover_claimed_at || r?.status === "started" ? "try_later" : "not_scheduled" };
     }
-  } else {
     const o = await sendStartDate(freddyConfig(), id, newYmd, fetchImpl);
     if (o.kind === "already_started") return { ok: false, error: "already_started" };
     if (o.kind === "invalid") return { ok: false, error: "invalid_date" };
@@ -310,9 +324,12 @@ export async function changeStartDate(
       console.error("[quote] start date change not confirmed", id, o.reason);
       return { ok: false, error: "try_later" };
     }
-    [u] = await db<SalesQuote[]>`update sales_quotes set start_date = ${o.start_date}::date, updated_at = now() where id = ${id} returning *`;
-    if (!u) return { ok: false, error: "not_scheduled" };
-  }
+    const [u] = await tx<SalesQuote[]>`update sales_quotes set start_date = ${o.start_date}::date, updated_at = now() where id = ${id} returning *`;
+    return u ? { ok: true, u } : { ok: false, error: "not_scheduled" };
+  });
+  if (!res.ok) return res;
+  if (!res.u) return { ok: true };
+  const u = res.u;
   const moved = ymd(new Date(u.start_date!));
   await logLeadEvent(u.lead_id, "quote", `Start date for quote ${quoteNumber(u)} changed from ${old} to ${moved}${client ? " by the client" : ""}`, client ? null : by);
   if (!client) {

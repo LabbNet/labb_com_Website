@@ -10,7 +10,7 @@ import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
 import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, START_DATE_MAX_DAYS, addDays, isNewFlowQuote, todayEt, usesHandoverFlow } from "@/lib/leadToClient";
 import { clientCanChangeStart } from "@/lib/handoverJobs";
-import { hasFirstShipment } from "@/lib/handover";
+import { hasFirstShipment, isFirstOrderProduct } from "@/lib/handover";
 import { drugsFor, termChoice, getQuoteByToken, isLockedStatus, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Your Labb quote", robots: { index: false, follow: false } };
@@ -52,13 +52,15 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   // On CPP member quotes the member is the client's authorized Labb rep.
   const repLabel = q.member_id ? `${rep?.name || "your rep"}${rep?.clinic ? ` at ${rep.clinic}` : ""}` : "your Labb rep";
 
-  // Lead to client (LC-32): the account is ready at signing; billing, and the first shipment when one-time
-  // items were accepted, start on the start date.
+  // Lead to client (LC-32): the account is set up at signing; billing, and the first shipment when products
+  // were accepted, start on the start date. Until the handover is confirmed (still scheduled) the account is
+  // being set up; "ready now" only once it has started (review N1).
   const ships = hasFirstShipment(items);
   const startAhead = !!q.start_date && new Date(q.start_date).toISOString().slice(0, 10) > today;
   const billingLine = `Billing starts on ${startDay || "your start date"}.${ships ? ` Your first shipment goes out on ${startDay || "your start date"}.` : ""}`;
-  const readyLine = `Your account is ready now. ${billingLine}`;
-  const offerSubOnly = handover && items.some((i) => i.billing === "once");
+  const settingUpLine = `We're setting up your account now. It'll be ready in a few minutes. ${billingLine}`;
+  // Subscription only is offered when the quote has products for a first order (setup and services stay, review B1).
+  const offerSubOnly = handover && items.some(isFirstOrderProduct);
   // Lead to client: moving the start date (the confirmation email's ?start=1#start link), before and after the handover.
   const startForm = (
     <>
@@ -100,7 +102,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         ) : (
           <>
             {handover && q.status === "scheduled" ? (
-              <div className="qp-banner ok" id="start"><strong>Your card is saved and nothing was charged.</strong> {readyLine}
+              <div className="qp-banner ok" id="start"><strong>Your card is saved and nothing was charged.</strong> {settingUpLine}
                 {startForm}
               </div>
             ) : handover && q.status === "started" ? (
@@ -144,6 +146,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                 {handover ? <p>Sign to accept quote {quoteNumber(q)} for {who}. {NEW_FLOW_BILLING_NOTE}</p> : <p>Sign to accept quote {quoteNumber(q)} for {who}. {t.dueToday > 0 ? (cardPay ? <>You&apos;ll then pay <strong>{money(t.dueToday)}</strong> by card or bank on a secure checkout page to finalize your order.</> : <>{biller} will then send an invoice for <strong>{money(t.dueToday)}</strong> to finalize your order.</>) : null}</p>}
                 {sp.e === "sign" && <p className="form-error">Type your full name and check both boxes to sign.</p>}
                 {sp.e === "empty" && <p className="form-error">Add at least one item before you accept.</p>}
+                {sp.e === "subonly" && <p className="form-error">Subscription only needs a monthly plan on the quote. Untick it or ask {repLabel}.</p>}
                 {sp.e === "billing" && <p className="form-error">Complete the billing email, phone and address{" "}(and the shipping address, if different) before you sign.</p>}
                 {sp.e === "start" && <p className="form-error">Choose a start date from today to {START_DATE_MAX_DAYS} days from now.</p>}
                 {sp.e === "consent" && <p className="form-error">Check the card authorization box to sign.</p>}

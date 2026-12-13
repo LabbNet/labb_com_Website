@@ -81,7 +81,9 @@ describe("quote page, lead to client", () => {
 
   it("scheduled, started and setup-failed banners", async () => {
     expect(await render({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") }))
-      .toContain("Your card is saved and nothing was charged.</strong> Your account is ready now. Billing starts on January 4, 2027. Your first shipment goes out on January 4, 2027.");
+      .toContain("Your card is saved and nothing was charged.</strong> We&#x27;re setting up your account now. It&#x27;ll be ready in a few minutes. Billing starts on January 4, 2027. Your first shipment goes out on January 4, 2027.");
+    expect(await render({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") })).not.toContain("ready now");
+    expect(await render({ status: "started", flow: "lead-to-client", start_date: new Date(Date.now() + 10 * 86400000) })).toContain("Your account is ready now.");
     expect(await render({ status: "started", flow: "lead-to-client" })).toContain("Your Labb account is set up.");
     const failed = await render({ status: "handover_failed", flow: "lead-to-client", handover_error: { step: "create_client", error: "email_taken", message: "secret detail", retryable: false } });
     expect(failed).toContain("We&#x27;re setting up your account.");
