@@ -9,8 +9,8 @@ beforeEach(resetDb);
 
 describe("no Freddy in client-facing text", () => {
   it("the scheduled email", async () => {
-    const { q, lead } = await makeQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") });
-    const m = scheduledEmail(q, lead);
+    const { q, lead, items } = await makeQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") });
+    const m = scheduledEmail(q, lead, items);
     for (const part of [m.subject, m.html, m.text]) expect(part).not.toMatch(/freddy/i);
   });
 

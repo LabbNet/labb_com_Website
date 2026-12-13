@@ -18,15 +18,15 @@ const metaFor = (q: Pick<SalesQuote, "id" | "lead_id">) => ({ kind: LC_KIND, quo
 export async function onScheduled(quoteId: string): Promise<void> {
   const data = await getQuote(quoteId);
   if (!data) return;
-  const { q } = data;
+  const { q, items } = data;
   const [lead] = await sql()<LeadRow[]>`select * from leads where id = ${q.lead_id}`;
   if (!lead) return;
   const start = q.start_date ? ymd(new Date(q.start_date)) : "no date";
-  const m = scheduledEmail(q, lead);
+  const m = scheduledEmail(q, lead, items);
   await sendMail(q.billing?.email || lead.email, m.subject, m.html, m.text).catch((e) => console.error("[quote] scheduled email", e));
   await logLeadEvent(q.lead_id, "quote", `Card saved for quote ${quoteNumber(q)}; starts ${start}`, null);
   await notifyRep(q, lead, `Quote ${quoteNumber(q)}: card saved`,
-    `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} saved a card for <strong>${esc(q.title)}</strong>. Nothing was charged. Account setup runs on ${esc(start)}.</p>`);
+    `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} saved a card for <strong>${esc(q.title)}</strong>. Nothing was charged. Their account is being set up now; billing starts on ${esc(start)}.</p>`);
 }
 
 /** Indirection so the transition hook can be observed in tests. */

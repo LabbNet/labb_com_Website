@@ -3,7 +3,7 @@ import "server-only";
 // hands a quote to Labb's billing system on its start date, with backoff and staff alerts.
 // Client-facing text says "Labb", never the billing system's name; staff alerts scrub it too (forwarded).
 import { sql } from "@/lib/db";
-import { buildHandoverBody, InvalidQuote, nextRetryAt, postHandover, sendStartDate, shouldAlert, type HandoverOutcome } from "@/lib/handover";
+import { buildHandoverBody, hasFirstShipment, InvalidQuote, nextRetryAt, postHandover, sendStartDate, shouldAlert, type HandoverOutcome } from "@/lib/handover";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { freddyConfig, todayEt, validStartDate, ymd } from "@/lib/leadToClient";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
@@ -17,23 +17,29 @@ export const startDateLink = (token: string) => `${quoteUrl(token)}?start=1#star
 const longDate = (d: Date) => new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 /**
- * Confirmation sent to the lead once their card is saved and the quote is scheduled. The lead can move
- * the date online until the day before it (clientCanChangeStart), so the link is left out on the day.
+ * Confirmation sent to the lead once their card is saved and the quote is scheduled. The account is set up
+ * right away (LC-32); billing, and the first shipment when the quote has one, start on the start date.
+ * The lead can move the date online until the day before it (clientCanChangeStart), so the link is left
+ * out on the day. `items` are the quote's lines (excluded lines are ignored).
  */
-export function scheduledEmail(q: SalesQuote, lead: LeadRow, now: Date = new Date()): { subject: string; html: string; text: string } {
+export function scheduledEmail(q: SalesQuote, lead: LeadRow, items: QuoteItem[], now: Date = new Date()): { subject: string; html: string; text: string } {
   const date = q.start_date ? longDate(q.start_date) : "your start date";
   const term = termInfo(q.saas_term);
   const link = startDateLink(q.token);
   const changeable = !!q.start_date && ymd(new Date(q.start_date)) > todayEt(now);
-  const subject = `Your Labb account starts ${date}`;
+  const ships = hasFirstShipment(items);
+  const subject = `Your Labb account is ready. Billing starts ${date}`;
   const paras = [
     `Hi ${lead.first_name || "there"},`,
     `Thank you for signing quote ${quoteNumber(q)}. Your card is saved. Nothing was charged.`,
-    `Your Labb account starts on ${date}. That day we set up your account and email your login. From then on your card on file is billed: software billed ${term.value}, and equipment and shipping when it ships. Taxes are added where they apply.`,
+    `Your account is ready now. Billing starts on ${date}.${ships ? ` Your first shipment goes out on ${date}.` : ""} Look out for a separate email with your login.`,
+    ships
+      ? `From ${date} your card on file is billed: software billed ${term.value}, and equipment and shipping when it ships. Taxes are added where they apply.`
+      : `From ${date} your card on file is billed for software, billed ${term.value}. Taxes are added where they apply. Your Labb team will contact you to set up your first order.`,
     ...(changeable ? [`Need a different start date? You can change it until the day before ${date}: ${link}`] : []),
   ];
   const html = emailLayout(
-    "Your card is saved",
+    "Your account is ready",
     paras.map((p) => `<p>${esc(p)}</p>`).join(""),
     changeable ? { href: link, label: "Change your start date" } : undefined,
   );
@@ -312,7 +318,8 @@ export async function changeStartDate(
   if (!client) {
     const [lead] = await db<LeadRow[]>`select * from leads where id = ${u.lead_id}`;
     if (lead) {
-      const m = scheduledEmail(u, lead, now);
+      const items = await db<QuoteItem[]>`select * from sales_quote_items where quote_id = ${u.id} order by sort, id`;
+      const m = scheduledEmail(u, lead, items, now);
       await sendMail(u.billing?.email || lead.email, m.subject, m.html, m.text).catch((e) => console.error("[quote] start date email", e));
     }
   }

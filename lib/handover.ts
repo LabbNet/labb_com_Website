@@ -61,6 +61,12 @@ export function handoverLines(items: QuoteItem[]): HandoverLine[] {
     }));
 }
 
+/**
+ * Whether the quote, as accepted, has a first shipment: a one-time line the billing system will hold as the
+ * first order until the start date (LC-32). The same rule as handoverLines, so the client's wording matches.
+ */
+export const hasFirstShipment = (items: QuoteItem[]): boolean => handoverLines(items).some((l) => l.billing === "once");
+
 const last10 = (s: string | null | undefined) => (s || "").replace(/\D/g, "").slice(-10);
 const place = (a: Address): Place => ({ address: a.address1, address2: a.address2 ?? "", city: a.city, state: a.state, zip: a.zip });
 

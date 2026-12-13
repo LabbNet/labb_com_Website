@@ -12,6 +12,10 @@ vi.mock("next/headers", () => ({
     delete: (n: string) => void scope.cookies.delete(n),
   }),
 }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh() {}, push() {}, replace() {} }),
+  notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+}));
 vi.mock("@/lib/commerce", async (orig) => ({ ...(await orig<object>()), stripe: () => { throw new Error("no Stripe in tests"); }, stripeEnabled: true }));
 const fakes = vi.hoisted(() => ({ startCardSetup: vi.fn(), markPaid: vi.fn(), quoteCheckout: vi.fn() }));
 vi.mock("@/lib/leadToClientCard", async (orig) => ({ ...(await orig<object>()), startCardSetup: fakes.startCardSetup }));
@@ -23,7 +27,13 @@ import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, addDays, newFlowCopy, toda
 import { scheduledEmail, startDateLink } from "@/lib/handoverJobs";
 import { onScheduled } from "@/lib/leadToClientCard";
 import { DEFAULT_TEMPLATE, quoteUrl, type QuoteItem, type SalesQuote } from "@/lib/salesQuotes";
+import type { LeadRow } from "@/lib/leads";
 import { POST } from "@/app/api/quote/route";
+import { GET as PRINT } from "@/app/quote/[token]/print/route";
+import QuotePage from "@/app/quote/[token]/page";
+import { renderToStaticMarkup } from "react-dom/server";
+import { buildHandoverBody } from "@/lib/handover";
+import { getQuote, getQuoteByToken } from "@/lib/salesQuotes";
 import { makeMember, makeQuote, resetDb } from "./helpers";
 
 const SITE = "https://labb.test";
@@ -201,9 +211,11 @@ describe("action=card", () => {
 });
 
 describe("scheduledEmail", () => {
+  const scheduledQuote = (over: Partial<SalesQuote> = {}, items = ITEMS) =>
+    sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z"), saas_term: "quarterly", ...over }, items);
   it("names the start date, says nothing was charged and links to change the date", async () => {
-    const { q, lead } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z"), saas_term: "quarterly" });
-    const m = scheduledEmail(q, lead, new Date("2026-12-09T15:00:00Z"));
+    const { q, lead, items } = await scheduledQuote();
+    const m = scheduledEmail(q, lead, items, new Date("2026-12-09T15:00:00Z"));
     for (const part of [m.text, m.html]) {
       expect(part).toContain("January 4, 2027");
       expect(part).toContain("Nothing was charged");
@@ -217,9 +229,115 @@ describe("scheduledEmail", () => {
   });
 
   it("offers no change link when the start date is today", async () => {
-    const { q, lead } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date(`${todayEt()}T00:00:00Z`) });
-    const m = scheduledEmail(q, lead);
+    const { q, lead, items } = await sentQuote({ status: "scheduled", flow: "lead-to-client", start_date: new Date(`${todayEt()}T00:00:00Z`) });
+    const m = scheduledEmail(q, lead, items);
     for (const part of [m.text, m.html]) expect(part).not.toContain(startDateLink(q.token));
+  });
+
+  it("scheduled_email_wording_with_and_without_products", async () => {
+    const withKit = await scheduledQuote();
+    const a = scheduledEmail(withKit.q, withKit.lead, withKit.items, new Date("2026-12-09T15:00:00Z"));
+    for (const part of [a.text, a.html]) {
+      expect(part).toContain("Your account is ready now. Billing starts on January 4, 2027.");
+      expect(part).toContain("Your first shipment goes out on January 4, 2027.");
+      expect(part).not.toMatch(/freddy/i);
+    }
+    const subOnly = await scheduledQuote({}, [ITEMS[1], { name: "Reader", category: "readers", unit: "each", unit_cents: 49900, qty: 1, billing: "once", excluded: true }]);
+    const b = scheduledEmail(subOnly.q, subOnly.lead, subOnly.items, new Date("2026-12-09T15:00:00Z"));
+    for (const part of [b.text, b.html]) {
+      expect(part).toContain("Your account is ready now. Billing starts on January 4, 2027.");
+      expect(part).not.toContain("first shipment");
+      expect(part).toContain("first order");
+      expect(part).not.toContain("when it ships");
+    }
+  });
+});
+
+describe("subscription only (LC-32)", () => {
+  const KIT_ITEMS: Partial<QuoteItem>[] = [
+    { name: "12 panel cup", category: "rapid-kits", unit: "box", unit_cents: 450, qty: 4, min_qty: 2, billing: "once" },
+    ...ITEMS,
+  ];
+  const items = async (id: string) => sql()<QuoteItem[]>`select * from sales_quote_items where quote_id = ${id} order by sort, id`;
+
+  it("subscription_only_excludes_one_time_items", async () => {
+    const { q, lead } = await sentQuote({}, KIT_ITEMS);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    const r = await row(q.id);
+    expect(r.status).toBe("signed");
+    expect(r.signed_hash).toBeTruthy();
+    const after = await items(q.id);
+    expect(after.filter((i) => i.billing === "once").every((i) => i.excluded)).toBe(true);
+    expect(after.filter((i) => i.billing === "monthly").every((i) => !i.excluded)).toBe(true);
+    // The card step gets the quote as accepted.
+    expect(fakes.startCardSetup).toHaveBeenCalledTimes(1);
+    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/subscription only/i));
+  });
+
+  it("subscription_only_with_no_monthly_items_refused", async () => {
+    const { q } = await sentQuote({}, [ITEMS[0], { name: "DOT lab test", category: "lab-mro", unit: "test", unit_cents: 3500, qty: 0, billing: "invoiced" }]);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(`/quote/${q.token}?open=1&e=empty#accept`);
+    const r = await row(q.id);
+    expect(r.status).toBe("sent");
+    expect(r.signed_at).toBeNull();
+    expect((await items(q.id)).some((i) => i.excluded)).toBe(false);
+    expect(fakes.startCardSetup).not.toHaveBeenCalled();
+  });
+
+  it("without the choice every item is kept", async () => {
+    const { q } = await sentQuote({}, KIT_ITEMS);
+    expect(await post(signForm(q.token))).toBe(CHECKOUT);
+    expect((await items(q.id)).some((i) => i.excluded)).toBe(false);
+  });
+
+  it("pdf_and_handover_show_only_accepted_items", async () => {
+    const { q, lead } = await sentQuote({}, KIT_ITEMS);
+    await post(signForm(q.token, { subscription_only: "1" }));
+    // The onboarding sheet (PDF), the print page and the quote page read getQuoteByToken's items.
+    const shown = await getQuoteByToken(q.token);
+    expect(shown!.items.map((i) => i.name)).toEqual(["Labb software"]);
+    const all = await getQuote(String(q.id));
+    const body = buildHandoverBody({ ...all!.q, start_date: new Date(`${todayEt()}T00:00:00Z`) }, all!.items, lead as LeadRow, "rep@example.test");
+    expect(body.lines.map((l) => l.name)).toEqual(["Labb software"]);
+    await sql()`update sales_quotes set status = 'scheduled' where id = ${q.id}`;
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({}) }));
+    expect(html).not.toContain("12 panel cup");
+    expect(html).not.toContain("Reader");
+    expect(html).toContain("Labb software");
+    expect(html).toContain("Your account is ready now.");
+    expect(html).not.toContain("first shipment");
+  });
+
+  it("records every agreement the form listed, even one whose items were left off", async () => {
+    const [c] = await sql()<{ id: string }[]>`insert into quote_contracts (title, filename, size_bytes, data, sha256, audience, auto_rule)
+      values ('Kit price agreement', 'kits.pdf', 3, ${Buffer.from("pdf")}, 'abc123', 'both', 'kits') returning id::text`;
+    const { q } = await sentQuote({ design: "v2" } as Partial<SalesQuote>, KIT_ITEMS);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    const r = await row(q.id);
+    expect((r.signed_contracts as { id: string }[] | null)?.map((x) => x.id)).toEqual([c.id]);
+  });
+
+  it("the print page (the quote document and PDF) shows only what was accepted", async () => {
+    const { q } = await sentQuote({ design: "v2" } as Partial<SalesQuote>, KIT_ITEMS);
+    await post(signForm(q.token, { subscription_only: "1" }));
+    const res = await PRINT(new Request(`${SITE}/quote/${q.token}/print`), { params: Promise.resolve({ token: q.token }) });
+    expect(res.status).toBe(200);
+    const doc = await res.text();
+    expect(doc).toContain("Labb software");
+    expect(doc).not.toContain("12 panel cup");
+    expect(doc).not.toContain("Reader");
+    expect(doc).not.toContain("$949.00");
+  });
+
+  it("the accept form offers the choice only when the quote has one-time items", async () => {
+    const a = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, KIT_ITEMS);
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: a.q.token }), searchParams: Promise.resolve({ open: "1" }) }));
+    expect(html).toContain('name="subscription_only"');
+    expect(html).toContain("Subscription only. Labb will set up my first order with me.");
+    const b = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1]]);
+    const html2 = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: b.q.token }), searchParams: Promise.resolve({ open: "1" }) }));
+    expect(html2).not.toContain('name="subscription_only"');
   });
 });
 

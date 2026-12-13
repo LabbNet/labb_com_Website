@@ -201,7 +201,7 @@ describe("changeStartDate", () => {
     expect(mail.sendMail).toHaveBeenCalledTimes(1);
     const [to, subject, , text] = mail.sendMail.mock.calls[0] as [string, string, string, string];
     expect(to).toBe("billing@example.test");
-    expect(subject).toContain("Your Labb account starts");
+    expect(subject).toContain("Your Labb account is ready");
     expect(text).toContain("Nothing was charged");
     expect(lead.id).toBeTruthy();
   });

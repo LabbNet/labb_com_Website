@@ -10,6 +10,7 @@ import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
 import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, START_DATE_MAX_DAYS, addDays, isNewFlowQuote, todayEt, usesHandoverFlow } from "@/lib/leadToClient";
 import { clientCanChangeStart } from "@/lib/handoverJobs";
+import { hasFirstShipment } from "@/lib/handover";
 import { drugsFor, termChoice, getQuoteByToken, isLockedStatus, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Your Labb quote", robots: { index: false, follow: false } };
@@ -51,6 +52,13 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   // On CPP member quotes the member is the client's authorized Labb rep.
   const repLabel = q.member_id ? `${rep?.name || "your rep"}${rep?.clinic ? ` at ${rep.clinic}` : ""}` : "your Labb rep";
 
+  // Lead to client (LC-32): the account is ready at signing; billing, and the first shipment when one-time
+  // items were accepted, start on the start date.
+  const ships = hasFirstShipment(items);
+  const startAhead = !!q.start_date && new Date(q.start_date).toISOString().slice(0, 10) > today;
+  const billingLine = `Billing starts on ${startDay || "your start date"}.${ships ? ` Your first shipment goes out on ${startDay || "your start date"}.` : ""}`;
+  const readyLine = `Your account is ready now. ${billingLine}`;
+  const offerSubOnly = handover && items.some((i) => i.billing === "once");
   // Lead to client: moving the start date (the confirmation email's ?start=1#start link), before and after the handover.
   const startForm = (
     <>
@@ -92,11 +100,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         ) : (
           <>
             {handover && q.status === "scheduled" ? (
-              <div className="qp-banner ok" id="start"><strong>Your card is saved and nothing was charged.</strong> Your Labb account starts on {startDay || "your start date"}.
+              <div className="qp-banner ok" id="start"><strong>Your card is saved and nothing was charged.</strong> {readyLine}
                 {startForm}
               </div>
             ) : handover && q.status === "started" ? (
-              <div className="qp-banner ok" id="start"><strong>Your Labb account is set up.</strong> Check your email for your login.
+              <div className="qp-banner ok" id="start">{startAhead ? <><strong>Your account is ready now.</strong> {billingLine} Check your email for your login.</> : <><strong>Your Labb account is set up.</strong> Check your email for your login.</>}
                 {startForm}
               </div>
             ) : handover && q.status === "handover_failed" ? (
@@ -151,6 +159,9 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                 )}
                 {handover && (
                   <div className="field" id="start"><label htmlFor="s-start">When do you want to begin?<span className="req">*</span></label><input id="s-start" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={today} /></div>
+                )}
+                {offerSubOnly && (
+                  <label className="qp-check"><input type="checkbox" name="subscription_only" value="1" /> Subscription only. Labb will set up my first order with me.</label>
                 )}
                 <div className="field"><label>Signature (draw with your mouse or finger)</label><SignaturePad /></div>
                 <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who}{contracts.length ? " and the agreements listed above" : ""} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 && !handover ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
