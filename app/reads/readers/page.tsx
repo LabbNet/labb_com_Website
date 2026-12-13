@@ -55,13 +55,12 @@ export default async function ReadsReaders({ searchParams }: { searchParams: Pro
 
         <div className="rd-grid" id="assign">
           <div className="hero-card rd-card">
-            <h2>Assign a block of time</h2>
+            <h2>Assign or remove a block of time</h2>
             <form action="/api/reads" method="post" className="rd-form">
-              <input type="hidden" name="action" value="assign" />
               <input type="hidden" name="back" value={back} />
               <div className="field"><label htmlFor="as-m">Reader</label>
-                <select id="as-m" name="member" required defaultValue={picked?.id ?? ""}>
-                  <option value="" disabled>Choose a reader</option>
+                <select id="as-m" name="member" defaultValue={picked?.id ?? ""}>
+                  <option value="">All readers (for Remove)</option>
                   {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </div>
@@ -80,8 +79,11 @@ export default async function ReadsReaders({ searchParams }: { searchParams: Pro
                 <div className="field"><label htmlFor="as-e">End</label><input id="as-e" type="time" name="end" required defaultValue="17:00" /></div>
               </div>
               <div className="field"><label htmlFor="as-n">Note (optional)</label><input id="as-n" name="note" maxLength={300} /></div>
-              <button className="btn btn-primary" type="submit">Assign</button>
-              <p className="fine" style={{ margin: 0 }}>Adds one shift on each chosen day between the two dates (up to {MAX_BLOCK_DAYS} days). An end time earlier than the start runs past midnight. Days the reader is already scheduled at those times are skipped. Shifts are approved right away and the reader gets one email.</p>
+              <div className="rd-sel-actions">
+                <button className="btn btn-primary" type="submit" name="action" value="assign">Assign</button>
+                <button className="btn btn-outline-dark" type="submit" name="action" value="clear">Remove shifts</button>
+              </div>
+              <p className="fine" style={{ margin: 0 }}>Adds one shift on each chosen day between the two dates (up to {MAX_BLOCK_DAYS} days). An end time earlier than the start runs past midnight; the same start and end time means the whole day. Days the reader is already scheduled at those times are skipped. Shifts are approved right away and the reader gets one email. Remove takes off every shift that overlaps those hours on those days, for the chosen reader or, with All readers, for everyone; night hours included.</p>
             </form>
           </div>
 

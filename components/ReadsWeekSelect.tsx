@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 
 // Super read admins: drag on the week calendar to pick a block of time (one day, or the same hours across
-// several days), then choose a reader and assign it. Posts the same "assign" action as the Readers page.
+// several days), then assign it to a reader or remove the shifts in it. Posts the same actions as the Readers page.
 type Sel = { d0: number; d1: number; h0: number; h1: number }; // day columns and half-hour slots (0..48)
 const STEP = 2; // slots per hour (30 minutes)
 
@@ -87,7 +87,6 @@ export function ReadsWeekSelect({ days, team, back, hour, children }: {
       {sel && open && box && (
         <form action="/api/reads" method="post" className="hero-card rd-sel-pop" style={{ top: box.top + box.height + 6, left: Math.max(0, Math.min(box.left, (wrap.current?.clientWidth ?? 600) - 300)) }}
           onPointerDown={(e) => e.stopPropagation()}>
-          <input type="hidden" name="action" value="assign" />
           <input type="hidden" name="back" value={back} />
           <input type="hidden" name="from" value={days[sel.d0]} />
           <input type="hidden" name="to" value={days[sel.d1]} />
@@ -97,14 +96,16 @@ export function ReadsWeekSelect({ days, team, back, hour, children }: {
           <strong>{nDays === 1 ? dayLabel(days[sel.d0]) : `${dayLabel(days[sel.d0])} to ${dayLabel(days[sel.d1])}`}</strong>
           <span className="fine">{label(sel.h0)} to {label(sel.h1)} · {hours} h{nDays > 1 ? ` each day (${nDays} shifts)` : ""}</span>
           <label>Reader
-            <select name="member" required defaultValue="" autoFocus>
-              <option value="" disabled>Choose a reader</option>
+            <select name="member" defaultValue="" autoFocus>
+              <option value="">All readers (for Remove)</option>
               {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
           <label>Note (optional) <input name="note" maxLength={300} /></label>
+          <span className="fine">Remove takes off every shift that overlaps this time, for the chosen reader or everyone.</span>
           <div className="rd-sel-actions">
-            <button className="btn btn-primary btn-sm" type="submit">Assign</button>
+            <button className="btn btn-primary btn-sm" type="submit" name="action" value="assign">Assign</button>
+            <button className="btn btn-outline-dark btn-sm" type="submit" name="action" value="clear">Remove shifts</button>
             <button className="linkish" type="button" onClick={() => { setSel(null); setOpen(false); }}>Cancel</button>
           </div>
         </form>

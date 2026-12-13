@@ -134,4 +134,48 @@ describe("assigning a block of time", () => {
     await post({ action: "assign", member: reader.id, from: "2027-02-01", to: "2027-02-05", days: ["0"], start: "08:00", end: "17:00" });
     expect(await shiftsOf(reader.id)).toHaveLength(0);
   });
+
+  it("needs a reader to be chosen", async () => {
+    const angela = await person({ read_role: "super" });
+    await signIn(angela);
+    const r = await post({ action: "assign", member: "", from: "2027-02-01", to: "2027-02-05", days: ["0"], start: "08:00", end: "17:00" });
+    expect(r.flash?.kind).toBe("error");
+    expect(await shiftsOf(angela.id)).toHaveLength(0);
+  });
+});
+
+describe("removing a block of time", () => {
+  it("removes one reader's shifts that overlap the block, leaves others, and tells the reader", async () => {
+    const angela = await person({ read_role: "super" });
+    const pat = await person({ read_role: "reader" });
+    const sam = await person({ read_role: "reader" });
+    await signIn(angela);
+    for (const m of [pat, sam]) await post({ action: "assign", member: m.id, from: "2027-02-01", to: "2027-02-05", days: ["0", "1", "2", "3", "4"], start: "08:00", end: "17:00" });
+    mail.sendMail.mockClear();
+    const r = await post({ action: "clear", member: pat.id, from: "2027-02-02", to: "2027-02-03", days: ["1", "2"], start: "12:00", end: "13:00" });
+    expect(r.flash?.msg).toContain("2 shifts removed");
+    expect((await shiftsOf(pat.id)).filter((s) => s.status === "approved")).toHaveLength(3);
+    expect((await shiftsOf(sam.id)).filter((s) => s.status === "approved")).toHaveLength(5);
+    expect(mail.sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it("with All readers, whole days, clears everyone's shifts including night hours", async () => {
+    const angela = await person({ read_role: "super" });
+    const pat = await person({ read_role: "reader" });
+    await signIn(angela);
+    await post({ action: "add", member: pat.id, date: "2027-02-01", start: "08:00", end: "17:00" });
+    await sql()`insert into read_shifts (member_id, starts_at, ends_at, status, auto_night) values (${angela.id}, '2027-02-02T02:00:00Z', '2027-02-02T12:00:00Z', 'approved', true)`;
+    const r = await post({ action: "clear", member: "", from: "2027-02-01", to: "2027-02-01", days: ["0"], start: "00:00", end: "00:00" });
+    expect(r.flash?.msg).toContain("2 shifts removed");
+    const left = await sql()`select 1 from read_shifts where status in ('approved', 'requested')`;
+    expect(left).toHaveLength(0);
+  });
+
+  it("is only for super read admins", async () => {
+    const pat = await person({ read_role: "reader" });
+    await sql()`insert into read_shifts (member_id, starts_at, ends_at, status) values (${pat.id}, '2027-02-01T13:00:00Z', '2027-02-01T22:00:00Z', 'approved')`;
+    await signIn(pat);
+    await post({ action: "clear", member: "", from: "2027-02-01", to: "2027-02-01", days: ["0"], start: "00:00", end: "00:00" });
+    expect((await shiftsOf(pat.id))[0].status).toBe("approved");
+  });
 });
