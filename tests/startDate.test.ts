@@ -95,7 +95,34 @@ describe("changeStartDate after the handover (LC-32, contract C5)", () => {
     expect([a, b]).toContainEqual({ ok: false, error: "try_later" });
   });
 
-  it("a double submit of the same date succeeds twice with one billing call and one change logged", async () => {
+  // Review S-a: a change never waits on another one for the same quote. While one holds the quote, the next is
+  // asked to try later at once, without calling the billing system or holding a connection.
+  it("a second change while the first is still with the billing system returns try_later at once", async () => {
+    const { q } = await started();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let entered!: () => void;
+    const inFirst = new Promise<void>((r) => { entered = r; });
+    const first = vi.fn(async (_url: string, init: RequestInit) => {
+      entered();
+      await gate;
+      return echo(init);
+    }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+    const second = fakeFetch(echo);
+    const by = await staff();
+    const a = changeStartDate(q.id, addDays(TODAY, 10), by, new Date(), first);
+    await inFirst;
+    const t0 = Date.now();
+    const b = await changeStartDate(q.id, addDays(TODAY, 20), by, new Date(), second);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(b).toEqual({ ok: false, error: "try_later" });
+    expect(second).not.toHaveBeenCalled();
+    release();
+    expect(await a).toEqual({ ok: true });
+    expect(await startOf(q.id)).toBe(addDays(TODAY, 10));
+  });
+
+  it("a double submit of the same date: one billing call and one change logged; a repeat afterwards is a no-op success", async () => {
     const { q, lead } = await started();
     const f = vi.fn(async (_url: string, init: RequestInit) => {
       await new Promise((r) => setTimeout(r, 50));
@@ -103,7 +130,10 @@ describe("changeStartDate after the handover (LC-32, contract C5)", () => {
     }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
     const by = await staff();
     const day = addDays(TODAY, 12);
-    expect(await Promise.all([changeStartDate(q.id, day, by, new Date(), f), changeStartDate(q.id, day, by, new Date(), f)])).toEqual([{ ok: true }, { ok: true }]);
+    const both = await Promise.all([changeStartDate(q.id, day, by, new Date(), f), changeStartDate(q.id, day, by, new Date(), f)]);
+    expect(both).toContainEqual({ ok: true });
+    for (const r of both) expect([{ ok: true }, { ok: false, error: "try_later" }]).toContainEqual(r);
+    expect(await changeStartDate(q.id, day, by, new Date(), f)).toEqual({ ok: true });
     expect(f).toHaveBeenCalledTimes(1);
     expect(await startOf(q.id)).toBe(day);
     const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id} and detail like 'Start date%'`;

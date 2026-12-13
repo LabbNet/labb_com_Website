@@ -20,6 +20,8 @@ vi.mock("@/lib/commerce", async (orig) => ({ ...(await orig<object>()), stripe: 
 const fakes = vi.hoisted(() => ({ startCardSetup: vi.fn(), markPaid: vi.fn(), quoteCheckout: vi.fn() }));
 vi.mock("@/lib/leadToClientCard", async (orig) => ({ ...(await orig<object>()), startCardSetup: fakes.startCardSetup }));
 vi.mock("@/lib/salesQuotes", async (orig) => ({ ...(await orig<object>()), markPaid: fakes.markPaid, quoteCheckout: fakes.quoteCheckout }));
+const mail = vi.hoisted(() => ({ sendMail: vi.fn(async (..._a: unknown[]) => true) }));
+vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<object>()), sendMail: mail.sendMail }));
 
 import { sql } from "@/lib/db";
 import { mailProviders } from "@/lib/mail";
@@ -256,6 +258,43 @@ describe("scheduledEmail", () => {
       expect(part).not.toContain("when it ships");
     }
   });
+
+  // Review W3: the first-order sentence only when there is (or will be) a first order; remaining setup and
+  // service fees are said to come with the first invoice.
+  it("SaaS plus a setup fee (no products, nothing left off): no first order, the fee comes with the first invoice", async () => {
+    const setup: Partial<QuoteItem> = { name: "Setup and training", category: "services", unit: "each", unit_cents: 50000, qty: 1, adjustable: false, billing: "once" };
+    const { q, lead, items } = await scheduledQuote({}, [ITEMS[1], setup]);
+    const m = scheduledEmail(q, lead, items, new Date("2026-12-09T15:00:00Z"));
+    for (const part of [m.text, m.html]) {
+      expect(part).not.toContain("first order");
+      expect(part).not.toContain("first shipment");
+      expect(part).toContain("Setup and service fees are billed with your first invoice.");
+    }
+  });
+
+  it("products and a setup fee: the shipment paragraph also names the setup fee", async () => {
+    const setup: Partial<QuoteItem> = { name: "Setup and training", category: "services", unit: "each", unit_cents: 50000, qty: 1, adjustable: false, billing: "once" };
+    const { q, lead, items } = await scheduledQuote({}, [...ITEMS, setup]);
+    const m = scheduledEmail(q, lead, items, new Date("2026-12-09T15:00:00Z"));
+    expect(m.text).toContain("Your first shipment goes out on January 4, 2027.");
+    expect(m.text).toContain("equipment and shipping when it ships");
+    expect(m.text).toContain("Setup and service fees are billed with your first invoice.");
+    const plain = scheduledEmail(q, lead, items.filter((i) => i.name !== "Setup and training"), new Date("2026-12-09T15:00:00Z"));
+    expect(plain.text).not.toContain("Setup and service fees");
+  });
+
+  it("subscription only with a fixed product that still ships says the rep's items stay on the order", async () => {
+    const { q, lead, items } = await scheduledQuote({}, [
+      ITEMS[1],
+      { ...ITEMS[0], adjustable: false },
+      { name: "12 panel cup", category: "rapid-kits", unit: "box", unit_cents: 450, qty: 4, billing: "once", excluded: true },
+    ]);
+    const m = scheduledEmail(q, lead, items, new Date("2026-12-09T15:00:00Z"));
+    for (const part of [m.text, m.html]) {
+      expect(part).toContain("Your first shipment goes out on January 4, 2027.");
+      expect(part).toContain("Items your Labb rep set on the quote stay on your order.");
+    }
+  });
 });
 
 describe("subscription only (LC-32)", () => {
@@ -278,6 +317,10 @@ describe("subscription only (LC-32)", () => {
     expect(fakes.startCardSetup).toHaveBeenCalledTimes(1);
     const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
     expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/subscription only/i));
+    // Review W1: nothing on this quote was fixed by the rep, so the event doesn't say fixed items were kept.
+    expect(ev.map((e) => e.detail).join("\n")).not.toContain("items the rep fixed");
+    const repMail = mail.sendMail.mock.calls.find((c) => String(c[1]).includes("signed"));
+    expect(String(repMail?.[3])).not.toContain("items you fixed");
   });
 
   it("subscription_only_with_no_monthly_items_refused", async () => {
@@ -330,7 +373,7 @@ describe("subscription only (LC-32)", () => {
     // The setup fee is not a shipment.
     expect(hasFirstShipment(all!.items)).toBe(false);
     const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
-    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/1 item left off/));
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/1 item left off \(items the rep fixed were kept\)/));
   });
 
   // Owner ruling 2026-12-13: subscription only removes exactly what the lead could already change (leadCanEdit):
@@ -344,6 +387,10 @@ describe("subscription only (LC-32)", () => {
     expect(after.find((i) => i.name === "12 panel cup")!.excluded).toBe(true);
     // The fixed reader still ships.
     expect(hasFirstShipment((await getQuote(String(q.id)))!.items)).toBe(true);
+    // Review W2: the rep is told plainly that what they set stays on the order and ships.
+    const repMail = mail.sendMail.mock.calls.find((c) => String(c[1]).includes("signed"));
+    expect(String(repMail?.[3])).toContain("Items you set on the quote stay on their order and ship on the start date.");
+    expect(String(repMail?.[3])).toContain("Set up the rest of their first order with them.");
   });
 
   it("removes a service line the lead could change (adjustable)", async () => {
@@ -358,6 +405,12 @@ describe("subscription only (LC-32)", () => {
     const { q } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], qty: 2, min_qty: 2, adjustable: true }]);
     expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
     expect((await items(q.id)).find((i) => i.name === "Reader")!.excluded).toBe(true);
+  });
+
+  it("the box says the rep's items stay when a fixed product is on the quote (review W2)", async () => {
+    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], { ...ITEMS[0], adjustable: false }, KIT_ITEMS[0]]);
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1" }) }));
+    expect(html).toContain("Subscription only. Items your Labb rep set on the quote stay on your order. Labb will set up the rest of my first order with me.");
   });
 
   it("hides the box when no one-time item is one the lead could change", async () => {

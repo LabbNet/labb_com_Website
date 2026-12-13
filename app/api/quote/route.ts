@@ -9,6 +9,7 @@ import { sendOnboarding } from "@/lib/onboardingPdf";
 import { AUTOPAY_CONSENT_TEXT, todayEt, usesHandoverFlow, validStartDate, ymd } from "@/lib/leadToClient";
 import { startCardSetup } from "@/lib/leadToClientCard";
 import { changeStartDate } from "@/lib/handoverJobs";
+import { hasFirstShipment } from "@/lib/handover";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import { contractsForQuote } from "@/lib/quoteContracts";
 import {
@@ -68,6 +69,9 @@ export async function POST(req: Request) {
     const subOnly = handover && fd.get("subscription_only") === "1";
     const accepted = subOnly ? items.filter((i) => !leadCanEdit(i)) : items;
     const leftOff = items.filter((i) => !accepted.includes(i)).map((i) => String(i.id));
+    // A one-time priced line the rep fixed that stayed (review W1), and whether a kept product still ships (W2).
+    const fixedKept = subOnly && accepted.some((i) => i.billing === "once" && i.unit_cents > 0 && i.qty > 0 && !i.excluded);
+    const keptShips = subOnly && hasFirstShipment(accepted);
     if (subOnly && !accepted.some((i) => i.billing === "monthly" && i.qty > 0 && i.unit_cents > 0)) return go(req, `${page}?open=1&e=subonly#accept`);
     const t = totals(accepted, q.saas_term, shipRate(q));
     if (t.dueToday === 0 && !accepted.some((i) => i.billing === "invoiced")) return go(req, `${page}?open=1&e=empty#accept`);
@@ -86,7 +90,7 @@ export async function POST(req: Request) {
     });
     if (subOnly && signedNow) {
       const off = leftOff.length;
-      await logLeadEvent(q.lead_id, "quote", `Accepted quote ${quoteNumber(q)} as subscription only: ${off} item${off === 1 ? "" : "s"} left off (items the rep fixed were kept); Labb sets up the first order with the client`, null);
+      await logLeadEvent(q.lead_id, "quote", `Accepted quote ${quoteNumber(q)} as subscription only: ${off} item${off === 1 ? "" : "s"} left off${fixedKept ? " (items the rep fixed were kept)" : ""}; Labb sets up the first order with the client`, null);
     }
     await countersign(String(q.id)).catch((e) => console.error("[quote] countersign", e));
     await sendOnboarding(token).catch((e) => console.error("[quote] onboarding sheet", e));
@@ -94,7 +98,7 @@ export async function POST(req: Request) {
       // Nothing is charged at signing: the lead saves a card next, then the account is set up (LC-32);
       // billing, and any first shipment, start on the start date.
       await logLeadEvent(q.lead_id, "quote", `Signed quote ${quoteNumber(q)} as ${name}${title ? `, ${title}` : ""} (card to be saved; starts ${startDate})`, null);
-      await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> as ${esc(name)}${title ? `, ${esc(title)}` : ""}.</p><p>Nothing is charged at signing; they're saving a card now. Their account is set up once the card is saved; billing starts on ${esc(startDate)}.</p>${subOnly ? "<p>They chose <strong>subscription only</strong>: the one-time items they could change were left off (items you fixed were kept). Set up their first order with them.</p>" : ""}${billingHtml(billing)}`);
+      await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> as ${esc(name)}${title ? `, ${esc(title)}` : ""}.</p><p>Nothing is charged at signing; they're saving a card now. Their account is set up once the card is saved; billing starts on ${esc(startDate)}.</p>${!subOnly ? "" : keptShips ? "<p>They chose <strong>subscription only</strong>: the one-time items they could change were left off. Items you set on the quote stay on their order and ship on the start date. Set up the rest of their first order with them.</p>" : `<p>They chose <strong>subscription only</strong>: the one-time items they could change were left off${fixedKept ? " (items you fixed were kept)" : ""}. Set up their first order with them.</p>`}${billingHtml(billing)}`);
       try { return Response.redirect(await startCardSetup({ ...q, billing, status: "signed", flow: "lead-to-client" }, lead), 303); } catch (e) { console.error("[quote] card setup", e); return go(req, `${page}?signed=1&e=card`); }
     }
     await logLeadEvent(q.lead_id, "quote", `Signed quote ${quoteNumber(q)} as ${name}${title ? `, ${title}` : ""} (due at acceptance ${money(t.dueToday)})`, null);

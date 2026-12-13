@@ -3,7 +3,7 @@ import "server-only";
 // hands a quote to Labb's billing system on its start date, with backoff and staff alerts.
 // Client-facing text says "Labb", never the billing system's name; staff alerts scrub it too (forwarded).
 import { sql } from "@/lib/db";
-import { buildHandoverBody, hasFirstShipment, InvalidQuote, nextRetryAt, postHandover, sendStartDate, shouldAlert, type HandoverOutcome } from "@/lib/handover";
+import { buildHandoverBody, hasFirstShipment, InvalidQuote, isFirstOrderProduct, nextRetryAt, postHandover, sendStartDate, shouldAlert, type HandoverOutcome } from "@/lib/handover";
 import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { freddyConfig, todayEt, validStartDate, ymd } from "@/lib/leadToClient";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
@@ -28,6 +28,11 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow, items: QuoteItem[],
   const link = startDateLink(q.token);
   const changeable = !!q.start_date && ymd(new Date(q.start_date)) > todayEt(now);
   const ships = hasFirstShipment(items);
+  // Subscription only leaves lines off (excluded with a quantity; "remove empty" only excludes lines at 0).
+  const subOnly = items.some((i) => i.excluded && i.qty > 0);
+  // Setup and service fees still on the quote: one-time, priced, not a product (review W3).
+  const fees = items.some((i) => !i.excluded && i.billing === "once" && i.qty > 0 && i.unit_cents > 0 && !isFirstOrderProduct(i));
+  const feeLine = fees ? " Setup and service fees are billed with your first invoice." : "";
   // Until the handover is confirmed (still scheduled, as when the card is saved) the account is being set up;
   // "ready now" only for a started quote (review N1).
   const ready = q.status === "started";
@@ -37,8 +42,14 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow, items: QuoteItem[],
     `Thank you for signing quote ${quoteNumber(q)}. Your card is saved. Nothing was charged.`,
     `${ready ? "Your account is ready now." : "We're setting up your account now. It'll be ready in a few minutes."} Billing starts on ${date}.${ships ? ` Your first shipment goes out on ${date}.` : ""} Look out for a separate email with your login.`,
     ships
-      ? `From ${date} your card on file is billed: software billed ${term.value}, and equipment and shipping when it ships. Taxes are added where they apply.`
-      : `From ${date} your card on file is billed for software, billed ${term.value}. Taxes are added where they apply. Your Labb team will contact you to set up your first order.`,
+      ? `From ${date} your card on file is billed: software billed ${term.value}, and equipment and shipping when it ships.${feeLine} Taxes are added where they apply.`
+      : `From ${date} your card on file is billed for software, billed ${term.value}.${feeLine} Taxes are added where they apply.`,
+    // The first order: only when subscription only left items off for Labb to set up with the lead (review W2, W3).
+    ...(subOnly
+      ? [ships
+        ? "Items your Labb rep set on the quote stay on your order. Your Labb team will contact you to set up the rest of your first order."
+        : "Your Labb team will contact you to set up your first order."]
+      : []),
     ...(changeable ? [`Need a different start date? You can change it until the day before ${date}: ${link}`] : []),
   ];
   const html = emailLayout(
@@ -297,11 +308,14 @@ export async function changeStartDate(
   const old = q.start_date ? ymd(new Date(q.start_date)) : "none";
   // Changes for one quote run one at a time (review S1): a per-quote transaction lock is held across the
   // billing system call and the local update, so labb.com always ends on the date the billing system took.
+  // A change never waits for it (review S-a): if another change holds the quote, this one is asked to try
+  // later at once, so a slow billing system can't stack up waiters on the small connection pool.
   // Inside the lock the row is read again; if another change moved it (or its state changed) since the
   // first read, this one is refused and the caller is asked to try again with the page as it is now.
   // A repeat of the date the quote already has (a double click) is a success with nothing to do.
   const res = await db.begin(async (tx): Promise<{ ok: true; u: SalesQuote | null } | { ok: false; error: StartDateError }> => {
-    await tx`select pg_advisory_xact_lock(hashtextextended(${`sales_quote_start_date:${id}`}, 0))`;
+    const [{ locked }] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(hashtextextended(${`sales_quote_start_date:${id}`}, 0)) as locked`;
+    if (!locked) return { ok: false, error: "try_later" };
     const [n] = await tx<SalesQuote[]>`select * from sales_quotes where id = ${id}`;
     if (n && n.flow === "lead-to-client" && (n.status === "scheduled" || n.status === "started") && n.start_date && ymd(new Date(n.start_date)) === newYmd) return { ok: true, u: null };
     const same = !!n && (n.start_date ? ymd(new Date(n.start_date)) : "none") === old && n.status === q.status
