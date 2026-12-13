@@ -16,7 +16,7 @@ const SECTIONS = [
       { href: "/admin/meetings", label: "Meetings" },
       { href: "/admin/calendar", label: "Calendar" },
       { href: "/admin/sales-quotes", label: "Quotes" },
-      { href: "/admin/sales-quotes/templates", label: "Quote templates" },
+      { href: "/admin/sales-quotes/contracts", label: "Contract library" },
       { href: "/admin/sales-quotes/prices", label: "Quote prices" },
       { href: "/admin/quotes", label: "CPP quotes" },
       { href: "/admin/signature", label: "My signature" },

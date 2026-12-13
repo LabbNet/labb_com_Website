@@ -2202,6 +2202,9 @@ td.acts { white-space: nowrap; }
 .qb .hero-card h2 { font-size: 1.05rem; margin: 0 0 12px; }
 .qb .hero-card h3 { font-size: .95rem; margin: 0 0 10px; }
 .qb form { display: grid; gap: 10px; }
+.qb form > * { min-width: 0; }
+.qp-contracts { margin: 4px 0 0; padding-left: 18px; }
+.qp-contracts li { margin-bottom: 4px; }
 .qb input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .qb select, .qb textarea { min-height: 38px; border: 1px solid var(--gray); border-radius: 8px; padding: 6px 10px; font: 400 .9rem Poppins, sans-serif; width: 100%; background: #fff; }
 .qb-head { display: grid; grid-template-columns: 1fr 320px; gap: 24px; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 22px 24px; margin-bottom: 16px; }
 .qb-head h1 { font-size: 1.7rem; margin: 4px 0; }

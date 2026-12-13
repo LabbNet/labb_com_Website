@@ -7,6 +7,7 @@ import { leadName, logLeadEvent } from "@/lib/leads";
 import { esc, emailLayout, sendMail } from "@/lib/mail";
 import { sendOnboarding } from "@/lib/onboardingPdf";
 import { absoluteUrl, cppEmail } from "@/lib/site";
+import { contractsForQuote } from "@/lib/quoteContracts";
 import {
   billingFrom, billingHtml, countersign, getQuoteByToken, markPaid, PAYMENT_MODES, money, notifyRep, quoteCheckout, quoteNumber, quoteUrl, recordOpen, setQuantities, signatureHash, totals, shipRate } from "@/lib/salesQuotes";
 
@@ -55,8 +56,10 @@ export async function POST(req: Request) {
     const h = await headers();
     const t = totals(items, q.saas_term, shipRate(q));
     if (t.dueToday === 0 && !items.some((i) => i.billing === "invoiced")) return go(req, `${page}?open=1&e=empty#accept`);
-    await sql()`update sales_quotes set status = 'signed', signed_at = now(), signed_name = ${name}, signed_title = ${title || null}, signature_png = ${png}, billing = ${sql().json(JSON.parse(JSON.stringify(billing)))},
-      signed_ip = ${clientIp(h)}, signed_agent = ${(h.get("user-agent") || "").slice(0, 300)}, signed_hash = ${signatureHash(q, items)}, updated_at = now()
+    // The agreements in Section 5 are accepted with the quote: fixed on it as signed.
+    const contracts = q.design === "v2" ? (await contractsForQuote(q, items)).map(({ id, title, version, sha256 }) => ({ id, title, version, sha256 })) : [];
+    await sql()`update sales_quotes set status = 'signed', signed_at = now(), signed_contracts = ${contracts.length ? sql().json(contracts as never) : null}, signed_name = ${name}, signed_title = ${title || null}, signature_png = ${png}, billing = ${sql().json(JSON.parse(JSON.stringify(billing)))},
+      signed_ip = ${clientIp(h)}, signed_agent = ${(h.get("user-agent") || "").slice(0, 300)}, signed_hash = ${signatureHash(q, items, contracts)}, updated_at = now()
       where id = ${q.id} and status in ('sent', 'viewed')`;
     await countersign(String(q.id)).catch((e) => console.error("[quote] countersign", e));
     await sendOnboarding(token).catch((e) => console.error("[quote] onboarding sheet", e));

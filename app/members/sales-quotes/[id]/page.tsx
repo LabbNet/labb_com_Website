@@ -8,6 +8,8 @@ import { QuoteEmailCard } from "@/components/QuoteEmailCard";
 import { readFlash } from "@/lib/admin";
 import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { addableContracts, contractLink, contractsForQuote } from "@/lib/quoteContracts";
+import { PLATFORMS, PROSPECTS, docSectionOf, type Provider } from "@/lib/quoteDocument";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
   getQuote, memberCosts, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, shownDescription, money, PAYMENT_MODES, QUOTE_STATUS, quoteNumber, SERVICE_LEVELS, syncCatalogLines, totals, shipRate, type ServiceLevel } from "@/lib/salesQuotes";
@@ -36,10 +38,15 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
   const t = totals(items, q.saas_term, shipRate(q));
   const emailDraft = await quoteEmailDraft(id);
   const locked = ["signed", "paid"].includes(q.status);
+  const v2 = q.design === "v2";
+  const contracts = v2 ? await contractsForQuote(q, items) : [];
+  const addable = v2 && !locked ? await addableContracts(q, contracts) : [];
+  const prov: Provider = q.provider || {};
+  const customSvc = items.filter((i) => !i.price_item_id && docSectionOf(i) === "services");
   const expires = new Date(q.expires_on).toISOString().slice(0, 10);
   const lines = items.map((i) => ({
     id: String(i.id), name: i.name, description: shownDescription(i) || null, section: QUOTE_SECTIONS.find((x) => x.key === sectionOf(i))!.title, sectionOrder: QUOTE_SECTIONS.findIndex((x) => x.key === sectionOf(i)), category: i.category, unit: i.unit, billing: i.billing,
-    price: i.unit_cents, qty: i.qty, excluded: !!i.excluded,
+    price: i.unit_cents, qty: i.qty, excluded: !!i.excluded, msrp: i.msrp_cents ?? null, custom: !i.price_item_id,
     linkedCost: i.price_item_id ? costs.get(String(i.price_item_id)) ?? null : null, ownCost: i.cost_cents ?? null,
   })).map((l, n) => ({ ...l, n })).sort((a, b) => a.sectionOrder - b.sectionOrder || a.n - b.n);
   const act = (action: string, children: React.ReactNode) => (
@@ -71,7 +78,7 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
           </div>
         </header>
 
-        {!me?.logo_png && (
+        {!v2 && !me?.logo_png && (
           <p className="hero-card" style={{ textAlign: "left", padding: "12px 16px" }}>Your quotes show your company name next to the Labb logo. <Link href="/members/quotes#branding">Add your logo</Link> to show it instead.</p>
         )}
 
@@ -81,12 +88,42 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
             <div className="qb-fields">
               <div className="field qb-wide"><label htmlFor="mq-title">Title</label><input id="mq-title" name="title" defaultValue={q.title} maxLength={200} disabled={locked} /></div>
               <div className="field"><label htmlFor="mq-exp">Valid until</label><input id="mq-exp" name="expires" type="date" defaultValue={expires} disabled={locked} />{q.status === "draft" && !q.expires_manual && <span className="fine">Becomes 30 days from the send date unless you change it.</span>}</div>
+              {v2 ? <>
+                <div className="field"><label htmlFor="mq-plat">Software</label>
+                  <select id="mq-plat" name="platform" defaultValue={q.platform || "station"} disabled={locked}>{PLATFORMS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</select></div>
+                <div className="field"><label htmlFor="mq-pros">Prospect type</label>
+                  <select id="mq-pros" name="prospect" defaultValue={q.prospect === "other" ? "other" : "employer"} disabled={locked}>{PROSPECTS.map((p) => <option key={p.value} value={p.value} disabled={p.value === "clinic"}>{p.label}{p.value === "clinic" ? " (quoted by Labb)" : ""}</option>)}</select>
+                  <span className="fine">Picks the wording all through the quote. Clinics are quoted by Labb only.</span></div>
+                <div className="field"><label htmlFor="mq-pay">Who is billing the client?</label>
+                  <select id="mq-pay" name="payment_mode" defaultValue={q.payment_mode === "partner" ? "partner" : "labb-card"} disabled={locked}>
+                    <option value="labb-card">Labb: the client pays Labb by credit card when they sign</option>
+                    <option value="partner">I am (the CPP member): the client only signs</option>
+                  </select></div>
+              </> : (
               <div className="field"><label htmlFor="mq-pay">Payment at acceptance</label>
                 <select id="mq-pay" name="payment_mode" defaultValue={q.payment_mode} disabled={locked}>{PAYMENT_MODES.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</select></div>
+              )}
               <div className="field"><label htmlFor="mq-sl">Your cost from</label>
                 <select id="mq-sl" name="service_level" defaultValue={level} disabled={locked}>{SERVICE_LEVELS.map((s) => <option key={s.value} value={s.value}>{s.label} pricing</option>)}</select></div>
             </div>
           </div>
+          {v2 && (
+            <div className="hero-card">
+              <h2>Provider information</h2>
+              <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Section 1 of the quote. Your company is listed as Labb Authorized Channel Partner. These details fill in by themselves on your next quote. {me?.logo_png ? "Your logo shows with your countersignature on the last page." : <><Link href="/members/quotes#branding">Add your logo</Link> to show it with your countersignature.</>}</p>
+              <div className="qb-fields">
+                <div className="field qb-wide"><label htmlFor="p-co">Company name</label><input id="p-co" name="p_company" defaultValue={prov.company || ""} maxLength={160} disabled={locked} /></div>
+                <div className="field qb-wide"><label htmlFor="p-ad">Street address</label><input id="p-ad" name="p_address" defaultValue={prov.address || ""} maxLength={160} disabled={locked} /></div>
+                <div className="field"><label htmlFor="p-ci">City</label><input id="p-ci" name="p_city" defaultValue={prov.city || ""} maxLength={100} disabled={locked} /></div>
+                <div className="field"><label htmlFor="p-st">State</label><input id="p-st" name="p_state" defaultValue={prov.state || ""} maxLength={2} disabled={locked} /></div>
+                <div className="field"><label htmlFor="p-zi">ZIP</label><input id="p-zi" name="p_zip" defaultValue={prov.zip || ""} maxLength={10} disabled={locked} /></div>
+                <div className="field"><label htmlFor="p-cn">Contact name</label><input id="p-cn" name="p_contact" defaultValue={prov.contact || ""} maxLength={120} disabled={locked} /></div>
+                <div className="field"><label htmlFor="p-ph">Phone</label><input id="p-ph" name="p_phone" defaultValue={prov.phone || ""} maxLength={30} disabled={locked} /></div>
+                <div className="field"><label htmlFor="p-em">Email</label><input id="p-em" name="p_email" type="email" defaultValue={prov.email || ""} maxLength={160} disabled={locked} /></div>
+                <div className="field qb-wide"><label htmlFor="p-ab">About your company (optional)</label><textarea id="p-ab" name="p_about" rows={3} defaultValue={prov.about || ""} maxLength={1200} disabled={locked} placeholder="A short paragraph for the client" /></div>
+              </div>
+            </div>
+          )}
           <div className="hero-card">
             <h2>Line items</h2>
             <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Your cost comes from your CPP pricing. Enter the price you charge your client; the margin updates as you type. Rapid tests are priced per test and sold in boxes of 25. Every line is shown to your client with its price unless you check Remove from quote. Your client can change quantities of kits and equipment, but not software.</p>
@@ -94,6 +131,43 @@ export default async function MemberSalesQuote({ params }: { params: Promise<{ i
           </div>
           {!locked && <div className="qb-savebar"><button className="btn btn-primary" type="submit">Save changes</button><span className="fine">Save before you view or send the quote.</span></div>}
         </>)}
+
+        {v2 && !locked && (
+          <div className="hero-card">
+            <h2>Add a line item to Section 4</h2>
+            <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Lab, MRO, background screening or any other service you provide. Your client sees it like any other line.</p>
+            {act("add-item", <div className="qb-add" style={{ flexWrap: "wrap" }}>
+              <input name="custom_name" placeholder="Service name" maxLength={200} aria-label="Service name" required style={{ minWidth: 220, flex: 2 }} />
+              <input name="custom_desc" placeholder="Description (optional)" maxLength={500} aria-label="Description" style={{ minWidth: 200, flex: 2 }} />
+              <input name="custom_price" placeholder="Price" inputMode="decimal" aria-label="Price" className="qb-num" required />
+              <input name="custom_unit" placeholder="Per (test, visit)" maxLength={40} aria-label="Per" className="qb-num" />
+              <select name="custom_billing" aria-label="Billing" defaultValue="invoiced"><option value="invoiced">Billed as used</option><option value="once">One time</option><option value="monthly">Monthly</option></select>
+              <button className="btn btn-outline-dark btn-sm" type="submit">Add to quote</button>
+            </div>)}
+            {customSvc.length > 0 && <ul className="qb-versions" style={{ marginTop: 10 }}>{customSvc.map((i) => (
+              <li key={i.id}><span><strong>{i.name}</strong><span className="fine">{i.unit_cents ? `$${(i.unit_cents / 100).toFixed(2)}` : "No price"}{i.unit ? ` per ${i.unit}` : ""}</span></span>
+                {act("remove-item", <><input type="hidden" name="item" value={i.id} /><button className="linkish" type="submit">Delete</button></>)}</li>
+            ))}</ul>}
+          </div>
+        )}
+
+        {v2 && (
+          <div className="hero-card">
+            <h2>Contracts and agreements</h2>
+            <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Section 5 of the quote. Signing the quote accepts every contract listed. Contracts that match the quote are added automatically; add others from the Labb contract library.</p>
+            {!contracts.length ? <p className="fine" style={{ textAlign: "left" }}>No contracts on this quote.</p> : (
+              <ul className="qb-versions">{contracts.map((c) => (
+                <li key={c.id}><span><a href={contractLink(c.id)} target="_blank" rel="noreferrer"><strong>{c.title}</strong></a><span className="fine">Version {c.version} · {c.auto ? "added automatically" : "added by you"}</span></span>
+                  {!locked && act("contract-remove", <><input type="hidden" name="contract" value={c.id} /><button className="linkish" type="submit">Remove</button></>)}</li>
+              ))}</ul>
+            )}
+            {!locked && addable.length > 0 && act("contract-add", <div className="qb-add" style={{ marginTop: 10 }}>
+              <label className="sr-only" htmlFor="mq-ct">Add a contract</label>
+              <select id="mq-ct" name="contract">{addable.map((c) => <option key={c.id} value={c.id}>{c.title} (v{c.version})</option>)}</select>
+              <button className="btn btn-outline-dark btn-sm" type="submit">Add to quote</button>
+            </div>)}
+          </div>
+        )}
 
         {!locked && emailDraft && <QuoteEmailCard action="/api/members/sales-quotes" quoteId={q.id} draft={emailDraft} resend={q.status !== "draft"}
           extra={<><a className="btn btn-outline-dark" href={`/quote/${q.token}?preview=1`} target="_blank" rel="noreferrer">View quote</a></>} />}

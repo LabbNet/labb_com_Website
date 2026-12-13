@@ -5,6 +5,7 @@ import { QuoteOrder } from "@/components/QuoteOrder";
 import { QuoteBilling } from "@/components/QuoteBilling";
 import { SignaturePad } from "@/components/SignaturePad";
 import { currentAccount } from "@/lib/auth";
+import { contractLink, contractsForQuote } from "@/lib/quoteContracts";
 import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
 import { drugsFor, termChoice, getQuoteByToken, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
@@ -29,6 +30,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const biller = q.payment_mode === "partner" ? rep?.clinic || rep?.name || "Your Labb partner" : q.member_id ? "Labb" : "Your Labb rep";
   const expired = new Date(q.expires_on) < new Date(new Date().toISOString().slice(0, 10)) && !["signed", "paid"].includes(q.status);
   const t = totals(items, q.saas_term, shipRate(q));
+  const contracts = q.design === "v2" ? await contractsForQuote(q, items) : [];
   // Rep preview: exactly what the lead sees after opening, with the order form and signing shown but switched off.
   const preview = staff && sp.preview === "1" && !["signed", "paid"].includes(q.status);
   const open = preview || sp.open === "1" || sp.paid === "1" || sp.signed === "1" || q.status === "signed" || q.status === "paid";
@@ -102,10 +104,14 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                   <div className="field"><label htmlFor="s-title">Title</label><input id="s-title" name="title" maxLength={120} autoComplete="organization-title" /></div>
                 </div>
                 <QuoteBilling d={billDefaults} />
+                {contracts.length > 0 && (
+                  <div className="field"><label>Agreements included with this quote</label>
+                    <ul className="qp-contracts">{contracts.map((c) => <li key={c.id}><a href={contractLink(c.id, token)} target="_blank" rel="noreferrer">{c.title}</a> <span className="fine">version {c.version}, PDF</span></li>)}</ul></div>
+                )}
                 <div className="field"><label>Signature (draw with your mouse or finger)</label><SignaturePad /></div>
-                <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
+                <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who}{contracts.length ? " and the agreements listed above" : ""} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
                 <label className="qp-check"><input type="checkbox" name="esign" value="1" required /> I agree to sign electronically. My typed name and signature have the same effect as a handwritten signature.</label>
-                <button className="btn btn-primary" type={preview ? "button" : "submit"} disabled={preview} title={preview ? "Switched off in preview" : undefined}>{t.dueToday > 0 && cardPay ? `Sign and continue to payment (${money(t.dueToday)})` : "Sign and accept"}</button>
+                <button className="btn btn-primary" type={preview ? "button" : "submit"} disabled={preview} title={preview ? "Switched off in preview" : undefined}>{t.dueToday > 0 && cardPay ? `Sign and pay by credit card (${money(t.dueToday)})` : q.payment_mode === "partner" ? "Sign to accept" : "Sign and accept"}</button>
                 <p className="fine" style={{ textAlign: "left" }}>We record your name, the date and time, and your IP address with your signature. Questions first? Email {rep?.email || "info@labb.com"}{rep?.phone ? ` or call ${rep.phone}` : ""}.</p>
               </form>
             )}
