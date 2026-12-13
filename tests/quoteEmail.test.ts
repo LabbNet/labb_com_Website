@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/mail", async (orig) => ({ ...(await orig<object>()), sendMail: vi.fn(async () => true) }));
 
 import { sql } from "@/lib/db";
+import { partnerFrom, sendMail } from "@/lib/mail";
 import { NEW_FLOW_BILLING_NOTE } from "@/lib/leadToClient";
 import { quoteEmailDraft, sendQuote, type QuoteItem } from "@/lib/salesQuotes";
 import { makeAdmin, makeMember, makeQuote, resetDb } from "./helpers";
@@ -68,5 +69,33 @@ describe("quote email wording", () => {
     const d = (await quoteEmailDraft(String(q.id)))!;
     expect(d.message).toContain("Due at acceptance: $");
     expect(d.message).not.toContain(NEW_FLOW_BILLING_NOTE);
+  });
+
+  it("a CPP member's quote is sent as \"<their company> via Labb\", replies to the member", async () => {
+    flag(false);
+    const m = await makeMember();
+    await sql()`update members set clinic = 'Acme Testing' where id = ${m.id}`;
+    const { q } = await makeQuote({ status: "draft", member_id: m.id, rep_id: m.id, kind: "employer" }, ITEMS);
+    vi.mocked(sendMail).mockClear();
+    await sendQuote(String(q.id), { id: m.id, name: m.name });
+    const opts = vi.mocked(sendMail).mock.calls[0][4]!;
+    expect(opts.from).toBe("Acme Testing via Labb <info@mail.labb.com>");
+    expect(opts.replyTo).toBe(m.email);
+  });
+
+  it("Labb's own quotes keep the default Labb sender", async () => {
+    flag(false);
+    const { q } = await makeQuote({ status: "draft" }, ITEMS);
+    const admin = await makeAdmin();
+    vi.mocked(sendMail).mockClear();
+    await sendQuote(String(q.id), { id: admin.id, name: admin.name });
+    expect(vi.mocked(sendMail).mock.calls[0][4]!.from).toBeUndefined();
+  });
+});
+
+describe("partnerFrom", () => {
+  it("strips characters that would break the From header", () => {
+    expect(partnerFrom('Acme "Best" <Testing>')).toBe("Acme Best Testing via Labb <info@mail.labb.com>");
+    expect(partnerFrom("  ")).toBeUndefined();
   });
 });

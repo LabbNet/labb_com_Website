@@ -4,7 +4,7 @@ import { stripeEnabled } from "@/lib/commerce";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
 import { leadName, logLeadEvent } from "@/lib/leads";
-import { esc, emailLayout, sendMail } from "@/lib/mail";
+import { esc, emailLayout, partnerFrom, sendMail } from "@/lib/mail";
 import { sendOnboarding } from "@/lib/onboardingPdf";
 import { AUTOPAY_CONSENT_TEXT, todayEt, usesHandoverFlow, validStartDate, ymd } from "@/lib/leadToClient";
 import { startCardSetup } from "@/lib/leadToClientCard";
@@ -84,7 +84,8 @@ export async function POST(req: Request) {
     if (q.member_id) await sendMail(cppEmail, `CPP quote ${quoteNumber(q)} signed`, emailLayout(`CPP quote ${quoteNumber(q)} signed`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> from ${esc(rep?.clinic || rep?.name || "a CPP member")}.</p><p>Due at acceptance: <strong>${money(t.dueToday)}</strong>. Payment: ${esc(PAYMENT_MODES.find((m) => m.value === q.payment_mode)?.label || "")}.</p>${billingHtml(billing)}`, { href: absoluteUrl(`/admin/sales-quotes/${q.id}`), label: "Open the quote" }), `CPP quote ${quoteNumber(q)} signed by ${leadName(lead)}. Due ${money(t.dueToday)}.`).catch(() => {});
     if (t.dueToday === 0) { await markPaid(String(q.id), 0, null); return go(req, `${page}?paid=1`); }
     if (!cardPay) {
-      await sendMail(lead.email, `Quote signed: ${q.title}`, emailLayout("Thank you for signing", `<p>Hi ${esc(lead.first_name || "there")},</p><p>We received your signed quote ${quoteNumber(q)}. ${esc(biller.charAt(0).toUpperCase() + biller.slice(1))} will send an invoice for ${money(t.dueToday)} to finalize your order.</p>`, { href: quoteUrl(q.token), label: "View your quote" }), `We received your signed quote ${quoteNumber(q)}. ${biller} will send an invoice for ${money(t.dueToday)}.`);
+      await sendMail(lead.email, `Quote signed: ${q.title}`, emailLayout("Thank you for signing", `<p>Hi ${esc(lead.first_name || "there")},</p><p>We received your signed quote ${quoteNumber(q)}. ${esc(biller.charAt(0).toUpperCase() + biller.slice(1))} will send an invoice for ${money(t.dueToday)} to finalize your order.</p>`, { href: quoteUrl(q.token), label: "View your quote" }), `We received your signed quote ${quoteNumber(q)}. ${biller} will send an invoice for ${money(t.dueToday)}.`,
+        q.member_id ? { replyTo: rep?.email, from: partnerFrom(rep?.clinic || rep?.name) } : {});
       return go(req, `${page}?signed=1`);
     }
     try { return Response.redirect(await quoteCheckout({ ...q, billing }, items, lead), 303); } catch (e) { console.error("[quote] checkout", e); return go(req, `${page}?signed=1&e=pay`); }
