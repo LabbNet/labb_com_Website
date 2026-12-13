@@ -28,8 +28,9 @@ export function scheduledEmail(q: SalesQuote, lead: LeadRow, items: QuoteItem[],
   const link = startDateLink(q.token);
   const changeable = !!q.start_date && ymd(new Date(q.start_date)) > todayEt(now);
   const ships = hasFirstShipment(items);
-  // Subscription only leaves lines off (excluded with a quantity; "remove empty" only excludes lines at 0).
-  const subOnly = items.some((i) => i.excluded && i.qty > 0);
+  // Subscription only left a product off (excluded with a quantity; "remove empty" only excludes lines at 0), so
+  // Labb sets up a first order. Fees left off alone mean no first order.
+  const subOnly = items.some((i) => i.excluded && i.qty > 0 && isFirstOrderProduct(i));
   // Setup and service fees still on the quote: one-time, priced, not a product (review W3).
   const fees = items.some((i) => !i.excluded && i.billing === "once" && i.qty > 0 && i.unit_cents > 0 && !isFirstOrderProduct(i));
   const feeLine = fees ? " Setup and service fees are billed with your first invoice." : "";

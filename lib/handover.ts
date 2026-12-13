@@ -63,9 +63,9 @@ export function handoverLines(items: QuoteItem[]): HandoverLine[] {
 
 /**
  * The product categories that make up a first order (something ships). Setup and services are one-time fees,
- * not products, so they are never a shipment. Only hasFirstShipment uses this: what "Subscription only" leaves
- * off is leadCanEdit in salesQuotes. Every shippable category in QUOTE_PRICE_CATEGORIES is here; saas is monthly
- * and lab-mro is billed as used.
+ * not products, so they are never a shipment. Used for shipments, fees and the first-order wording; what
+ * "Subscription only" leaves off is leadCanEdit in salesQuotes. Every shippable category in
+ * QUOTE_PRICE_CATEGORIES is here; saas is monthly and lab-mro is billed as used.
  */
 export const FIRST_ORDER_CATEGORIES: readonly string[] = ["readers", "stands", "rapid-kits"];
 export const isFirstOrderProduct = (i: Pick<QuoteItem, "billing" | "category">): boolean =>

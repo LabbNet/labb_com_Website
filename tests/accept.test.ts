@@ -283,10 +283,10 @@ describe("scheduledEmail", () => {
     expect(plain.text).not.toContain("Setup and service fees");
   });
 
-  it("subscription only with a fixed product that still ships says the rep's items stay on the order", async () => {
+  it("subscription only with an included product that still ships says the rep's items stay on the order", async () => {
     const { q, lead, items } = await scheduledQuote({}, [
       ITEMS[1],
-      { ...ITEMS[0], adjustable: false },
+      { ...ITEMS[0], unit_cents: 0, adjustable: false },
       { name: "12 panel cup", category: "rapid-kits", unit: "box", unit_cents: 450, qty: 4, billing: "once", excluded: true },
     ]);
     const m = scheduledEmail(q, lead, items, new Date("2026-12-09T15:00:00Z"));
@@ -358,34 +358,49 @@ describe("subscription only (LC-32)", () => {
     expect(html).not.toContain("first shipment");
   });
 
-  // Subscription only keeps lines the rep fixed (setup and services are added fixed) and leaves off the rest.
+  // Owner ruling 2026-12-13 ("keep the published labb.com main decisions"): subscription only removes exactly what
+  // the lead could already change on main (leadCanEdit: priced one-time items), whatever their category, minimum or
+  // adjustable flag. Unpriced (included), monthly and invoiced lines stay.
   const SERVICE: Partial<QuoteItem> = { name: "Setup and training", category: "services", unit: "each", unit_cents: 50000, qty: 1, adjustable: false, billing: "once" };
-  it("subscription only keeps a fixed setup fee and leaves off an adjustable reader", async () => {
+  const INCLUDED_READER: Partial<QuoteItem> = { ...ITEMS[0], name: "Included reader", unit_cents: 0, adjustable: false };
+  const LAB: Partial<QuoteItem> = { name: "DOT lab test", category: "lab-mro", unit: "test", unit_cents: 3500, qty: 0, billing: "invoiced" };
+  it("subscription only removes a priced setup fee and a reader; nothing priced and one-time is kept", async () => {
     const { q, lead } = await sentQuote({}, [ITEMS[1], SERVICE, ITEMS[0]]);
     expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
     const after = await items(q.id);
-    expect(after.find((i) => i.name === "Setup and training")!.excluded).toBe(false);
-    expect(after.find((i) => i.name === "Labb software")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "Setup and training")!.excluded).toBe(true);
     expect(after.find((i) => i.name === "Reader")!.excluded).toBe(true);
+    expect(after.find((i) => i.name === "Labb software")!.excluded).toBe(false);
     const all = await getQuote(String(q.id));
     const body = buildHandoverBody({ ...all!.q, start_date: new Date(`${todayEt()}T00:00:00Z`) }, all!.items, lead as LeadRow, "rep@example.test");
-    expect(body.lines.map((l) => l.name).sort()).toEqual(["Labb software", "Setup and training"]);
-    // The setup fee is not a shipment.
+    expect(body.lines.map((l) => l.name)).toEqual(["Labb software"]);
     expect(hasFirstShipment(all!.items)).toBe(false);
-    const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
-    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/1 item left off \(items the rep fixed were kept\)/));
+    const ev = (await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`).map((e) => e.detail);
+    expect(ev).toContainEqual(expect.stringMatching(/2 items left off; Labb sets up the first order/));
+    // No priced one-time line is ever kept, so nothing says fixed items or fees were kept.
+    expect(ev.join("\n")).not.toContain("fixed");
+    const repMail = mail.sendMail.mock.calls.find((c) => String(c[1]).includes("signed"));
+    expect(String(repMail?.[3])).not.toContain("fixed");
+    expect(String(repMail?.[3])).not.toContain("kept");
   });
 
-  // Owner ruling 2026-12-13: subscription only removes exactly what the lead could already change (leadCanEdit):
-  // adjustable, priced one-time items, whatever their category and minimum; never a line the rep fixed.
-  it("keeps a product line the rep fixed (not adjustable)", async () => {
-    const fixedReader: Partial<QuoteItem> = { ...ITEMS[0], adjustable: false };
-    const { q } = await sentQuote({}, [ITEMS[1], fixedReader, KIT_ITEMS[0]]);
+  it("removes a priced line whatever its adjustable flag (adjustable is not part of the rule)", async () => {
+    const { q } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], adjustable: false }, { ...SERVICE, name: "Onsite visit", adjustable: true }]);
     expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
     const after = await items(q.id);
-    expect(after.find((i) => i.name === "Reader")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "Reader")!.excluded).toBe(true);
+    expect(after.find((i) => i.name === "Onsite visit")!.excluded).toBe(true);
+  });
+
+  it("keeps unpriced included lines and invoiced lines; an included product still ships", async () => {
+    const included = { ...SERVICE, name: "Included training", unit_cents: 0 };
+    const { q } = await sentQuote({}, [ITEMS[1], INCLUDED_READER, included, LAB, KIT_ITEMS[0]]);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    const after = await items(q.id);
+    expect(after.find((i) => i.name === "Included reader")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "Included training")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "DOT lab test")!.excluded).toBe(false);
     expect(after.find((i) => i.name === "12 panel cup")!.excluded).toBe(true);
-    // The fixed reader still ships.
     expect(hasFirstShipment((await getQuote(String(q.id)))!.items)).toBe(true);
     // Review W2: the rep is told plainly that what they set stays on the order and ships.
     const repMail = mail.sendMail.mock.calls.find((c) => String(c[1]).includes("signed"));
@@ -393,49 +408,68 @@ describe("subscription only (LC-32)", () => {
     expect(String(repMail?.[3])).toContain("Set up the rest of their first order with them.");
   });
 
-  it("removes a service line the lead could change (adjustable)", async () => {
-    const { q } = await sentQuote({}, [ITEMS[1], { ...SERVICE, adjustable: true }]);
+  it("SaaS and a priced setup fee as subscription only: the fee is left off and no first order is mentioned", async () => {
+    const { q, lead } = await sentQuote({}, [ITEMS[1], SERVICE]);
     expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
-    const after = await items(q.id);
-    expect(after.find((i) => i.name === "Setup and training")!.excluded).toBe(true);
-    expect(after.find((i) => i.name === "Labb software")!.excluded).toBe(false);
+    const all = (await getQuote(String(q.id)))!;
+    expect(all.items.find((i) => i.name === "Setup and training")!.excluded).toBe(true);
+    const ev = (await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`).map((e) => e.detail);
+    expect(ev).toContainEqual(expect.stringMatching(/subscription only: 1 item left off/));
+    expect(ev.join("\n")).not.toContain("first order");
+    const repMail = mail.sendMail.mock.calls.find((c) => String(c[1]).includes("signed"));
+    expect(String(repMail?.[3])).toContain("subscription only");
+    expect(String(repMail?.[3])).not.toContain("first order");
+    const m = scheduledEmail({ ...all.q, status: "scheduled", start_date: new Date("2027-01-04T00:00:00Z") }, lead, all.items, new Date("2026-12-09T15:00:00Z"));
+    for (const part of [m.text, m.html]) {
+      expect(part).not.toContain("first order");
+      expect(part).not.toContain("Setup and service fees");
+    }
   });
 
-  it("removes an adjustable reader even with a minimum of 2", async () => {
-    const { q } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], qty: 2, min_qty: 2, adjustable: true }]);
+  it("removes a reader even with a minimum of 2", async () => {
+    const { q } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], qty: 2, min_qty: 2 }]);
     expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
     expect((await items(q.id)).find((i) => i.name === "Reader")!.excluded).toBe(true);
   });
 
-  it("the box says the rep's items stay when a fixed product is on the quote (review W2)", async () => {
-    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], { ...ITEMS[0], adjustable: false }, KIT_ITEMS[0]]);
+  it("the box says the rep's items stay when an included product is on the quote (review W2)", async () => {
+    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], INCLUDED_READER, KIT_ITEMS[0]]);
     const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1" }) }));
     expect(html).toContain("Subscription only. Items your Labb rep set on the quote stay on your order. Labb will set up the rest of my first order with me.");
   });
 
-  it("hides the box when no one-time item is one the lead could change", async () => {
-    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], { ...ITEMS[0], adjustable: false }, SERVICE]);
+  it("hides the box when the quote has no priced one-time item", async () => {
+    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], INCLUDED_READER, LAB]);
     const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1" }) }));
     expect(html).not.toContain('name="subscription_only"');
   });
 
-  it("the lead's quantity changes use the same rule: a fixed line can't be changed", async () => {
-    const { q, items: its } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], adjustable: false }, KIT_ITEMS[0]]);
+  it("the lead's quantity changes are main's: every priced one-time line, whatever its adjustable flag", async () => {
+    const { q, items: its } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], adjustable: false }, KIT_ITEMS[0], INCLUDED_READER, { ...LAB, qty: 3 }]);
+    const id = (n: string) => String(its.find((i) => i.name === n)!.id);
     const fixed = its.find((i) => i.name === "Reader")!;
-    const kit = its.find((i) => i.name === "12 panel cup")!;
-    expect(leadCanEdit(fixed)).toBe(false);
-    expect(leadCanEdit(kit)).toBe(true);
-    await setQuantities(q, its, { [String(fixed.id)]: 0, [String(kit.id)]: 6 });
+    expect(leadCanEdit(fixed)).toBe(true);
+    expect(leadCanEdit(its.find((i) => i.name === "Included reader")!)).toBe(false);
+    expect(leadCanEdit(its.find((i) => i.name === "DOT lab test")!)).toBe(false);
+    expect(leadCanEdit(its.find((i) => i.name === "Labb software")!)).toBe(false);
+    await setQuantities(q, its, { [id("Reader")]: 3, [id("12 panel cup")]: 1, [id("Included reader")]: 5, [id("DOT lab test")]: 9, [id("Labb software")]: 7 });
     const after = await items(q.id);
-    expect(after.find((i) => i.name === "Reader")!.qty).toBe(1);
-    expect(after.find((i) => i.name === "12 panel cup")!.qty).toBe(6);
+    expect(after.find((i) => i.name === "Reader")!.qty).toBe(3);
+    // Never below the minimum (2).
+    expect(after.find((i) => i.name === "12 panel cup")!.qty).toBe(2);
+    expect(after.find((i) => i.name === "Included reader")!.qty).toBe(1);
+    expect(after.find((i) => i.name === "DOT lab test")!.qty).toBe(3);
+    expect(after.find((i) => i.name === "Labb software")!.qty).toBe(2);
   });
 
-  it("SaaS and services only: no shipment line and no subscription-only box", async () => {
+  it("SaaS and a priced setup fee: no shipment line; the box is offered (it would leave the fee off)", async () => {
     const { q, lead, items: its } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], SERVICE]);
     expect(hasFirstShipment(its)).toBe(false);
     const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1" }) }));
-    expect(html).not.toContain('name="subscription_only"');
+    expect(html).toContain('name="subscription_only"');
+    // Only a fee would be left off: nothing to ship, so no first order is promised.
+    expect(html).toContain("Subscription only. Leave the one-time items off.");
+    expect(html).not.toContain("first order");
     const m = scheduledEmail({ ...q, status: "scheduled", flow: "lead-to-client", start_date: new Date("2027-01-04T00:00:00Z") }, lead, its, new Date("2026-12-09T15:00:00Z"));
     expect(m.text).not.toContain("first shipment");
     // Products with a quantity are a first shipment; a reader at 0 is not.

@@ -59,11 +59,16 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const startAhead = !!q.start_date && new Date(q.start_date).toISOString().slice(0, 10) > today;
   const billingLine = `Billing starts on ${startDay || "your start date"}.${ships ? ` Your first shipment goes out on ${startDay || "your start date"}.` : ""}`;
   const settingUpLine = `We're setting up your account now. It'll be ready in a few minutes. ${billingLine}`;
-  // Subscription only is offered when the quote has a one-time item the lead could change (leadCanEdit); it leaves
-  // off exactly those, and lines the rep fixed stay (owner ruling 2026-12-13).
+  // Subscription only is offered when the quote has a one-time item the lead could change (leadCanEdit: priced and
+  // one-time); it leaves off exactly those, and included (unpriced) lines stay (owner ruling 2026-12-13).
   const offerSubOnly = handover && items.some(leadCanEdit);
-  // A product the rep fixed stays and still ships with Subscription only (review W2).
-  const fixedShips = hasFirstShipment(items.filter((i) => !leadCanEdit(i)));
+  // Labb sets up a first order only when a product would be left off; an included (unpriced) product stays and
+  // still ships (review W2). When only fees would be left off, no first order is promised.
+  const subOnlyFirstOrder = hasFirstShipment(items.filter(leadCanEdit));
+  const includedShips = hasFirstShipment(items.filter((i) => !leadCanEdit(i)));
+  const subOnlyLabel = !subOnlyFirstOrder ? "Subscription only. Leave the one-time items off."
+    : includedShips ? "Subscription only. Items your Labb rep set on the quote stay on your order. Labb will set up the rest of my first order with me."
+    : "Subscription only. Labb will set up my first order with me.";
   // Lead to client: moving the start date (the confirmation email's ?start=1#start link), before and after the handover.
   const startForm = (
     <>
@@ -167,7 +172,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                   <div className="field" id="start"><label htmlFor="s-start">When do you want to begin?<span className="req">*</span></label><input id="s-start" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={today} /></div>
                 )}
                 {offerSubOnly && (
-                  <label className="qp-check"><input type="checkbox" name="subscription_only" value="1" /> {fixedShips ? "Subscription only. Items your Labb rep set on the quote stay on your order. Labb will set up the rest of my first order with me." : "Subscription only. Labb will set up my first order with me."}</label>
+                  <label className="qp-check"><input type="checkbox" name="subscription_only" value="1" /> {subOnlyLabel}</label>
                 )}
                 <div className="field"><label>Signature (draw with your mouse or finger)</label><SignaturePad /></div>
                 <label className="qp-check"><input type="checkbox" name="agree" value="1" required /> I accept this quote for {who}{contracts.length ? " and the agreements listed above" : ""} and confirm I&apos;m authorized to sign for it. Prices and quantities are as shown above{t.monthly > 0 && !handover ? "; software bills monthly after the first month" : ""}. Lab and MRO services are billed as used.</label>
