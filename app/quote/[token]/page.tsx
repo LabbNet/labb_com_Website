@@ -10,7 +10,7 @@ import { stripeEnabled } from "@/lib/commerce";
 import { leadName } from "@/lib/leads";
 import { AUTOPAY_CONSENT_TEXT, NEW_FLOW_BILLING_NOTE, START_DATE_MAX_DAYS, addDays, isNewFlowQuote, todayEt, usesHandoverFlow } from "@/lib/leadToClient";
 import { clientCanChangeStart } from "@/lib/handoverJobs";
-import { hasFirstShipment, isFirstOrderProduct } from "@/lib/handover";
+import { hasFirstShipment } from "@/lib/handover";
 import { drugsFor, termChoice, getQuoteByToken, isLockedStatus, leadCanEdit, money, quoteNumber, sectionOf, shownDescription, totals, shipRate } from "@/lib/salesQuotes";
 
 export const metadata: Metadata = { title: "Your Labb quote", robots: { index: false, follow: false } };
@@ -59,8 +59,9 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const startAhead = !!q.start_date && new Date(q.start_date).toISOString().slice(0, 10) > today;
   const billingLine = `Billing starts on ${startDay || "your start date"}.${ships ? ` Your first shipment goes out on ${startDay || "your start date"}.` : ""}`;
   const settingUpLine = `We're setting up your account now. It'll be ready in a few minutes. ${billingLine}`;
-  // Subscription only is offered when the quote has products for a first order (setup and services stay, review B1).
-  const offerSubOnly = handover && items.some(isFirstOrderProduct);
+  // Subscription only is offered when the quote has a one-time item the lead could change (leadCanEdit); it leaves
+  // off exactly those, and lines the rep fixed stay (owner ruling 2026-12-13).
+  const offerSubOnly = handover && items.some(leadCanEdit);
   // Lead to client: moving the start date (the confirmation email's ?start=1#start link), before and after the handover.
   const startForm = (
     <>

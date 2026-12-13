@@ -33,7 +33,7 @@ import { GET as PRINT } from "@/app/quote/[token]/print/route";
 import QuotePage from "@/app/quote/[token]/page";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buildHandoverBody, hasFirstShipment } from "@/lib/handover";
-import { getQuote, getQuoteByToken } from "@/lib/salesQuotes";
+import { getQuote, getQuoteByToken, leadCanEdit, setQuantities } from "@/lib/salesQuotes";
 import { makeMember, makeQuote, resetDb } from "./helpers";
 
 const SITE = "https://labb.test";
@@ -315,9 +315,9 @@ describe("subscription only (LC-32)", () => {
     expect(html).not.toContain("first shipment");
   });
 
-  // Review B1: subscription only leaves off the products that make up a first order; setup and services stay.
+  // Subscription only keeps lines the rep fixed (setup and services are added fixed) and leaves off the rest.
   const SERVICE: Partial<QuoteItem> = { name: "Setup and training", category: "services", unit: "each", unit_cents: 50000, qty: 1, adjustable: false, billing: "once" };
-  it("subscription only keeps setup and services and leaves off readers", async () => {
+  it("subscription only keeps a fixed setup fee and leaves off an adjustable reader", async () => {
     const { q, lead } = await sentQuote({}, [ITEMS[1], SERVICE, ITEMS[0]]);
     expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
     const after = await items(q.id);
@@ -330,7 +330,52 @@ describe("subscription only (LC-32)", () => {
     // The setup fee is not a shipment.
     expect(hasFirstShipment(all!.items)).toBe(false);
     const ev = await sql()<{ detail: string }[]>`select detail from lead_events where lead_id = ${lead.id}`;
-    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/1 product left off/));
+    expect(ev.map((e) => e.detail)).toContainEqual(expect.stringMatching(/1 item left off/));
+  });
+
+  // Owner ruling 2026-12-13: subscription only removes exactly what the lead could already change (leadCanEdit):
+  // adjustable, priced one-time items, whatever their category and minimum; never a line the rep fixed.
+  it("keeps a product line the rep fixed (not adjustable)", async () => {
+    const fixedReader: Partial<QuoteItem> = { ...ITEMS[0], adjustable: false };
+    const { q } = await sentQuote({}, [ITEMS[1], fixedReader, KIT_ITEMS[0]]);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    const after = await items(q.id);
+    expect(after.find((i) => i.name === "Reader")!.excluded).toBe(false);
+    expect(after.find((i) => i.name === "12 panel cup")!.excluded).toBe(true);
+    // The fixed reader still ships.
+    expect(hasFirstShipment((await getQuote(String(q.id)))!.items)).toBe(true);
+  });
+
+  it("removes a service line the lead could change (adjustable)", async () => {
+    const { q } = await sentQuote({}, [ITEMS[1], { ...SERVICE, adjustable: true }]);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    const after = await items(q.id);
+    expect(after.find((i) => i.name === "Setup and training")!.excluded).toBe(true);
+    expect(after.find((i) => i.name === "Labb software")!.excluded).toBe(false);
+  });
+
+  it("removes an adjustable reader even with a minimum of 2", async () => {
+    const { q } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], qty: 2, min_qty: 2, adjustable: true }]);
+    expect(await post(signForm(q.token, { subscription_only: "1" }))).toBe(CHECKOUT);
+    expect((await items(q.id)).find((i) => i.name === "Reader")!.excluded).toBe(true);
+  });
+
+  it("hides the box when no one-time item is one the lead could change", async () => {
+    const { q } = await sentQuote({ expires_on: new Date(Date.now() + 30 * 86400000) }, [ITEMS[1], { ...ITEMS[0], adjustable: false }, SERVICE]);
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ open: "1" }) }));
+    expect(html).not.toContain('name="subscription_only"');
+  });
+
+  it("the lead's quantity changes use the same rule: a fixed line can't be changed", async () => {
+    const { q, items: its } = await sentQuote({}, [ITEMS[1], { ...ITEMS[0], adjustable: false }, KIT_ITEMS[0]]);
+    const fixed = its.find((i) => i.name === "Reader")!;
+    const kit = its.find((i) => i.name === "12 panel cup")!;
+    expect(leadCanEdit(fixed)).toBe(false);
+    expect(leadCanEdit(kit)).toBe(true);
+    await setQuantities(q, its, { [String(fixed.id)]: 0, [String(kit.id)]: 6 });
+    const after = await items(q.id);
+    expect(after.find((i) => i.name === "Reader")!.qty).toBe(1);
+    expect(after.find((i) => i.name === "12 panel cup")!.qty).toBe(6);
   });
 
   it("SaaS and services only: no shipment line and no subscription-only box", async () => {

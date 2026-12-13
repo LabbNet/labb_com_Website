@@ -139,8 +139,10 @@ async function starterItems(kind: QuoteKind) {
   return rows.filter(want).sort((a, b) => (catOrder[a.category] ?? 9) - (catOrder[b.category] ?? 9) || a.sort - b.sort).map((p, i) => ({ p, sort: i * 10 }));
 }
 
-// What the lead can change on their quote: quantities of every priced one-time item (equipment, kits, other products).
-// Never software (SaaS), included items or lab and MRO services billed as used.
+// What the lead can change on their quote: quantities of the priced one-time items Labb left adjustable (equipment,
+// kits, other products). Never software (SaaS), included items, lab and MRO services billed as used, or lines the rep
+// fixed (adjustable = false, e.g. setup and service fees). leadCanEdit is the one definition: the lead's quantities
+// and "Subscription only" (which leaves off exactly these items, whatever their minimum) both use it.
 // Rapid tests are sold in boxes of 25: the price is per test, the quantity is boxes.
 export const KIT_BOX = 25;
 export const packOf = (i: { category?: string | null }) => (i.category === "rapid-kits" ? KIT_BOX : 1);
@@ -150,7 +152,7 @@ export const kitBoxes = (items: { category?: string | null; billing: string; qty
   items.reduce((n, i) => n + (!i.excluded && i.category === "rapid-kits" && i.billing === "once" && i.unit_cents > 0 ? Math.max(0, i.qty) : 0), 0);
 export const lineCents = (i: { category?: string | null; unit_cents: number; qty: number }) => i.unit_cents * i.qty * packOf(i);
 
-export const leadCanEdit = (i: Pick<QuoteItem, "billing" | "unit_cents">) => i.billing === "once" && i.unit_cents > 0;
+export const leadCanEdit = (i: Pick<QuoteItem, "billing" | "unit_cents" | "adjustable">) => i.billing === "once" && i.adjustable && i.unit_cents > 0;
 
 // SaaS billing terms a clinic can choose on a Labb quote. The first period is due at acceptance.
 export const SAAS_TERMS = [
