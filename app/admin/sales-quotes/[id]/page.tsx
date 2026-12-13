@@ -39,14 +39,13 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
   if (!lead) notFound();
   const t = totals(items, q.saas_term, shipRate(q));
   const v2 = q.design === "v2";
-  const locked = q.status === "signed" || q.status === "paid";
+  const locked = isLockedStatus(q.status);
   const contracts = v2 ? await contractsForQuote(q, items) : [];
   const addable = v2 && !locked ? await addableContracts(q, contracts) : [];
   const emailDraft = await quoteEmailDraft(String(q.id));
   type Row = { kind: "item"; i: (typeof items)[number]; cat: string | null };
   const secOrder = (k: string) => QUOTE_SECTIONS.findIndex((x) => x.key === k);
   const rows: Row[] = items.map((i, n) => ({ kind: "item" as const, i, cat: sectionOf(i) as string, n })).sort((a, b) => secOrder(a.cat) - secOrder(b.cat) || a.n - b.n);
-  const locked = isLockedStatus(q.status);
   const kind = QUOTE_KINDS.find((k) => k.value === q.kind)!;
   const expires = new Date(q.expires_on).toISOString().slice(0, 10);
   const act = (action: string, children: React.ReactNode, cls = "") => (
