@@ -175,3 +175,52 @@ export function nextRetryAt(failedAttempts: number, now: Date): Date | null {
 export function shouldAlert(failedAttempts: number, retryable: boolean, exhausted: boolean): boolean {
   return !retryable || exhausted || failedAttempts === 3;
 }
+
+// ---- Contract C5: moving the start date after the handover (LC-32) ----
+
+export type StartDateOutcome =
+  | { kind: "ok"; start_date: string; order_release_on: string | null }
+  | { kind: "already_started" }
+  | { kind: "invalid" }
+  | { kind: "try_later"; reason: string };
+
+/**
+ * Asks the billing system to move a handed-over quote's start date (its first bill and any held first
+ * order, together). 409 already_started: billing has run or the first order has gone. 422: a bad or
+ * past date. 404 (the handover hasn't landed yet), 401, 5xx and network errors: try again later.
+ * The idempotency key names the quote and the date, so a repeat of the same change is a 200.
+ */
+export async function sendStartDate(
+  cfg: { baseUrl: string; secret: string } | null,
+  quoteId: string,
+  startYmd: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<StartDateOutcome> {
+  if (!cfg) return { kind: "try_later", reason: "not_configured" };
+  let res: Response;
+  try {
+    res = await fetchImpl(`${cfg.baseUrl}/api/v1/onboarding/start-date`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Labb-Onboarding-Secret": cfg.secret, "X-Idempotency-Key": `quote-${quoteId}-start-${startYmd}` },
+      body: JSON.stringify({ quote_id: Number(quoteId), start_date: startYmd }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    return { kind: "try_later", reason: e instanceof Error ? `network: ${e.message.slice(0, 200)}` : "network" };
+  }
+  const text = await res.text().catch(() => "");
+  let o: Record<string, unknown> = {};
+  try {
+    const j = JSON.parse(text);
+    if (j && typeof j === "object") o = j as Record<string, unknown>;
+  } catch {
+    // Not JSON: read by status alone.
+  }
+  if (res.status === 200) {
+    const sd = str(o.start_date);
+    return { kind: "ok", start_date: sd && /^\d{4}-\d{2}-\d{2}$/.test(sd) ? sd : startYmd, order_release_on: str(o.order_release_on) };
+  }
+  if (res.status === 409) return { kind: "already_started" };
+  if (res.status === 422) return { kind: "invalid" };
+  return { kind: "try_later", reason: str(o.error) || `http_${res.status}` };
+}

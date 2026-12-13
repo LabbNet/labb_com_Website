@@ -59,7 +59,8 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
   const LC_HEADING: Record<string, string> = { signed: "Signed, card not saved yet", scheduled: "Scheduled", started: "Started", handover_failed: "Setup failed" };
   const today = todayEt();
   const startYmd = q.start_date ? new Date(q.start_date).toISOString().slice(0, 10) : "";
-  const canMoveStart = lcFlow && q.status === "scheduled" && !q.handover_body && !q.handover_claimed_at;
+  // Before the handover the change is local; after it (started) the billing system confirms it.
+  const canMoveStart = lcFlow && (q.status === "scheduled" || q.status === "started");
   const stripeBase = `https://dashboard.stripe.com/${(process.env.STRIPE_SECRET_KEY || "").trim().startsWith("sk_live_") ? "" : "test/"}`;
   const he = q.handover_error;
   const catLabel = (c: string | null) => QUOTE_SECTIONS.find((x) => x.key === c)?.title ?? QUOTE_PRICE_CATEGORIES.find((x) => x.value === c)?.label ?? "Other";
@@ -103,7 +104,7 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
               {lcFlow && (
                 <div className="qb-handover">
                   <h3>Account setup</h3>
-                  <p>Start date: <strong>{startYmd || "not set"}</strong>{q.status === "scheduled" && !canMoveStart ? " (locked: account setup has been sent)" : ""}</p>
+                  <p>Start date: <strong>{startYmd || "not set"}</strong>{q.status === "started" ? " (a change goes to the billing system, which refuses it once billing has started or the first order is released)" : ""}</p>
                   {canMoveStart && act("start-date", <>
                     <label htmlFor="q-start">New start date</label>{" "}
                     <input id="q-start" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={startYmd || today} />{" "}

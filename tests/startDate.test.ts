@@ -61,6 +61,105 @@ const scheduled = (over: Partial<SalesQuote> = {}) =>
   });
 const startOf = async (id: string) => (await sql()<SalesQuote[]>`select * from sales_quotes where id = ${id}`)[0].start_date!.toISOString().slice(0, 10);
 const staff = async () => { const a = await makeAdmin(); return { id: a.id, name: a.name }; };
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+function fakeFetch(answer: (init: RequestInit) => Response) {
+  return vi.fn(async (_url: string, init: RequestInit) => answer(init)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+}
+const echo = (init: RequestInit) => json(200, { start_date: JSON.parse(String(init.body)).start_date, order_release_on: null });
+// A started quote: handed over at signing (LC-32), the start date still ahead.
+const started = (over: Partial<SalesQuote> = {}) => scheduled({ status: "started", handover_body: "{}", started_at: new Date(), ...over });
+
+describe("changeStartDate after the handover (LC-32, contract C5)", () => {
+  it("change_after_handover_calls_freddy_and_saves", async () => {
+    const { q } = await started();
+    const f = fakeFetch(echo);
+    expect(await changeStartDate(q.id, addDays(TODAY, 10), "client", new Date(), f)).toEqual({ ok: true });
+    expect(f).toHaveBeenCalledTimes(1);
+    const [url, init] = f.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://billing.example.test/api/v1/onboarding/start-date");
+    expect(init.method).toBe("POST");
+    const h = new Headers(init.headers);
+    expect(h.get("x-labb-onboarding-secret")).toBe("o".repeat(40));
+    expect(h.get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(init.body))).toEqual({ quote_id: Number(q.id), start_date: addDays(TODAY, 10) });
+    expect(await startOf(q.id)).toBe(addDays(TODAY, 10));
+    expect((await sql()<SalesQuote[]>`select * from sales_quotes where id = ${q.id}`)[0].handover_body).toBe("{}");
+  });
+
+  it("idempotency_key_has_quote_and_date", async () => {
+    const { q } = await started();
+    const f = fakeFetch(echo);
+    await changeStartDate(q.id, addDays(TODAY, 11), await staff(), new Date(), f);
+    const init = (f.mock.calls[0] as [string, RequestInit])[1];
+    expect(new Headers(init.headers).get("x-idempotency-key")).toBe(`quote-${q.id}-start-${addDays(TODAY, 11)}`);
+  });
+
+  it("freddy_409_shows_contact_labb", async () => {
+    const { q } = await started();
+    const f = fakeFetch(() => json(409, { error: "already_started" }));
+    expect(await changeStartDate(q.id, addDays(TODAY, 10), "client", new Date(), f)).toEqual({ ok: false, error: "already_started" });
+    expect(await startOf(q.id)).toBe(addDays(TODAY, 5));
+    vi.stubGlobal("fetch", f);
+    try {
+      expect(await post({ token: q.token, action: "start-date", start_date: addDays(TODAY, 12) })).toBe(`/quote/${q.token}?scheduled=1&e=locked#start`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ scheduled: "1", e: "locked" }) }));
+    expect(html).toContain("This can&#x27;t be changed online any more. Contact Labb.");
+    expect(html).not.toMatch(/freddy/i);
+  });
+
+  it("freddy_404_before_handover_lands_try_later", async () => {
+    // The body is stored (a send is under way) but the billing system has no handover for it yet.
+    const { q } = await scheduled({ handover_body: "{}", handover_claimed_at: new Date() });
+    for (const answer of [() => json(404, { error: "not_found" }), () => json(503, {}), () => { throw new TypeError("fetch failed"); }]) {
+      const f = fakeFetch(answer);
+      expect(await changeStartDate(q.id, addDays(TODAY, 10), "client", new Date(), f)).toEqual({ ok: false, error: "try_later" });
+      expect(f).toHaveBeenCalledTimes(1);
+    }
+    expect(await startOf(q.id)).toBe(addDays(TODAY, 5));
+    vi.stubGlobal("fetch", fakeFetch(() => json(404, { error: "not_found" })));
+    try {
+      expect(await post({ token: q.token, action: "start-date", start_date: addDays(TODAY, 12) })).toBe(`/quote/${q.token}?scheduled=1&e=later#start`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ scheduled: "1", e: "later" }) }));
+    expect(html).toContain("try again in a few minutes");
+  });
+
+  it("not yet sent: the local change applies and the billing system isn't called", async () => {
+    const { q } = await scheduled();
+    const f = fakeFetch(echo);
+    expect(await changeStartDate(q.id, addDays(TODAY, 10), "client", new Date(), f)).toEqual({ ok: true });
+    expect(f).not.toHaveBeenCalled();
+    expect(await startOf(q.id)).toBe(addDays(TODAY, 10));
+  });
+
+  it("lead_event_logged", async () => {
+    const { q, lead } = await started();
+    await changeStartDate(q.id, addDays(TODAY, 10), "client", new Date(), fakeFetch(echo));
+    const ev = await sql()<{ event: string; detail: string }[]>`select event, detail from lead_events where lead_id = ${lead.id}`;
+    expect(ev).toContainEqual({ event: "quote", detail: expect.stringContaining(`changed from ${addDays(TODAY, 5)} to ${addDays(TODAY, 10)} by the client`) });
+  });
+
+  it("the client can't move it on or after the start day; a bad date never calls out", async () => {
+    const a = await started({ start_date: d(TODAY) });
+    const f = fakeFetch(echo);
+    expect(await changeStartDate(a.q.id, addDays(TODAY, 3), "client", new Date(), f)).toEqual({ ok: false, error: "not_scheduled" });
+    const b = await started();
+    expect(await changeStartDate(b.q.id, addDays(TODAY, -1), "client", new Date(), f)).toEqual({ ok: false, error: "invalid_date" });
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("a started quote's page offers the change form before the start day", async () => {
+    const { q } = await started();
+    const html = renderToStaticMarkup(await QuotePage({ params: Promise.resolve({ token: q.token }), searchParams: Promise.resolve({ start: "1" }) }));
+    expect(html).toContain('value="start-date"');
+    expect(html).not.toMatch(/freddy/i);
+  });
+});
 
 describe("changeStartDate", () => {
   it("moves a scheduled quote's date and logs it; a client change sends no email", async () => {
@@ -80,16 +179,15 @@ describe("changeStartDate", () => {
     expect(await startOf(q.id)).toBe(addDays(TODAY, 5));
   });
 
-  it("refuses after the first send, or while a send is claimed, for client and staff", async () => {
-    const a = await scheduled({ handover_body: "{}" });
-    expect(await changeStartDate(a.q.id, addDays(TODAY, 9), "client")).toEqual({ ok: false, error: "already_sent" });
-    expect(await changeStartDate(a.q.id, addDays(TODAY, 9), await staff())).toEqual({ ok: false, error: "already_sent" });
+  it("a claimed send that hasn't reached the billing system yet: try later, nothing changes", async () => {
+    const f = fakeFetch(() => json(404, { error: "not_found" }));
     const b = await scheduled({ handover_claimed_at: new Date() });
-    expect(await changeStartDate(b.q.id, addDays(TODAY, 9), await staff())).toEqual({ ok: false, error: "already_sent" });
+    expect(await changeStartDate(b.q.id, addDays(TODAY, 9), await staff(), new Date(), f)).toEqual({ ok: false, error: "try_later" });
+    expect(await startOf(b.q.id)).toBe(addDays(TODAY, 5));
   });
 
   it("refuses a quote that isn't scheduled", async () => {
-    const { q } = await scheduled({ status: "started" });
+    const { q } = await scheduled({ status: "handover_failed", handover_body: "{}" });
     expect(await changeStartDate(q.id, addDays(TODAY, 9), await staff())).toEqual({ ok: false, error: "not_scheduled" });
     const c = await scheduled({ status: "signed", flow: "checkout" });
     expect(await changeStartDate(c.q.id, addDays(TODAY, 9), await staff())).toEqual({ ok: false, error: "not_scheduled" });
@@ -132,7 +230,7 @@ describe("POST /api/quote action=start-date", () => {
     expect(await startOf(q.id)).toBe(addDays(TODAY, 5));
   });
   it("a locked quote goes back with the locked message", async () => {
-    const { q } = await scheduled({ handover_body: "{}" });
+    const { q } = await scheduled({ start_date: d(TODAY) });
     expect(await post({ token: q.token, action: "start-date", start_date: addDays(TODAY, 12) })).toBe(`/quote/${q.token}?scheduled=1&e=locked#start`);
   });
 });
@@ -155,12 +253,12 @@ describe("quote page start-date form (the email's change-date link)", () => {
   });
   it("shows the date and locked errors", async () => {
     expect(await render({}, { scheduled: "1", e: "start" })).toContain("Choose a start date from today to 90 days from now.");
-    expect(await render({ handover_body: "{}" }, { scheduled: "1", e: "locked" })).toContain("can no longer be changed online");
+    expect(await render({ start_date: d(TODAY) }, { scheduled: "1", e: "locked" })).toContain("can&#x27;t be changed online any more");
   });
-  it("no form on the start day, after the first send, or once started", async () => {
-    for (const over of [{ start_date: d(TODAY) }, { handover_body: "{}" }, { status: "started" }] as Partial<SalesQuote>[]) {
+  it("no form on the start day (scheduled or started) or after a failed setup", async () => {
+    for (const over of [{ start_date: d(TODAY) }, { status: "started", handover_body: "{}", start_date: d(TODAY) }, { status: "handover_failed", handover_body: "{}" }] as Partial<SalesQuote>[]) {
       expect(await render(over, { start: "1" })).not.toContain('value="start-date"');
     }
-    expect(await render({ start_date: d(TODAY) }, { start: "1" })).toContain("can no longer be changed online");
+    expect(await render({ start_date: d(TODAY) }, { start: "1" })).toContain("can&#x27;t be changed online any more");
   });
 });

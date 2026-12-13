@@ -106,10 +106,15 @@ describe("admin route: start-date", () => {
     expect((await row(q.id)).start_date!.toISOString().slice(0, 10)).toBe(addDays(TODAY, 20));
     expect(mail.sendMail).toHaveBeenCalledTimes(1);
   });
-  it("is an error after the first send", async () => {
+  it("is an error when the billing system can't take the change yet", async () => {
     await signIn(await makeAdmin());
     const { q } = await lc({ handover_body: "{}" });
-    await post({ action: "start-date", quote: String(q.id), start_date: addDays(TODAY, 20) });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 })));
+    try {
+      await post({ action: "start-date", quote: String(q.id), start_date: addDays(TODAY, 20) });
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(flash()?.kind).toBe("error");
     expect((await row(q.id)).start_date!.toISOString().slice(0, 10)).toBe(addDays(TODAY, 5));
   });
@@ -167,6 +172,8 @@ describe("admin quote page: handover panel", () => {
   it("started: the LWD client, order and subscription ids", async () => {
     const html = await page({ status: "started", handover_body: "{}", started_at: new Date(), handover_result: { client_id: 1234, order_id: 21950, subscription_id: 7 } });
     expect(html).toContain("<h2>Started</h2>");
+    // LC-32: staff can still move a started quote's start date; the billing system confirms it.
+    expect(html).toContain('value="start-date"');
     expect(html).toContain("1234");
     expect(html).toContain("21950");
     expect(html).toContain("Subscription ID: 7");

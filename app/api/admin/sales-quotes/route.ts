@@ -104,7 +104,7 @@ export async function POST(req: Request) {
   const locked = isLockedStatus(q.status);
   if (locked && !["duplicate", "retry-handover", "start-date"].includes(action)) { await flash("This quote has been signed, so it can't be changed. Duplicate it to make a new version.", "error"); return go(req, back); }
 
-  // Lead to client: queue another account setup attempt, or move the start date before the first send.
+  // Lead to client: queue another account setup attempt, or move the start date (after the handover, through the billing system).
   if (action === "retry-handover") {
     const ok = await retryHandover(String(q.id), by);
     await flash(ok ? "Retry queued. Account setup runs again within a minute." : "Only a failed account setup can be retried.", ok ? "ok" : "error");
@@ -114,8 +114,9 @@ export async function POST(req: Request) {
     const r = await changeStartDate(String(q.id), field(fd, "start_date", 10), by);
     await flash(r.ok ? "Start date changed. The client was emailed the new date."
       : r.error === "invalid_date" ? "Choose a start date from today to 90 days from now."
-      : r.error === "already_sent" ? "Account setup has already been sent, so the start date can't change."
-      : "Only a scheduled quote's start date can be changed.", r.ok ? "ok" : "error");
+      : r.error === "already_started" ? "The start date can't change any more: billing has started or the first order has been released."
+      : r.error === "try_later" ? "The billing system didn't confirm the change (account setup may still be running). Try again in a few minutes."
+      : "Only a scheduled or started quote's start date can be changed.", r.ok ? "ok" : "error");
     return go(req, back);
   }
 

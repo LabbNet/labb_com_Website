@@ -51,6 +51,23 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   // On CPP member quotes the member is the client's authorized Labb rep.
   const repLabel = q.member_id ? `${rep?.name || "your rep"}${rep?.clinic ? ` at ${rep.clinic}` : ""}` : "your Labb rep";
 
+  // Lead to client: moving the start date (the confirmation email's ?start=1#start link), before and after the handover.
+  const startForm = (
+    <>
+      {clientCanChangeStart(q) ? (
+        <form action="/api/quote" method="post" className="qp-start">
+          <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="start-date" />
+          <label htmlFor="s-move">Need a different day? Pick a new start date:</label>{" "}
+          <input id="s-move" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={q.start_date ? new Date(q.start_date).toISOString().slice(0, 10) : today} />{" "}
+          <button className="btn btn-primary btn-sm" type="submit">Change your start date</button>
+        </form>
+      ) : null}
+      {(sp.e === "locked" || (sp.start === "1" && !clientCanChangeStart(q))) && <p>This can&apos;t be changed online any more. Contact Labb. <a href={`mailto:${rep?.email || "info@labb.com"}`}>{rep?.email || "info@labb.com"}</a></p>}
+      {sp.e === "later" && <p className="form-error">We couldn&apos;t change your start date just now. Please try again in a few minutes.</p>}
+      {sp.e === "start" && <p className="form-error">Choose a start date from today to {START_DATE_MAX_DAYS} days from now.</p>}
+    </>
+  );
+
   return (
     <section className="section qp">
       <div className="wrap" style={{ maxWidth: 980 }}>
@@ -76,18 +93,12 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
           <>
             {handover && q.status === "scheduled" ? (
               <div className="qp-banner ok" id="start"><strong>Your card is saved and nothing was charged.</strong> Your Labb account starts on {startDay || "your start date"}.
-                {clientCanChangeStart(q) ? (
-                  <form action="/api/quote" method="post" className="qp-start">
-                    <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="start-date" />
-                    <label htmlFor="s-move">Need a different day? Pick a new start date:</label>{" "}
-                    <input id="s-move" type="date" name="start_date" required min={today} max={addDays(today, START_DATE_MAX_DAYS)} defaultValue={q.start_date ? new Date(q.start_date).toISOString().slice(0, 10) : today} />{" "}
-                    <button className="btn btn-primary btn-sm" type="submit">Change your start date</button>
-                  </form>
-                ) : (sp.start === "1" || sp.e === "locked") && <p>Your start date can no longer be changed online. Contact {rep?.email || "info@labb.com"} for help.</p>}
-                {sp.e === "start" && <p className="form-error">Choose a start date from today to {START_DATE_MAX_DAYS} days from now.</p>}
+                {startForm}
               </div>
             ) : handover && q.status === "started" ? (
-              <div className="qp-banner ok"><strong>Your Labb account is set up.</strong> Check your email for your login.</div>
+              <div className="qp-banner ok" id="start"><strong>Your Labb account is set up.</strong> Check your email for your login.
+                {startForm}
+              </div>
             ) : handover && q.status === "handover_failed" ? (
               <div className="qp-banner"><strong>We&apos;re setting up your account.</strong> Your Labb team will contact you.</div>
             ) : handover && q.status === "signed" ? (

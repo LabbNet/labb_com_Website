@@ -105,10 +105,11 @@ export async function POST(req: Request) {
   }
 
   // Lead to client: the lead moves their start date (the confirmation email's link), until the day comes.
+  // After the handover the billing system confirms it (contract C5).
   if (action === "start-date") {
     const r = await changeStartDate(String(q.id), field(fd, "start_date", 10), "client");
     if (r.ok) return go(req, `${page}?scheduled=1`);
-    return go(req, `${page}?scheduled=1&e=${r.error === "invalid_date" ? "start" : "locked"}#start`);
+    return go(req, `${page}?scheduled=1&e=${r.error === "invalid_date" ? "start" : r.error === "try_later" ? "later" : "locked"}#start`);
   }
 
   if (action === "pay") {
