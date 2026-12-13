@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     await flash(boss ? "Shift scheduled." : "Shift requested. It shows as pending until it's approved.");
   } else if (action === "assign" && boss) {
     // A block of time for one reader: the same hours on chosen weekdays across a date range, approved right away.
-    const member = await whoFor();
+    const member = field(fd, "member", 40) ? await whoFor() : null;
     const days = fd.getAll("days").map((d) => Number(d));
     const b = blockShifts({ from: field(fd, "from", 10), to: field(fd, "to", 10), days, start: field(fd, "start", 5), end: field(fd, "end", 5) });
     if (!member) { await flash("Choose a reader.", "error"); return go(req, back); }
@@ -83,6 +83,38 @@ export async function POST(req: Request) {
     await flash(added
       ? `${name}: ${added} shift${added === 1 ? "" : "s"} scheduled${skipped ? `, ${skipped} skipped because they were already scheduled then` : ""}.`
       : `${name} is already scheduled at those times. Nothing was added.`, added ? "ok" : "error");
+  } else if (action === "clear" && boss) {
+    // Remove a block: every shift (one reader's, or everyone's) that overlaps the chosen hours on the chosen days.
+    const id = field(fd, "member", 40);
+    const [who] = id ? await db<{ id: string; name: string }[]>`select id, name from members where id::text = ${id} and (read_role is not null or read_approver)` : [];
+    if (id && !who) { await flash("Choose a reader, or All readers.", "error"); return go(req, back); }
+    const b = blockShifts({ from: field(fd, "from", 10), to: field(fd, "to", 10), days: fd.getAll("days").map((d) => Number(d)), start: field(fd, "start", 5), end: field(fd, "end", 5) });
+    if (!b.ok) { await flash(b.error, "error"); return go(req, back); }
+    const gone: { id: string; member_id: string; starts_at: Date; ends_at: Date }[] = [];
+    for (const t of b.shifts) {
+      const rows = await db<{ id: string; member_id: string; starts_at: Date; ends_at: Date }[]>`
+        update read_shifts set status = 'canceled', decided_by = ${me}, decided_at = now()
+        where status in ('approved', 'requested') and starts_at < ${t.e} and ends_at > ${t.s} and (${!who} or member_id = ${who?.id ?? null})
+        returning id, member_id, starts_at, ends_at`;
+      gone.push(...rows);
+    }
+    if (gone.length) {
+      const ids = gone.map((g) => g.id);
+      // Pending changes to the removed shifts and open swap offers for them go too.
+      await db`update read_shifts set status = 'canceled', decided_by = ${me}, decided_at = now() where replaces_id = any(${ids}) and status = 'requested'`;
+      await db`update read_swaps set status = 'canceled', decided_at = now() where shift_id = any(${ids}) and status = 'offered'`;
+      const byMember = new Map<string, typeof gone>();
+      for (const g of gone) byMember.set(g.member_id, [...(byMember.get(g.member_id) || []), g]);
+      for (const [mid, list] of byMember) {
+        if (mid === me) continue;
+        list.sort((x, y) => new Date(x.starts_at).getTime() - new Date(y.starts_at).getTime());
+        await emailMember(mid, "Reads shifts removed", [
+          `${a.m.name} removed ${list.length === 1 ? "this shift" : `${list.length} of your shifts`} from the reads schedule:`,
+          ...list.slice(0, 20).map((g) => shiftText(g.starts_at, g.ends_at)), ...(list.length > 20 ? [`and ${list.length - 20} more.`] : []),
+        ]);
+      }
+    }
+    await flash(gone.length ? `${gone.length} shift${gone.length === 1 ? "" : "s"} removed${who ? ` for ${who.name}` : ""}.` : "No shifts in that time to remove.", gone.length ? "ok" : "error");
   } else if (action === "change" || action === "remove") {
     const id = num("id");
     const [s] = id ? await db<{ id: string; member_id: string; status: string; starts_at: Date; ends_at: Date }[]>`
