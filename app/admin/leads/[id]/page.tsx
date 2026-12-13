@@ -81,11 +81,10 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
       from email_events where lead_meeting in (select g.id from lead_meetings g where g.lead_id = ${id}) group by lead_meeting`.catch(() => []),
   ]);
   const opened = new Map(opens.map((o) => [o.m, o]));
-  const [quotes, qItems, qTemplates] = await Promise.all([
+  const [quotes, qItems] = await Promise.all([
     db<{ id: string; title: string; status: string; kind: string; created_at: Date; member_id: string | null; saas_term: string; sent_at: Date | null; open_count: number; last_opened_at: Date | null; paid_cents: number | null; signed_name: string | null; signed_at: Date | null; ship_per_box: number }[]>`
       select id::text, title, status, kind, created_at, member_id::text, saas_term, sent_at, open_count, last_opened_at, paid_cents, signed_name, signed_at, ship_per_box from sales_quotes where lead_id = ${id} order by created_at desc`.catch(() => []),
     db<(QuoteItem & { quote_id: string })[]>`select i.* from sales_quote_items i join sales_quotes q on q.id = i.quote_id where q.lead_id = ${id}`.catch(() => []),
-    db<{ id: string; name: string; kind: string }[]>`select id::text, name, kind from quote_templates where active order by name`.catch(() => []),
   ]);
   const today = etDate(new Date());
   const times: string[] = [];
@@ -488,15 +487,10 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                         ))}
                       </div>
                       <div className="lp-row">
-                        <label className="sr-only" htmlFor="nq-t">Template</label>
-                        <select id="nq-t" name="template" defaultValue="">
-                          <option value="">Default template</option>
-                          {qTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                        </select>
                         <button className="btn btn-primary" type="submit">Start quote</button>
                       </div>
                     </form>
-                    <p className="fine" style={{ textAlign: "left", margin: "6px 0 0" }}><Link href="/admin/sales-quotes/templates">Quote templates</Link></p>
+                    <p className="fine" style={{ textAlign: "left", margin: "6px 0 0" }}>Clinic quotes start with Labb Station, employer quotes with LabbHR. You can switch in the quote. <Link href="/admin/sales-quotes/contracts">Contract library</Link></p>
                   </div>
                 </>
               )}

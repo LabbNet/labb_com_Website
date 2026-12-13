@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 export type MemberLine = {
   id: string; name: string; description: string | null; category: string | null; unit: string | null;
   billing: "once" | "monthly" | "invoiced"; section?: string; price: number; qty: number; excluded: boolean;
-  linkedCost: number | null; ownCost: number | null;
+  linkedCost: number | null; ownCost: number | null; msrp?: number | null; custom?: boolean;
 };
 const BOX = 25;
 const CAT: Record<string, string> = { saas: "Software", services: "Setup and services", readers: "Readers and systems", stands: "Stands and accessories", "rapid-kits": "Rapid test kits (sold in boxes of 25)", "lab-mro": "Lab tests and MRO (billed as used)" };
@@ -39,7 +39,7 @@ export function MemberQuoteLines({ lines, locked }: { lines: MemberLine[]; locke
     <>
       <div style={{ overflowX: "auto" }}>
         <table className="meet-table qb-items mq-items">
-          <thead><tr><th>Item</th><th>Your cost</th><th>Client price</th><th>Qty</th><th>Client total</th><th>Margin</th><th>Gross margin</th><th title="Hides the line from the client; it stays here with its price">Remove from quote</th></tr></thead>
+          <thead><tr><th>Item</th><th>Your cost</th><th title="Labb's suggested retail price, shown to the client with your discount">MSRP</th><th title="Your discount off MSRP, shown to the client">Discount</th><th>Client price</th><th>Qty</th><th>Client total</th><th>Margin</th><th>Gross margin</th><th title="Hides the line from the client; it stays here with its price">Remove from quote</th></tr></thead>
           <tbody>
             {calc.map((c) => {
               const { l } = c; const s = st[l.id];
@@ -51,6 +51,10 @@ export function MemberQuoteLines({ lines, locked }: { lines: MemberLine[]; locke
                   <td>{head}<strong className="mq-name">{l.name}</strong>{l.description && <span className="fine mq-desc">{l.description}</span>}</td>
                   <td className="mq-cost">{l.linkedCost != null ? <><b>{money(l.linkedCost)}</b><span className="fine">{per}</span></>
                     : <><input name={`cost_${l.id}`} value={s.cost} onChange={(e) => set(l.id, "cost", e.target.value)} inputMode="decimal" placeholder="Your cost" className="qb-num" aria-label={`Your cost for ${l.name}`} disabled={locked} /><span className="fine">{per}</span></>}</td>
+                  <td className="mq-cost">{l.msrp ? <><b>{money(l.msrp)}</b><span className="fine">{per}</span></> : <span className="fine">None</span>}</td>
+                  <td>{l.msrp ? <><input type="number" min={0} max={100} step={1} value={c.price > 0 && c.price < l.msrp ? Math.round(((l.msrp - c.price) / l.msrp) * 100) : 0}
+                    onChange={(e) => { const d = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)); set(l.id, "price", dollars(Math.round(l.msrp! * (1 - d / 100)))); }}
+                    className="qb-qty" aria-label={`Discount off MSRP for ${l.name}`} disabled={locked} /><span className="fine">%</span></> : null}</td>
                   <td><input name={`price_${l.id}`} value={s.price} onChange={(e) => set(l.id, "price", e.target.value)} inputMode="decimal" className="qb-num" aria-label={`Client price for ${l.name}`} disabled={locked} /><span className="fine">{per}</span></td>
                   <td>{l.billing === "invoiced" ? <><input type="hidden" name={`qty_${l.id}`} value="0" /><span className="fine">As used</span></>
                     : <><input name={`qty_${l.id}`} type="number" min={0} value={s.qty} onChange={(e) => set(l.id, "qty", e.target.value)} className="qb-qty" aria-label={`Quantity of ${l.name}`} disabled={locked} />{c.pack > 1 && <span className="fine" style={{ display: "block" }}>boxes</span>}</>}</td>

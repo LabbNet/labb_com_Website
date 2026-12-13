@@ -7,6 +7,8 @@ import { QuoteEmailCard } from "@/components/QuoteEmailCard";
 import { CopyLink } from "@/components/CopyLink";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
+import { addableContracts, contractLink, contractsForQuote } from "@/lib/quoteContracts";
+import { PLATFORMS, PROSPECTS } from "@/lib/quoteDocument";
 import { leadName, type LeadRow } from "@/lib/leads";
 import {
   aiReady, BILLING_LABEL, SAAS_TERMS, termChoice, termInfo, quoteEmailDraft, QUOTE_SECTIONS, sectionOf, syncCatalogLines, KIT_BOX, leadCanEdit, lineCents, packOf, billingFor, priceFor, type PriceRow, getQuote, money, PRICE_LEVELS, QUOTE_KINDS, QUOTE_PRICE_CATEGORIES, QUOTE_STATUS, quoteNumber, quoteUrl, repFor, totals, shipRate } from "@/lib/salesQuotes";
@@ -23,25 +25,27 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
   if (!data) notFound();
   const { q, items } = data;
   const db = sql();
-  const [[lead], rep, flash, admins, catalog, templates, versions] = await Promise.all([
+  const [[lead], rep, flash, admins, catalog, versions] = await Promise.all([
     db<LeadRow[]>`select * from leads where id = ${q.lead_id}`,
     repFor(q),
     readFlash(),
     db<{ id: string; name: string }[]>`select id, name from members where role = 'admin' and status <> 'disabled' order by name`,
     db<(PriceRow & { id: string })[]>`select * from quote_price_items where active order by sort, name`,
-    db<{ id: string; name: string }[]>`select id::text, name from quote_templates where active order by name`,
     db<{ id: string; summary: string | null; prompt: string | null; created_at: Date; by: string | null }[]>`
       select v.id::text, v.summary, v.prompt, v.created_at, m.name as by from sales_quote_versions v left join members m on m.id = v.created_by
       where v.quote_id = ${q.id} order by v.created_at desc limit 5`,
   ]);
   if (!lead) notFound();
   const t = totals(items, q.saas_term, shipRate(q));
+  const v2 = q.design === "v2";
+  const locked = q.status === "signed" || q.status === "paid";
+  const contracts = v2 ? await contractsForQuote(q, items) : [];
+  const addable = v2 && !locked ? await addableContracts(q, contracts) : [];
   const emailDraft = await quoteEmailDraft(String(q.id));
   type Row = { kind: "item"; i: (typeof items)[number]; cat: string | null };
   const secOrder = (k: string) => QUOTE_SECTIONS.findIndex((x) => x.key === k);
   const rows: Row[] = items.map((i, n) => ({ kind: "item" as const, i, cat: sectionOf(i) as string, n })).sort((a, b) => secOrder(a.cat) - secOrder(b.cat) || a.n - b.n);
-  const locked = q.status === "signed" || q.status === "paid";
-  const kind = QUOTE_KINDS.find((k) => k.value === q.kind)!;
+    const kind = QUOTE_KINDS.find((k) => k.value === q.kind)!;
   const expires = new Date(q.expires_on).toISOString().slice(0, 10);
   const act = (action: string, children: React.ReactNode, cls = "") => (
     <form action="/api/admin/sales-quotes" method="post" className={cls}>
@@ -123,22 +127,30 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
                   </>)}
                 </div>
               )}
-              {!locked && (
+              {!locked && v2 && (
+                <div className="hero-card">
+                  <h3>Quote setup</h3>
+                  {act("setup", <>
+                    <div className="field"><label htmlFor="q-plat">Software</label>
+                      <select id="q-plat" name="platform" defaultValue={q.platform || "station"}>{PLATFORMS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select></div>
+                    <div className="field"><label htmlFor="q-pros">Prospect type</label>
+                      <select id="q-pros" name="prospect" defaultValue={q.prospect || "employer"}>{PROSPECTS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>
+                      <span className="fine">Picks the wording all through the quote. Employer quotes never use clinic language.</span></div>
+                    <button className="btn btn-outline-dark btn-sm" type="submit">Save setup</button>
+                  </>)}
+                </div>
+              )}
+              {!locked && !v2 && (
                 <div className="hero-card">
                   <h3>Layout</h3>
-                  {act("template", <>
-                    <label className="sr-only" htmlFor="q-tpl">Template</label>
-                    <select id="q-tpl" name="template" defaultValue={q.template_id || ""}>{templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-                    <button className="btn btn-outline-dark btn-sm" type="submit">Use this template</button>
-                  </>)}
-                  <details className="lp-more" style={{ marginTop: 10 }}>
+                  <p className="fine" style={{ textAlign: "left", margin: "0 0 8px" }}>This quote was made before the new quote design and keeps its original layout. Duplicate it to redo it in the new design.</p>
+                  <details className="lp-more">
                     <summary>Edit this quote&apos;s HTML</summary>
                     {act("html", <>
                       <textarea name="html" rows={14} defaultValue={q.html} spellCheck={false} className="code-area" aria-label="Quote HTML" />
                       <button className="btn btn-outline-dark btn-sm" type="submit">Save HTML</button>
                     </>)}
                   </details>
-                  <p className="fine" style={{ textAlign: "left", margin: "8px 0 0" }}><Link href="/admin/sales-quotes/templates">Manage templates</Link></p>
                 </div>
               )}
           </div>
@@ -209,6 +221,7 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
                       <input name="custom_price" placeholder="Price" inputMode="decimal" aria-label="Custom item price" className="qb-num" />
                       <input name="custom_unit" placeholder="Unit (kit, month)" maxLength={40} aria-label="Unit" className="qb-num" />
                       <select name="custom_billing" aria-label="Billing" defaultValue="once">{Object.entries(BILLING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                      {v2 && <select name="custom_section" aria-label="Section" defaultValue="services"><option value="services">Section 4, services</option><option value="software">Section 2, software and hardware</option></select>}
                       <button className="btn btn-outline-dark btn-sm" type="submit">Add</button>
                     </div>)}
                   </div>
@@ -216,6 +229,24 @@ export default async function QuoteEditor({ params }: { params: Promise<{ id: st
                 </div>
               )}
 
+
+              {v2 && (
+                <div className="hero-card">
+                  <h2>Contracts and agreements</h2>
+                  <p className="fine" style={{ textAlign: "left", marginTop: -6 }}>Section 5 of the quote. Signing the quote accepts every contract listed. Contracts that match the software, kits or services are added automatically. <Link href="/admin/sales-quotes/contracts">Contract library</Link></p>
+                  {!contracts.length ? <p className="fine" style={{ textAlign: "left" }}>No contracts on this quote.</p> : (
+                    <table className="meet-table"><tbody>{contracts.map((c) => (
+                      <tr key={c.id}><td><a href={contractLink(c.id)} target="_blank" rel="noreferrer"><strong>{c.title}</strong></a><br /><span className="fine">Version {c.version} · {c.auto ? "added automatically" : "added by hand"}</span></td>
+                        <td style={{ textAlign: "right" }}>{!locked && act("contract-remove", <><input type="hidden" name="contract" value={c.id} /><button className="linkish" type="submit">Remove</button></>)}</td></tr>
+                    ))}</tbody></table>
+                  )}
+                  {!locked && addable.length > 0 && act("contract-add", <div className="qb-add" style={{ marginTop: 10 }}>
+                    <label className="sr-only" htmlFor="q-ct">Add a contract</label>
+                    <select id="q-ct" name="contract">{addable.map((c) => <option key={c.id} value={c.id}>{c.title} (v{c.version})</option>)}</select>
+                    <button className="btn btn-outline-dark btn-sm" type="submit">Add to quote</button>
+                  </div>)}
+                </div>
+              )}
 
               {!locked && (
                 <div className="hero-card qb-ai">

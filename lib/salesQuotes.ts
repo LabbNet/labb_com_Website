@@ -6,6 +6,8 @@ import { leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
 import { absoluteUrl } from "@/lib/site";
 import { kits, type Kit } from "@/lib/kits";
 import { kitFor } from "@/lib/cppPricing";
+import { renderQuoteV2, softwareFits, prospectFor, type Provider } from "@/lib/quoteDocument";
+import type { QuoteContract, SignedContract } from "@/lib/quoteContracts";
 
 // ---- Labb sales quotes ----
 // A rep builds a quote for a lead (clinic, employer or custom) from an HTML template and the price list,
@@ -74,7 +76,7 @@ export async function partnerReprice(quoteId: string) {
   for (const l of lines) {
     if (l.category === "services") continue;
     const cents = l.price_item_id ? start.get(l.price_item_id) ?? null : null;
-    await db`update sales_quote_items set unit_cents = ${cents ?? 0}, excluded = ${!cents}, adjustable = ${!!cents && l.category !== "saas" && l.category !== "lab-mro"} where id = ${l.id}`;
+    await db`update sales_quote_items set unit_cents = ${cents ?? 0}, msrp_cents = ${cents}, excluded = ${!cents}, adjustable = ${!!cents && l.category !== "saas" && l.category !== "lab-mro"} where id = ${l.id}`;
   }
 }
 
@@ -92,10 +94,11 @@ export type SalesQuote = {
   signed_hash: string | null; paid_at: Date | null; paid_cents: number | null; stripe_session: string | null; created_at: Date; updated_at: Date;
   member_id: string | null; payment_mode: PaymentMode; service_level: ServiceLevel; saas_term?: SaasTerm;
   expires_manual?: boolean; countersigned_at?: Date | null; stripe_subscription?: string | null; stripe_customer?: string | null; subscription_status?: string | null; countersign_png?: string | null; countersign_name?: string | null; countersign_title?: string | null; billing?: Billing | null; ship_per_box?: number;
+  design?: string; platform?: string; prospect?: string; provider?: Provider | null; signed_contracts?: SignedContract[] | null;
 };
 export type QuoteItem = {
   id: string; quote_id: string; price_item_id: string | null; name: string; sku: string | null; category: string | null; description: string | null; unit: string | null;
-  unit_cents: number; qty: number; min_qty: number; adjustable: boolean; billing: "once" | "monthly" | "invoiced"; sort: number; excluded?: boolean; cost_cents?: number | null; drugs?: string | null;
+  unit_cents: number; qty: number; min_qty: number; adjustable: boolean; billing: "once" | "monthly" | "invoiced"; sort: number; excluded?: boolean; cost_cents?: number | null; drugs?: string | null; msrp_cents?: number | null;
 };
 export type PriceRow = { id: string; category: string; name: string; sku: string | null; description: string | null; unit: string | null; under100_cents: number | null; over100_cents: number | null; sort: number; active: boolean };
 
@@ -300,7 +303,7 @@ export const QUOTE_SECTIONS = [
 ] as const;
 export type QuoteSection = (typeof QUOTE_SECTIONS)[number]["key"];
 export function sectionOf(i: { category?: string | null; billing: string; sku?: string | null; name: string }): QuoteSection {
-  if (i.billing === "invoiced" || i.category === "lab-mro") return "lab";
+  if (i.billing === "invoiced" || i.category === "lab-mro" || i.category === "other-services") return "lab";
   if (i.category === "rapid-kits") return /^UA/i.test(i.sku || "") || /urine|cup/i.test(i.name) ? "urine" : "oral";
   if (i.category === "saas" || i.category === "services" || i.billing === "monthly") return "mrc";
   return "nrc";
@@ -369,6 +372,9 @@ function signature(q: SalesQuote, agreement: boolean) {
   const bill = b ? `<div class="who" style="margin-top:4pt;font-size:8pt">Bill to: ${addressLines(b.bill).map(esc).join(", ")}. ${esc(b.email)}, ${esc(b.phone)}${b.ship ? `<br>Ship to: ${addressLines(b.ship).map(esc).join(", ")}` : ""}</div>` : "";
   return `<div class="esig">${img}<div class="who"><strong>${esc(q.signed_name || "")}</strong>${q.signed_title ? `, ${esc(q.signed_title)}` : ""}<br>Signed electronically ${fmtSigned(q.signed_at)}</div>${bill}</div>`;
 }
+
+export const clientSignatureBlock = (q: SalesQuote) => signature(q, true);
+export const counterSignatureBlock = (q: SalesQuote) => counterBlock(q);
 
 // The countersignature: the rep's saved signature, printed once the client has signed.
 function counterBlock(q: SalesQuote) {
@@ -526,7 +532,9 @@ export function productModules(items: QuoteItem[]) {
 }
 
 // The quote as the lead sees it: the template with placeholders filled in.
-export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow, rep: Rep) {
+export function renderQuote(q: SalesQuote, allItems: QuoteItem[], lead: LeadRow, rep: Rep, contracts: QuoteContract[] = []) {
+  // New quotes use the built-in design; quotes made before it keep their template HTML.
+  if (q.design === "v2") return renderQuoteV2(q, allItems, lead, rep, contracts);
   const items = allItems.filter((i) => !i.excluded);
   const t = totals(items, q.saas_term, shipRate(q));
   const vals: Record<string, string> = {
@@ -613,12 +621,17 @@ export async function createQuote(lead: LeadRow, kind: QuoteKind, templateId: st
   const level = defaultLevel(kind);
   const title = kind === "clinic" ? `Labb Station quote for ${lead.company || leadName(lead)}` : kind === "employer" ? `LabbHR drug testing program for ${lead.company || leadName(lead)}` : `Labb quote for ${lead.company || leadName(lead)}`;
   const starters = await starterItems(kind);
+  // Software: LabbHR for employer quotes, Labb Station otherwise (changeable in the builder). Wording follows the prospect type.
+  const platform = kind === "employer" ? "hr" : "station";
+  const prospect = opts.memberId && prospectFor(lead.segment, kind) === "clinic" ? "employer" : prospectFor(lead.segment, kind);
+  const provider = opts.memberId ? await providerDefaults(opts.memberId) : null;
   return db.begin(async (tx) => {
-    const [q] = await tx<{ id: string }[]>`insert into sales_quotes (lead_id, kind, title, template_id, html, price_level, rep_id, created_by, token, member_id, payment_mode)
-      values (${lead.id}, ${kind}, ${title}, ${t?.id ?? null}, ${html}, ${level}, ${by.id}, ${by.id}, ${randomBytes(24).toString("base64url")}, ${opts.memberId ?? null}, ${opts.memberId ? "partner" : "labb-card"}) returning id::text`;
+    const [q] = await tx<{ id: string }[]>`insert into sales_quotes (lead_id, kind, title, template_id, html, price_level, rep_id, created_by, token, member_id, payment_mode, design, platform, prospect, provider)
+      values (${lead.id}, ${kind}, ${title}, ${t?.id ?? null}, ${html}, ${level}, ${by.id}, ${by.id}, ${randomBytes(24).toString("base64url")}, ${opts.memberId ?? null}, ${opts.memberId ? "partner" : "labb-card"},
+        'v2', ${platform}, ${prospect}, ${provider ? tx.json(provider as never) : null}) returning id::text`;
     for (const { p, sort } of starters) {
-      await tx`insert into sales_quote_items (quote_id, price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort)
-        values (${q.id}, ${p.id}, ${p.name}, ${p.sku}, ${p.category}, ${p.description}, ${p.unit}, ${priceFor(p, level)}, ${p.category === "services" ? 1 : 0}, 0, ${p.category !== "lab-mro" && p.category !== "services"}, ${billingFor(p.category)}, ${sort})`;
+      await tx`insert into sales_quote_items (quote_id, price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded)
+        values (${q.id}, ${p.id}, ${p.name}, ${p.sku}, ${p.category}, ${p.description}, ${p.unit}, ${priceFor(p, level)}, ${p.category === "services" ? 1 : 0}, 0, ${p.category !== "lab-mro" && p.category !== "services"}, ${billingFor(p.category)}, ${sort}, ${!softwareFits(p, platform)})`;
     }
     return q.id;
   });
@@ -628,7 +641,7 @@ export async function createQuote(lead: LeadRow, kind: QuoteKind, templateId: st
 // Drafts get missing products shown; quotes already sent get them hidden, so what the client sees doesn't change until the rep says so.
 export async function syncCatalogLines(quoteId: string) {
   const db = sql();
-  const [q] = await db<{ status: string; price_level: string; member_id: string | null; service_level: string }[]>`select status, price_level, member_id, service_level from sales_quotes where id = ${quoteId}`;
+  const [q] = await db<{ status: string; price_level: string; member_id: string | null; service_level: string; design: string; platform: string }[]>`select status, price_level, member_id, service_level, design, platform from sales_quotes where id = ${quoteId}`;
   if (!q || !["draft", "sent", "viewed"].includes(q.status)) return 0;
   const partner = q.member_id ? await partnerStartPrices(q.service_level === "sl3" ? "sl3" : "sl1") : null;
   const level: PriceLevel = q.price_level === "over100" ? "over100" : "under100";
@@ -641,10 +654,10 @@ export async function syncCatalogLines(quoteId: string) {
     if (have.some((i) => String(i.price_item_id ?? "") === String(p.id) || norm(i.name) === norm(p.name) || (!!p.sku && norm(i.sku) === norm(p.sku)))) continue;
     // Partner quotes start at the CPP MSRP (or $0, removed); Labb's own price list is never used for them.
     const cents = partner ? (p.category === "services" ? 0 : partner.get(String(p.id)) ?? 0) : priceFor(p, level);
-    const hidden = q.status !== "draft" || (!!partner && p.category !== "services" && !cents);
-    await db`insert into sales_quote_items (quote_id, price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded)
+    const hidden = q.status !== "draft" || (!!partner && p.category !== "services" && !cents) || (q.design === "v2" && !softwareFits(p, q.platform));
+    await db`insert into sales_quote_items (quote_id, price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded, msrp_cents)
       values (${quoteId}, ${p.id}, ${p.name}, ${p.sku}, ${p.category}, ${p.description}, ${p.unit}, ${cents}, ${p.category === "services" ? 1 : 0}, 0,
-        ${billingFor(p.category) === "once" && cents > 0}, ${billingFor(p.category)}, ${sort}, ${hidden})`;
+        ${billingFor(p.category) === "once" && cents > 0}, ${billingFor(p.category)}, ${sort}, ${hidden}, ${partner && cents ? cents : null})`;
     sort += 10; added++;
   }
   return added;
@@ -653,7 +666,7 @@ export async function syncCatalogLines(quoteId: string) {
 export async function snapshot(quoteId: string, by: string | null, prompt: string | null, summary: string | null) {
   const db = sql();
   const [q] = await db<{ html: string }[]>`select html from sales_quotes where id = ${quoteId}`;
-  const items = await db`select price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded from sales_quote_items where quote_id = ${quoteId} order by sort, id`;
+  const items = await db`select price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded, msrp_cents from sales_quote_items where quote_id = ${quoteId} order by sort, id`;
   await db`insert into sales_quote_versions (quote_id, html, items, prompt, summary, created_by) values (${quoteId}, ${q.html}, ${db.json(items as never)}, ${prompt}, ${summary}, ${by})`;
   // Keep only the 5 most recent versions of each quote.
   await db`delete from sales_quote_versions where quote_id = ${quoteId} and id not in (select id from sales_quote_versions where quote_id = ${quoteId} order by created_at desc, id desc limit 5)`;
@@ -667,8 +680,8 @@ export async function restoreVersion(quoteId: string, versionId: string) {
     await tx`update sales_quotes set html = ${v.html}, updated_at = now() where id = ${quoteId}`;
     await tx`delete from sales_quote_items where quote_id = ${quoteId}`;
     for (const i of v.items) {
-      await tx`insert into sales_quote_items (quote_id, price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded)
-        values (${quoteId}, ${i.price_item_id}, ${i.name}, ${i.sku}, ${i.category}, ${i.description}, ${i.unit}, ${i.unit_cents}, ${i.qty}, ${i.min_qty}, ${i.adjustable}, ${i.billing}, ${i.sort}, ${i.excluded ?? false})`;
+      await tx`insert into sales_quote_items (quote_id, price_item_id, name, sku, category, description, unit, unit_cents, qty, min_qty, adjustable, billing, sort, excluded, msrp_cents)
+        values (${quoteId}, ${i.price_item_id}, ${i.name}, ${i.sku}, ${i.category}, ${i.description}, ${i.unit}, ${i.unit_cents}, ${i.qty}, ${i.min_qty}, ${i.adjustable}, ${i.billing}, ${i.sort}, ${i.excluded ?? false}, ${i.msrp_cents ?? null})`;
     }
   });
   return true;
@@ -718,7 +731,7 @@ Reply with JSON only, no other text:
   const cents = (d: unknown) => (typeof d === "number" && Number.isFinite(d) && d >= 0 && d < 10_000_000 ? Math.round(d * 100) : null);
   const int = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 1_000_000 ? n : null);
   await db.begin(async (tx) => {
-    if (out.html && typeof out.html === "string" && out.html.length > 50) await tx`update sales_quotes set html = ${cleanHtml(out.html)} where id = ${quoteId}`;
+    if (q.design !== "v2" && out.html && typeof out.html === "string" && out.html.length > 50) await tx`update sales_quotes set html = ${cleanHtml(out.html)} where id = ${quoteId}`;
     for (const u of out.items || []) {
       const cur = items.find((i) => String(i.id) === String(u.id));
       if (!cur) continue;
@@ -817,8 +830,9 @@ export async function recordOpen(q: SalesQuote, lead: LeadRow) {
   }
 }
 
-export const signatureHash = (q: SalesQuote, items: QuoteItem[]) =>
-  createHash("sha256").update(JSON.stringify({ html: q.html, items: items.map((i) => [i.id, i.name, i.unit_cents, i.qty, i.billing]), id: q.id })).digest("hex");
+export const signatureHash = (q: SalesQuote, items: QuoteItem[], contracts: SignedContract[] = []) =>
+  createHash("sha256").update(JSON.stringify({ html: q.design === "v2" ? `v2:${q.platform}:${q.prospect}:${q.payment_mode}:${JSON.stringify(q.provider ?? null)}` : q.html, items: items.map((i) => [i.id, i.name, i.unit_cents, i.qty, i.billing]), id: q.id,
+    ...(contracts.length ? { contracts: contracts.map((c) => [c.id, c.version, c.sha256]) } : {}) })).digest("hex");
 
 export async function notifyRep(q: SalesQuote, lead: LeadRow, subject: string, body: string) {
   const rep = await repFor(q);
@@ -959,4 +973,26 @@ export async function runQuotePayJobs() {
       if (first) await notifyRep(q, lead, `Quote ${quoteNumber(q)} signed but not paid`, `<p><strong>${esc(leadName(lead))}</strong>${lead.company ? `, ${esc(lead.company)}` : ""} signed <strong>${esc(q.title)}</strong> but didn't finish paying <strong>${money(t.dueToday)}</strong>. We emailed them a Pay now button. A second reminder goes out in 2 days if it's still unpaid. A quick call usually closes this.</p>`).catch(() => {});
     }
   } catch (e) { console.error("[quote] pay jobs", e); }
+}
+
+// ---- New quote system helpers ----
+// A CPP member's Provider information starts from their last quote, then their member profile.
+export async function providerDefaults(memberId: string): Promise<Provider> {
+  const db = sql();
+  const [last] = await db<{ provider: Provider | null }[]>`select provider from sales_quotes where member_id = ${memberId} and provider is not null order by updated_at desc limit 1`;
+  if (last?.provider) return last.provider;
+  const [m] = await db<{ name: string; email: string; phone: string | null; clinic: string | null; legal_name: string | null; address_line1: string | null; address_line2: string | null; city: string | null; state: string | null; postal_code: string | null }[]>`
+    select name, email, phone, clinic, legal_name, address_line1, address_line2, city, state, postal_code from members where id = ${memberId}`;
+  if (!m) return {};
+  return { company: m.clinic || m.legal_name || m.name, address: [m.address_line1, m.address_line2].filter(Boolean).join(", "), city: m.city || "", state: m.state || "", zip: m.postal_code || "", contact: m.name, phone: m.phone || "", email: m.email, about: "" };
+}
+export function providerFrom(fd: FormData): Provider {
+  const g = (k: string, n = 160) => String(fd.get(`p_${k}`) ?? "").trim().slice(0, n);
+  return { company: g("company"), address: g("address"), city: g("city", 100), state: g("state", 2).toUpperCase(), zip: g("zip", 10), contact: g("contact", 120), phone: g("phone", 30), email: g("email"), about: g("about", 1200) };
+}
+// Show the software lines that belong to the chosen platform and take the others off the quote.
+export async function applyPlatform(quoteId: string, platform: string) {
+  const db = sql();
+  const lines = await db<{ id: string; name: string; sku: string | null; category: string | null }[]>`select id::text, name, sku, category from sales_quote_items where quote_id = ${quoteId} and category = 'saas'`;
+  for (const l of lines) await db`update sales_quote_items set excluded = ${!softwareFits(l, platform)} where id = ${l.id}`;
 }
