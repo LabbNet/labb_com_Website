@@ -60,6 +60,28 @@ export async function readTeam() {
     where read_role is not null or read_approver order by read_approver desc, read_role = 'super' desc, name`;
 }
 
+// Each reader's scheduled day-shift hours (approved, not default night coverage) in a window, and their next shift.
+export async function readerLoad(from: Date, to: Date) {
+  return sql()<{ member_id: string; hours: number; next_start: Date | null; next_end: Date | null }[]>`
+    select m.id as member_id,
+      coalesce((select sum(extract(epoch from (least(s.ends_at, ${to}) - greatest(s.starts_at, ${from}))) / 3600) from read_shifts s
+        where s.member_id = m.id and s.status = 'approved' and not s.auto_night and s.starts_at < ${to} and s.ends_at > ${from}), 0)::float8 as hours,
+      n.starts_at as next_start, n.ends_at as next_end
+    from members m
+    left join lateral (select starts_at, ends_at from read_shifts s where s.member_id = m.id and s.status = 'approved' and not s.auto_night
+      and s.ends_at > now() order by s.starts_at limit 1) n on true
+    where m.read_role is not null or m.read_approver`;
+}
+
+// One reader's upcoming shifts (approved or waiting for approval), soonest first.
+export async function upcomingFor(memberId: string, limit = 40) {
+  return sql()<Shift[]>`
+    select s.id, s.member_id, m.name, s.starts_at, s.ends_at, s.status, s.action, s.replaces_id, s.note, rb.name as requested_by_name, s.created_at, s.auto_night
+    from read_shifts s join members m on m.id = s.member_id left join members rb on rb.id = s.requested_by
+    where s.member_id = ${memberId} and s.status in ('approved', 'requested') and s.replaces_id is null and not s.auto_night and s.ends_at > now()
+    order by s.starts_at limit ${limit}`;
+}
+
 export async function pending() {
   const db = sql();
   const [shifts, adjustments] = await Promise.all([

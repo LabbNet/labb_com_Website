@@ -6,6 +6,7 @@ import { absoluteUrl as absolute } from "@/lib/site";
 import { easternToDate } from "@/lib/imageSize";
 import { addDays, readAccess } from "@/lib/reads";
 import { sendInvite } from "@/lib/invites";
+import { blockShifts } from "@/lib/readsBlocks";
 import { emailMember, NIGHT_END, NIGHT_START, notifyApprover, shiftText } from "@/lib/readsNotify";
 
 // Reads schedule actions. Read admins request; the approver's own changes take effect right away.
@@ -19,6 +20,8 @@ export async function POST(req: Request) {
   const flash = (msg: string, kind: "ok" | "error" = "ok") => setFlash(msg, kind, undefined, "/");
   const db = sql();
   const me = a.m.id;
+  // Super read admins (Angela), the approver and the superadmin schedule anyone directly, any hours.
+  const boss = a.superRead;
   const num = (k: string) => (/^\d+$/.test(field(fd, k, 20)) ? field(fd, k, 20) : null);
 
   // Shift times from a date and start/end times in Eastern time; an end at or before the start runs past midnight.
@@ -26,7 +29,7 @@ export async function POST(req: Request) {
     const date = field(fd, "date", 10), start = field(fd, "start", 5), end = field(fd, "end", 5);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) return null;
     // Night hours (9 PM to 7 AM) are Angela's; only she schedules them.
-    if (!a.approver && (start < NIGHT_END || end > NIGHT_START || end <= start)) return "night" as const;
+    if (!boss && (start < NIGHT_END || end > NIGHT_START || end <= start)) return "night" as const;
     const s = easternToDate(`${date}T${start}`);
     const e = easternToDate(`${end > start ? date : addDays(date, 1)}T${end}`);
     if (!s || !e || e <= s || e.getTime() - s.getTime() > 24 * 3600_000) return null;
@@ -34,7 +37,7 @@ export async function POST(req: Request) {
   };
   const whoFor = async () => {
     const id = field(fd, "member", 40);
-    if (!id || !a.approver) return a.reader ? me : null;
+    if (!id || !boss) return a.reader ? me : null;
     const [m] = await db`select id from members where id::text = ${id} and (read_role is not null or read_approver)`;
     return m ? id : null;
   };
@@ -44,34 +47,65 @@ export async function POST(req: Request) {
     const member = await whoFor();
     if (t === "night") { await flash("Night hours, 9 PM to 7 AM, are scheduled by Angela. Choose times between 7 AM and 9 PM.", "error"); return go(req, back); }
     if (!t || !member) { await flash("Enter a date, a start time and an end time (up to 24 hours).", "error"); return go(req, back); }
-    const status = a.approver ? "approved" : "requested";
+    const status = boss ? "approved" : "requested";
     await db`insert into read_shifts (member_id, starts_at, ends_at, status, action, note, requested_by, decided_by, decided_at)
-      values (${member}, ${t.s}, ${t.e}, ${status}, 'add', ${field(fd, "note", 300) || null}, ${me}, ${a.approver ? me : null}, ${a.approver ? new Date() : null})`;
-    if (!a.approver) await notifyApprover(`Reads schedule request from ${a.m.name}`, [`${a.m.name} requested a new shift: ${shiftText(t.s, t.e)}.`, ...(field(fd, "note", 300) ? [`Note: ${field(fd, "note", 300)}`] : [])]);
-    await flash(a.approver ? "Shift scheduled." : "Shift requested. It shows as pending until Angela approves it.");
+      values (${member}, ${t.s}, ${t.e}, ${status}, 'add', ${field(fd, "note", 300) || null}, ${me}, ${boss ? me : null}, ${boss ? new Date() : null})`;
+    if (!boss) await notifyApprover(`Reads schedule request from ${a.m.name}`, [`${a.m.name} requested a new shift: ${shiftText(t.s, t.e)}.`, ...(field(fd, "note", 300) ? [`Note: ${field(fd, "note", 300)}`] : [])]);
+    else if (member !== me) await emailMember(member, "You've been scheduled for reads", [`${a.m.name} scheduled you for ${shiftText(t.s, t.e)}.`]);
+    await flash(boss ? "Shift scheduled." : "Shift requested. It shows as pending until it's approved.");
+  } else if (action === "assign" && boss) {
+    // A block of time for one reader: the same hours on chosen weekdays across a date range, approved right away.
+    const member = await whoFor();
+    const days = fd.getAll("days").map((d) => Number(d));
+    const b = blockShifts({ from: field(fd, "from", 10), to: field(fd, "to", 10), days, start: field(fd, "start", 5), end: field(fd, "end", 5) });
+    if (!member) { await flash("Choose a reader.", "error"); return go(req, back); }
+    if (!b.ok) { await flash(b.error, "error"); return go(req, back); }
+    const note = field(fd, "note", 300) || null;
+    let added = 0, skipped = 0;
+    for (const t of b.shifts) {
+      // Skip a day this reader already covers at an overlapping time, so assigning twice adds nothing twice.
+      const [clash] = await db`select 1 from read_shifts where member_id = ${member} and status in ('approved', 'requested')
+        and not auto_night and starts_at < ${t.e} and ends_at > ${t.s} limit 1`;
+      if (clash) { skipped++; continue; }
+      await db`insert into read_shifts (member_id, starts_at, ends_at, status, action, note, requested_by, decided_by, decided_at)
+        values (${member}, ${t.s}, ${t.e}, 'approved', 'add', ${note}, ${me}, ${me}, now())`;
+      added++;
+    }
+    const [who] = await db<{ name: string }[]>`select name from members where id = ${member}`;
+    if (added && member !== me) {
+      const first = b.shifts[0], last = b.shifts[b.shifts.length - 1];
+      await emailMember(member, "You've been scheduled for reads", [
+        `${a.m.name} scheduled you for ${added} read shift${added === 1 ? "" : "s"}, from ${shiftText(first.s, first.e)} through ${shiftText(last.s, last.e)}.`,
+        ...(note ? [`Note: ${note}`] : []), "You'll get reminders before each shift.",
+      ]);
+    }
+    const name = who?.name ?? "The reader";
+    await flash(added
+      ? `${name}: ${added} shift${added === 1 ? "" : "s"} scheduled${skipped ? `, ${skipped} skipped because they were already scheduled then` : ""}.`
+      : `${name} is already scheduled at those times. Nothing was added.`, added ? "ok" : "error");
   } else if (action === "change" || action === "remove") {
     const id = num("id");
     const [s] = id ? await db<{ id: string; member_id: string; status: string; starts_at: Date; ends_at: Date }[]>`
       select id, member_id, status, starts_at, ends_at from read_shifts where id = ${id} and status in ('approved', 'requested')` : [];
-    if (!s || (!a.approver && s.member_id !== me)) { await flash("You can change only your own shifts.", "error"); return go(req, back); }
+    if (!s || (!boss && s.member_id !== me)) { await flash("You can change only your own shifts.", "error"); return go(req, back); }
     const t = action === "change" ? times() : { s: s.starts_at, e: s.ends_at };
     if (t === "night") { await flash("Night hours, 9 PM to 7 AM, are scheduled by Angela. Choose times between 7 AM and 9 PM.", "error"); return go(req, back); }
     if (!t) { await flash("Enter a date, a start time and an end time (up to 24 hours).", "error"); return go(req, back); }
     const note = field(fd, "note", 300) || null;
-    if (a.approver || s.status === "requested") {
-      // The approver's changes, and changes to a request not yet approved, apply directly.
+    if (boss || s.status === "requested") {
+      // Changes by super read admins and the approver, and changes to a request not yet approved, apply directly.
       if (action === "remove") await db`update read_shifts set status = 'canceled', decided_by = ${me}, decided_at = now() where id = ${s.id}`;
       else await db`update read_shifts set starts_at = ${t.s}, ends_at = ${t.e}, note = coalesce(${note}, note) where id = ${s.id}`;
       // Angela can hand a shift to someone else directly; it then sends that person reminders.
-      const to = a.approver ? field(fd, "member", 40) : "";
+      const to = boss ? field(fd, "member", 40) : "";
       if (action === "change" && to && to !== s.member_id) {
         const [ok] = await db`select 1 from members where id::text = ${to} and (read_role is not null or read_approver)`;
         if (ok) {
           await db`update read_shifts set member_id = ${to}, auto_night = false where id = ${s.id}`;
-          await emailMember(to, "You've been scheduled for reads", [`Angela scheduled you for ${shiftText(t.s, t.e)}.`]);
+          await emailMember(to, "You've been scheduled for reads", [`${a.m.name} scheduled you for ${shiftText(t.s, t.e)}.`]);
         }
       }
-      if (!a.approver) await notifyApprover(`Reads schedule change from ${a.m.name}`, [`${a.m.name} ${action === "remove" ? "removed a pending request" : "updated a pending request"}: ${shiftText(t.s, t.e)}.`]);
+      if (!boss) await notifyApprover(`Reads schedule change from ${a.m.name}`, [`${a.m.name} ${action === "remove" ? "removed a pending request" : "updated a pending request"}: ${shiftText(t.s, t.e)}.`]);
       await flash(action === "remove" ? "Shift removed." : "Shift updated.");
     } else {
       // An approved shift stays on the schedule until Angela approves the change or removal.
@@ -92,7 +126,7 @@ export async function POST(req: Request) {
       if (!r) continue;
       if (r.requested_by && r.requested_by !== me) {
         const what = r.action === "remove" ? "removal of" : r.action === "change" ? "change to" : "shift";
-        await emailMember(r.requested_by, `Reads ${action === "approve" ? "approved" : "declined"}`, [`Angela ${action === "approve" ? "approved" : "declined"} your ${what} ${shiftText(r.starts_at, r.ends_at)}.`]);
+        await emailMember(r.requested_by, `Reads ${action === "approve" ? "approved" : "declined"}`, [`${a.m.name} ${action === "approve" ? "approved" : "declined"} your ${what} ${shiftText(r.starts_at, r.ends_at)}.`]);
       }
       if (action === "decline") {
         await db`update read_shifts set status = 'declined', decided_by = ${me}, decided_at = now() where id = ${r.id}`;
@@ -131,10 +165,10 @@ export async function POST(req: Request) {
     const [s] = id ? await db<{ id: string; member_id: string; starts_at: Date; ends_at: Date; auto_night: boolean }[]>`
       select id, member_id, starts_at, ends_at, auto_night from read_shifts where id = ${id} and status = 'approved'` : [];
     const [target] = to ? await db<{ id: string; name: string }[]>`select id, name from members where id::text = ${to} and (read_role is not null or read_approver) and status <> 'disabled'` : [];
-    if (!s || (!a.approver && s.member_id !== me)) { await flash("You can swap only your own approved shifts.", "error"); return go(req, back); }
+    if (!s || (!boss && s.member_id !== me)) { await flash("You can swap only your own approved shifts.", "error"); return go(req, back); }
     if (!target || target.id === s.member_id) { await flash("Choose another read admin.", "error"); return go(req, back); }
     const st = (d: Date) => new Date(d).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/New_York" });
-    if (!a.approver && (s.auto_night || st(s.starts_at) < NIGHT_END || st(s.ends_at) > NIGHT_START || st(s.ends_at) <= st(s.starts_at))) {
+    if (!boss && (s.auto_night || st(s.starts_at) < NIGHT_END || st(s.ends_at) > NIGHT_START || st(s.ends_at) <= st(s.starts_at))) {
       await flash("Night hours are assigned by Angela.", "error"); return go(req, back);
     }
     await db`update read_swaps set status = 'canceled', decided_at = now() where shift_id = ${s.id} and status = 'offered'`;

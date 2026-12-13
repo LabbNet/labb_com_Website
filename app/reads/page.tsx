@@ -52,7 +52,7 @@ export default async function ReadsSchedule({ searchParams }: { searchParams: Pr
     }
     for (const p of day) p.lanes = day.filter((q) => q.top < p.top + p.height && p.top < q.top + q.height).reduce((m, q) => Math.max(m, q.lane + 1), p.lane + 1);
   }
-  const mine = (memberId: string) => a.approver || memberId === a.m.id;
+  const mine = (memberId: string) => a.superRead || memberId === a.m.id;
   const timeIn = (d: Date) => etParts(new Date(d)).time;
 
   return (
@@ -121,22 +121,25 @@ export default async function ReadsSchedule({ searchParams }: { searchParams: Pr
         <div className="rd-grid">
           <div className="hero-card rd-card">
             <h2>Schedule a shift</h2>
+            {a.superRead && <p className="fine" style={{ margin: "0 0 12px", textAlign: "left" }}>To give someone the same hours across several days or weeks, use <Link href="/reads/readers">Readers</Link>.</p>}
             <form action="/api/reads" method="post" className="rd-form">
               <input type="hidden" name="action" value="add" />
               <input type="hidden" name="back" value={back} />
-              {a.approver && (
+              {a.superRead && (
                 <div className="field"><label htmlFor="rd-m">Read admin</label>
-                  <select id="rd-m" name="member" defaultValue={a.m.id}>{team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+                  <select id="rd-m" name="member" required defaultValue={team.some((t) => t.id === a.m.id) ? a.m.id : ""}>
+                    {!team.some((t) => t.id === a.m.id) && <option value="" disabled>Choose a reader</option>}
+                    {team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
                 </div>
               )}
               <div className="field"><label htmlFor="rd-d">Date</label><input id="rd-d" type="date" name="date" required defaultValue={today} /></div>
               <div className="rd-times">
-                <div className="field"><label htmlFor="rd-s">Start</label><input id="rd-s" type="time" name="start" required defaultValue="08:00" {...(a.approver ? {} : { min: "07:00", max: "21:00" })} /></div>
-                <div className="field"><label htmlFor="rd-e">End</label><input id="rd-e" type="time" name="end" required defaultValue="17:00" {...(a.approver ? {} : { min: "07:00", max: "21:00" })} /></div>
+                <div className="field"><label htmlFor="rd-s">Start</label><input id="rd-s" type="time" name="start" required defaultValue="08:00" {...(a.superRead ? {} : { min: "07:00", max: "21:00" })} /></div>
+                <div className="field"><label htmlFor="rd-e">End</label><input id="rd-e" type="time" name="end" required defaultValue="17:00" {...(a.superRead ? {} : { min: "07:00", max: "21:00" })} /></div>
               </div>
               <div className="field"><label htmlFor="rd-n">Note (optional)</label><input id="rd-n" name="note" maxLength={300} /></div>
-              <button className="btn btn-primary" type="submit">{a.approver ? "Schedule" : "Request shift"}</button>
-              <p className="fine" style={{ margin: 0 }}>{a.approver ? "An end time earlier than the start runs past midnight. Your shifts and changes take effect right away." : "Choose times between 7 AM and 9 PM; night hours are Angela's. Angela approves each request, and you'll get an email when she does."}</p>
+              <button className="btn btn-primary" type="submit">{a.superRead ? "Schedule" : "Request shift"}</button>
+              <p className="fine" style={{ margin: 0 }}>{a.superRead ? "An end time earlier than the start runs past midnight. Shifts you schedule take effect right away, and the reader gets an email." : "Choose times between 7 AM and 9 PM; night hours are Angela's. Each request is approved first, and you'll get an email when it is."}</p>
             </form>
           </div>
 
@@ -144,7 +147,7 @@ export default async function ReadsSchedule({ searchParams }: { searchParams: Pr
             <h2>Shifts this week</h2>
             {!listed.length && <p className="hero-card">No day shifts scheduled this week.</p>}
             <ul className="rd-list">
-              {[...listed, ...(a.approver ? nights : [])].map((s) => {
+              {[...listed, ...(a.superRead ? nights : [])].map((s) => {
                 const ch = changes.filter((c) => c.replaces_id === s.id);
                 const st = etParts(new Date(s.starts_at));
                 const hours = (new Date(s.ends_at).getTime() - new Date(s.starts_at).getTime()) / 3600_000;
@@ -174,21 +177,21 @@ export default async function ReadsSchedule({ searchParams }: { searchParams: Pr
                           <label>Date <input type="date" name="date" required defaultValue={st.date} /></label>
                           <label>Start <input type="time" name="start" required defaultValue={timeIn(s.starts_at)} /></label>
                           <label>End <input type="time" name="end" required defaultValue={timeIn(s.ends_at)} /></label>
-                          {a.approver && (
+                          {a.superRead && (
                             <label>Read admin
                               <select name="member" defaultValue={s.member_id}>{team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
                             </label>
                           )}
                           <label>Note <input name="note" maxLength={300} placeholder="Why the change" /></label>
-                          <button className="btn btn-outline-dark btn-sm" type="submit">{a.approver || s.status === "requested" ? "Save" : "Request change"}</button>
+                          <button className="btn btn-outline-dark btn-sm" type="submit">{a.superRead || s.status === "requested" ? "Save" : "Request change"}</button>
                         </form>
                         <form action="/api/reads" method="post">
                           <input type="hidden" name="action" value="remove" />
                           <input type="hidden" name="id" value={s.id} />
                           <input type="hidden" name="back" value={back} />
-                          <button className="linkish" type="submit">{a.approver || s.status === "requested" ? "Remove shift" : "Request removal"}</button>
+                          <button className="linkish" type="submit">{a.superRead || s.status === "requested" ? "Remove shift" : "Request removal"}</button>
                         </form>
-                        {s.status === "approved" && (a.approver || !s.auto_night) && (
+                        {s.status === "approved" && (a.superRead || !s.auto_night) && (
                           <form action="/api/reads" method="post" className="rd-form rd-inline">
                             <input type="hidden" name="action" value="swap-offer" />
                             <input type="hidden" name="id" value={s.id} />

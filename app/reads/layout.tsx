@@ -13,6 +13,7 @@ export default async function ReadsLayout({ children }: { children: React.ReactN
   const links = [
     { href: "/reads", label: "Schedule" },
     { href: "/reads/hours", label: a.superRead ? "Hours" : "My hours" },
+    ...(a.superRead ? [{ href: "/reads/readers", label: "Readers" }] : []),
     ...(a.approver || a.superRead ? [{ href: "/reads/approvals", label: waiting ? `Approvals (${waiting})` : "Approvals" }] : []),
     ...(a.approver || a.superadmin ? [{ href: "/reads/team", label: "Team" }] : []),
   ];
