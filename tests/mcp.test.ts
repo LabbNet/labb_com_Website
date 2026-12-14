@@ -480,17 +480,22 @@ async function seedTradeShow(memberId: string) {
 
 async function seedViews(memberId: string) {
   const db = sql();
-  // This period: 2 visitors, 3 views, one signed in. Paths are kept to 2 characters: lib/analytics's
-  // where() excludes longer paths today (its '/\_\_%' pattern reaches Postgres as '/__%'), a
-  // pre-existing bug reported in the Task 8B handoff, and these tests don't depend on it either way.
+  // This period. A prospect visit (v1/s1, two pages, one path over 3 characters, which main's fixed filter
+  // now counts) and a signed-in member's visit (v2/s2, a customer visit).
   await db`insert into page_views (path, title, referrer, visitor, session, member_id, role, device, browser, os, ts) values
     ('/', 'Home', 'google.com', 'v1', 's1', null, null, 'desktop', 'Chrome', 'macOS', now() - interval '1 day'),
-    ('/p', 'Page', null, 'v1', 's1', null, null, 'desktop', 'Chrome', 'macOS', now() - interval '1 day'),
-    ('/m', 'Members', null, 'v2', 's2', ${memberId}, 'member', 'mobile', 'Safari', 'iOS', now() - interval '50 minutes')`;
+    ('/pricing', 'Pricing', null, 'v1', 's1', null, null, 'desktop', 'Chrome', 'macOS', now() - interval '1 day'),
+    ('/members/home', 'Members', null, 'v2', 's2', ${memberId}, 'member', 'mobile', 'Safari', 'iOS', now() - interval '50 minutes')`;
+  // Never counted: internal paths, the read area, and reader accounts (also not live).
+  await db`insert into page_views (path, visitor, session, role, device, ts) values
+    ('/__next/data', 'v4', 's4', null, 'desktop', now() - interval '2 days'),
+    ('/reads/today', 'v4', 's4', null, 'desktop', now() - interval '2 days'),
+    ('/kits', 'v5', 's5', 'reader', 'desktop', now() - interval '1 minute')`;
   // The period before: 1 view.
   await db`insert into page_views (path, visitor, session, device, ts) values ('/', 'v0', 's0', 'desktop', now() - interval '40 days')`;
-  // A forged view in the last 30 minutes whose path carries a query string (the tracker endpoint is public).
-  await db`insert into page_views (path, visitor, session, device, ts) values ('/reset-password?token=abc123', 'v3', 's3', 'desktop', now() - interval '5 minutes')`;
+  // A forged view a moment ago whose path carries a query string (the tracker endpoint is public). It counts
+  // as a prospect view, but no output ever shows its query string.
+  await db`insert into page_views (path, visitor, session, device, ts) values ('/reset-password?token=abc123', 'v3', 's3', 'desktop', now() - interval '2 minutes')`;
 }
 
 describe("analytics tools", () => {
@@ -498,12 +503,18 @@ describe("analytics tools", () => {
     const m = await cppPartner("Sam Signed");
     await seedViews(m.id);
 
+    // Prospects by default, as /admin/analytics: the member's visit and the reader, read-area and internal views are out.
     const s = await call("analytics_summary", { range: "30" });
     expect(s.isError, s.text).toBeFalsy();
-    expect(s.data).toMatchObject({ range: "30", label: "Last 30 days", staff_included: false, live_visitors: 1 });
-    expect(s.data.current).toMatchObject({ views: 3, visitors: 2, sessions: 2, members: 1, pages_per_visit: 1.5 });
+    expect(s.data).toMatchObject({ range: "30", label: "Last 30 days", staff_included: false, traffic: "prospects", live_visitors: 1 });
+    expect(s.data.current).toMatchObject({ views: 3, visitors: 2, sessions: 2, members: 0, pages_per_visit: 1.5 });
     expect(s.data.previous).toMatchObject({ views: 1, visitors: 1, sessions: 1 });
     expect((s.data.change_pct as Record<string, number>).views).toBe(200);
+    const all = await call("analytics_summary", { range: "30", traffic: "all" });
+    expect(all.data.current).toMatchObject({ views: 4, visitors: 3, sessions: 3, members: 1 });
+    const cust = await call("analytics_summary", { range: "30", traffic: "customers" });
+    expect(cust.data.current).toMatchObject({ views: 1, visitors: 1, sessions: 1, members: 1 });
+    expect(await refused("analytics_summary", { range: "30", traffic: "bots" })).toBe(true);
 
     const def = await call("analytics_summary");
     expect(def.data.range).toBe("30");
@@ -511,27 +522,36 @@ describe("analytics tools", () => {
     const daily = await call("analytics_daily", { range: "7" });
     expect((daily.data.days as unknown[]).length).toBe(7);
 
-    const top = await call("analytics_top_pages", { range: "30", limit: 1000 });
-    expect((top.data.pages as { path: string }[]).map((p) => p.path).sort()).toEqual(["/", "/m", "/p"]);
+    const top = await call("analytics_top_pages", { range: "30", limit: 1000, traffic: "all" });
+    expect((top.data.pages as { path: string }[]).map((p) => p.path).sort()).toEqual(["/", "/members/home", "/pricing", "/reset-password"]);
+    const topP = await call("analytics_top_pages", { range: "30" });
+    expect((topP.data.pages as { path: string }[]).map((p) => p.path).sort()).toEqual(["/", "/pricing", "/reset-password"]);
 
-    const entry = await call("analytics_entry_pages", { range: "30" });
-    expect((entry.data.pages as { path: string; sessions: number }[]).map((p) => p.path).sort()).toEqual(["/", "/m"]);
+    const entry = await call("analytics_entry_pages", { range: "30", traffic: "all" });
+    expect((entry.data.pages as { path: string; sessions: number }[]).map((p) => p.path).sort()).toEqual(["/", "/members/home", "/reset-password"]);
 
-    const dev = await call("analytics_breakdown", { by: "device", range: "30" });
-    expect(dev.data.rows).toEqual(expect.arrayContaining([{ label: "desktop", visitors: 1, views: 2 }, { label: "mobile", visitors: 1, views: 1 }]));
+    const dev = await call("analytics_breakdown", { by: "device", range: "30", traffic: "all" });
+    expect(dev.data.rows).toEqual(expect.arrayContaining([{ label: "desktop", visitors: 2, views: 3 }, { label: "mobile", visitors: 1, views: 1 }]));
     expect(await refused("analytics_breakdown", { by: "visitor", range: "30" })).toBe(true);
     expect(await refused("analytics_summary", { range: "14" })).toBe(true);
 
+    // main's live panel (liveData): the reader a minute ago is left out.
     const live = await call("analytics_live");
-    expect(live.data).toMatchObject({ visitors: 1, pages: [{ path: "/reset-password", visitors: 1 }] });
+    expect(live.data).toMatchObject({ now: 1, last_30_minutes: 1, pages_now: [{ path: "/reset-password", visitors: 1 }] });
+    expect(live.data).not.toHaveProperty("recent");
 
+    // Signed-in activity defaults to all traffic (a signed-in visit is a customer visit).
     const who = await call("analytics_signed_in", { range: "30" });
     const people = who.data.people as Record<string, unknown>[];
     expect(people).toHaveLength(1);
     expect(Object.keys(people[0]).sort()).toEqual(["areas", "clinic", "last_seen", "member_id", "name", "role", "sessions", "top_path", "views"]);
-    expect(people[0]).toMatchObject({ member_id: m.id, name: "Sam Signed", views: 1, sessions: 1, areas: "Public pages", top_path: "/m" });
-    // No visitor or session id value reaches any output.
-    for (const t of outputs) expect(t).not.toMatch(/"[sv][0-3]"/);
+    expect(people[0]).toMatchObject({ member_id: m.id, name: "Sam Signed", views: 1, sessions: 1, areas: "CPP area", top_path: "/members/home" });
+    expect(((await call("analytics_signed_in", { range: "30", traffic: "prospects" })).data.people as unknown[]).length).toBe(0);
+    // No visitor or session id value, and no internal or read-area path, reaches any output.
+    for (const t of outputs) {
+      expect(t).not.toMatch(/"[sv][0-5]"/);
+      expect(t).not.toMatch(/\/__next|\/reads\/|\/kits|abc123/);
+    }
   });
 });
 

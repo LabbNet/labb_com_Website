@@ -120,18 +120,24 @@ export async function getQuote(id: string): Promise<QuoteDetail | null> {
 }
 
 // ---- Analytics ----
-// Wrappers over lib/analytics (the queries behind /admin/analytics). Only aggregates and member names
-// are returned, as the page shows them: no visitor or session ids, no IPs.
+// Wrappers over lib/analytics (the queries behind /admin/analytics), with the page's filters: range,
+// staff (admins' own browsing) and traffic (prospects by default, as the page shows; customers; all).
+// lib/analytics always leaves out reader accounts, the read area (/reads) and internal paths (/__*).
+// Only aggregates and member names are returned, as the page shows them: no visitor or session ids, no IPs.
 
 export type AnalyticsRange = "7" | "30" | "90" | "365";
-export type AnalyticsFilter = { range: AnalyticsRange; staff?: boolean };
+export type AnalyticsTraffic = an.Traffic;
+export type AnalyticsFilter = { range: AnalyticsRange; staff?: boolean; traffic?: AnalyticsTraffic };
 export const ANALYTICS_RANGES = Object.keys(an.RANGES) as AnalyticsRange[];
+export const ANALYTICS_TRAFFIC = Object.keys(an.TRAFFIC) as AnalyticsTraffic[];
 export const BREAKDOWNS = ["referrer", "device", "browser", "os", "utm_campaign", "utm_source"] as const;
 export type Breakdown = (typeof BREAKDOWNS)[number];
 
-function filter(f: AnalyticsFilter): { days: number; staff: boolean } {
+function filter(f: AnalyticsFilter, defTraffic: AnalyticsTraffic = "prospects"): { days: number; staff: boolean; traffic: AnalyticsTraffic } {
   if (!ANALYTICS_RANGES.includes(f.range)) throw new Error(`range must be one of: ${ANALYTICS_RANGES.join(", ")}.`);
-  return { days: Number(f.range), staff: f.staff === true };
+  const traffic = f.traffic ?? defTraffic;
+  if (!ANALYTICS_TRAFFIC.includes(traffic)) throw new Error(`traffic must be one of: ${ANALYTICS_TRAFFIC.join(", ")}.`);
+  return { days: Number(f.range), staff: f.staff === true, traffic };
 }
 
 /** Page paths come from the public tracker; keep only the path, never a query string or fragment. */
@@ -143,51 +149,75 @@ const pct = (now: number | null, before: number | null) =>
 /** Headline numbers for the range, the same numbers for the period before it, and the change in percent. */
 export async function analyticsSummary(f: AnalyticsFilter) {
   const x = filter(f);
-  const [current, previous, live, total] = await Promise.all([an.kpis(x), an.kpis(x, x.days), an.liveCount(), an.totalRows()]);
+  const [current, previous, live, total] = await Promise.all([an.kpis(x), an.kpis(x, x.days), an.liveData(), an.totalRows()]);
   const keys = Object.keys(current) as (keyof an.Kpis)[];
   return {
     range: f.range,
     label: an.RANGES[f.range],
     staff_included: x.staff,
+    traffic: x.traffic,
+    traffic_label: an.TRAFFIC[x.traffic],
     current: { ...current, pages_per_visit: current.sessions ? Math.round((10 * current.views) / current.sessions) / 10 : 0 },
     previous,
     change_pct: Object.fromEntries(keys.map((k) => [k, pct(current[k], previous[k])])),
-    live_visitors: live,
+    live_visitors: live.last30,
     tracked_since: total.first,
     tracked_views: total.n,
   };
 }
 
 export async function analyticsDaily(f: AnalyticsFilter) {
-  return { range: f.range, days: await an.daily(filter(f)) };
+  const x = filter(f);
+  return { range: f.range, traffic: x.traffic, days: await an.daily(x) };
 }
 
 export async function analyticsTopPages(f: AnalyticsFilter & { limit?: number }) {
-  const rows = await an.topPages(filter(f), clampLimit(f.limit, 25));
-  return { range: f.range, pages: rows.map((r) => ({ ...r, path: pathOnly(r.path) })) };
+  const x = filter(f);
+  const rows = await an.topPages(x, clampLimit(f.limit, 25));
+  return { range: f.range, traffic: x.traffic, pages: rows.map((r) => ({ ...r, path: pathOnly(r.path) })) };
 }
 
 export async function analyticsEntryPages(f: AnalyticsFilter & { limit?: number }) {
-  const rows = await an.entryPages(filter(f), clampLimit(f.limit, 10));
-  return { range: f.range, pages: rows.map((r) => ({ ...r, path: pathOnly(r.path) })) };
+  const x = filter(f);
+  const rows = await an.entryPages(x, clampLimit(f.limit, 10));
+  return { range: f.range, traffic: x.traffic, pages: rows.map((r) => ({ ...r, path: pathOnly(r.path) })) };
 }
 
 export async function analyticsBreakdown(f: AnalyticsFilter & { by: Breakdown; limit?: number }) {
   if (!(BREAKDOWNS as readonly string[]).includes(f.by)) throw new Error(`by must be one of: ${BREAKDOWNS.join(", ")}.`);
-  return { range: f.range, by: f.by, rows: await an.breakdown(filter(f), f.by, clampLimit(f.limit, 10)) };
+  const x = filter(f);
+  return { range: f.range, traffic: x.traffic, by: f.by, rows: await an.breakdown(x, f.by, clampLimit(f.limit, 10)) };
 }
 
-/** Visitors in the last 30 minutes (admins left out), and the pages they are on. */
+/**
+ * The page's live panel (lib/analytics liveData): visitors now (5 minutes), in the last 30 minutes and
+ * today (US Eastern), the pages being viewed now and today's sources. Admins and readers are left out.
+ * The panel's per-view "recent" list (region, device, referrer of single visits) is not returned.
+ */
 export async function analyticsLive() {
-  const [visitors, pages] = await Promise.all([an.liveCount(), an.live()]);
-  return { window: "last 30 minutes", visitors, pages: pages.map((r) => ({ ...r, path: pathOnly(r.path) })) };
+  const d = await an.liveData();
+  return {
+    now: d.now,
+    last_30_minutes: d.last30,
+    today: d.today,
+    today_views: d.todayViews,
+    yesterday_by_now: d.yesterdaySoFar,
+    pages_now: d.pages.map((r) => ({ ...r, path: pathOnly(r.path) })),
+    sources_today: d.sources,
+    at: d.at,
+  };
 }
 
-/** Signed-in people in the range, as the page's "Signed-in activity" table lists them. */
+/**
+ * Signed-in people in the range, as the page's "Signed-in activity" table lists them. Traffic defaults to
+ * all here: a signed-in visit is a customer visit, so the page's default "prospects" would always be empty.
+ */
 export async function analyticsSignedIn(f: AnalyticsFilter & { limit?: number }) {
-  const rows = await an.signedIn(filter(f), clampLimit(f.limit, 50));
+  const x = filter(f, "all");
+  const rows = await an.signedIn(x, clampLimit(f.limit, 50));
   return {
     range: f.range,
+    traffic: x.traffic,
     people: rows.map((r) => ({
       member_id: r.id,
       name: r.name,
