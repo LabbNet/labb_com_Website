@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactElement } from "react";
 
 // The approvals route and pages read cookies()/headers() from next/headers. Back them with per-test state.
 const scope = vi.hoisted(() => ({ headers: new Headers(), cookies: new Map<string, string>() }));
@@ -24,6 +22,7 @@ import ApprovalPage from "@/app/admin/approvals/[id]/page";
 import ApprovalsList from "@/app/admin/approvals/page";
 import nextConfig from "@/next.config";
 import { makeAdmin, makeMember, resetDb } from "./helpers";
+import { renderServer } from "./renderServer";
 
 const SITE = "https://labb.test";
 
@@ -455,8 +454,10 @@ describe("POST /api/admin/approvals", () => {
 });
 
 describe("approval pages", () => {
-  const renderOne = async (id: string) => renderToStaticMarkup((await ApprovalPage({ params: Promise.resolve({ id }) })) as ReactElement);
-  const renderList = async () => renderToStaticMarkup((await ApprovalsList()) as ReactElement);
+  // The pages include main's AdminBar, an async server component (it checks superadmin); renderServer awaits it,
+  // so the whole page renders, admin bar included.
+  const renderOne = async (id: string) => renderServer(ApprovalPage({ params: Promise.resolve({ id }) }));
+  const renderList = async () => renderServer(ApprovalsList());
 
   it("shows the summary, requester, time left, tool and escaped input with Approve and Cancel", async () => {
     const admin = await makeAdmin({ name: "Ann Admin" });
@@ -471,6 +472,10 @@ describe("approval pages", () => {
     expect(html).toContain('action="/api/admin/approvals"');
     expect(html).toContain('value="approve"');
     expect(html).toContain('value="cancel"');
+    // main's async AdminBar rendered too: the Settings tabs, without the superadmin-only Admin users link.
+    expect(html).toContain("Labb admin");
+    expect(html).toContain('href="/admin/approvals"');
+    expect(html).not.toContain('href="/admin/access"');
   });
 
   it("tells another admin only the requester can approve, with no buttons", async () => {
