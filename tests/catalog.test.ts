@@ -170,6 +170,29 @@ describe("enrollLearner", () => {
   });
 });
 
+describe("learner_enroll never reaches a Labb admin or reader account (Task 8C)", () => {
+  it("validate and the strict write refuse an invited admin or reader (no setup email, no enrollment); the web still enrolls", async () => {
+    mail.providers = ["Fake"];
+    mail.sendOk = true;
+    const admin = await makeAdmin();
+    await seedCourse("clinic-owners");
+    for (const role of ["admin", "reader"]) {
+      const m = await makeMember({ name: `Staff ${role}`, email: `staff-${role}@example.test`, role, status: "invited" });
+      const input = { course: "clinic-owners", name: "Staff", email: m.email, expect: "invited" };
+      const msg = { ok: false, error: `Staff ${role} is a Labb admin or reader account. Enroll them from /admin/learners instead.` };
+      expect(await E.learner_enroll.validate(input, claude(admin))).toEqual(msg);
+      expect(await E.learner_enroll.run(input, claude(admin))).toEqual(msg);
+      expect(await enrollLearner(claude(admin), { course: "clinic-owners", name: "Staff", email: m.email }, { strict: true })).toEqual(msg);
+      expect(await sql()`select 1 from course_enrollments where member_id = ${m.id}`).toHaveLength(0);
+      expect(await sql()`select 1 from member_tokens where member_id = ${m.id}`).toHaveLength(0);
+    }
+    expect(mail.sent).toEqual([]);
+    // The web path (main's learners route) is unchanged.
+    const r = await enrollLearner(web(admin), { course: "clinic-owners", name: "Staff", email: "staff-reader@example.test" });
+    expect(r.ok).toBe(true);
+  });
+});
+
 describe("savePriceItem / deletePriceItem", () => {
   it("a non-numeric price → 'Enter prices as numbers, for example 12.50.'", async () => {
     const admin = await makeAdmin();

@@ -82,6 +82,8 @@ async function setup() {
 describe("POST /api/admin/members: create", () => {
   it("creates a member with no mail: setup link flash (ok), created + invite_sent 'link only' events", async () => {
     const { admin } = await setup();
+    // Main relinks the CPP fee list after a create (Task 8C): a matching row gets the new member.
+    await sql()`insert into cpp_fee_sheet (emails, partner, status, note) values ('jane.doe@example.test', 'Jane Clinic', 'past_due', 'made up')`;
     expect(await post({ action: "create", name: "Jane Doe", email: "Jane.Doe@Example.test", clinic: "Clinic X", cpp_start: "2026-01-15" })).toBe("/admin/members");
     const f = flash()!;
     expect(f.msg).toBe("Account created for Jane Doe. Email isn't set up, so send them this setup link (expires in 7 days):");
@@ -98,6 +100,11 @@ describe("POST /api/admin/members: create", () => {
     ]);
     const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from member_tokens where member_id = ${m.id} and purpose = 'invite'`;
     expect(n).toBe(1);
+    const [fee] = await sql()<{ member_id: string }[]>`select member_id from cpp_fee_sheet where partner = 'Jane Clinic'`;
+    expect(fee.member_id).toBe(m.id);
+    const [{ cpp_fee_status }] = await sql()<{ cpp_fee_status: string }[]>`select cpp_fee_status from members where id = ${m.id}`;
+    // Same as main: the status copy only touches 'not_billed' members, and a new member's status is null.
+    expect(cpp_fee_status).toBeNull();
   });
 
   // Main changed: create always makes a CPP member (admins are added in Settings -> Admin users).

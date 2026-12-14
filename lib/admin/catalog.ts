@@ -167,6 +167,13 @@ const badLearner = (email: string) => `Enter a name and a valid email (received 
 /** The account an email belongs to, as an enrollment summary describes it. */
 export type AccountState = "new" | "invited" | "active";
 const ACCOUNT_STATES: readonly string[] = ["new", "invited", "active"];
+/**
+ * Claude never enrolls a Labb admin or reader account: enrolling an invited one would email it a setup
+ * link, and main keeps those accounts out of every member action. The web can still enroll them.
+ */
+const STAFF_ROLES = ["admin", "reader"];
+const staffMsg = (name: string) => `${name} is a Labb admin or reader account. Enroll them from /admin/learners instead.`;
+
 const stateOf = (m: { status: string } | undefined): AccountState | "disabled" =>
   !m ? "new" : m.status === "invited" ? "invited" : m.status === "disabled" ? "disabled" : "active";
 
@@ -216,9 +223,10 @@ export async function enrollLearner(
     return await begin(async (tx) => {
       await tx`set local lock_timeout = '15s'`;
       await tx`select pg_advisory_xact_lock(hashtext(${`enroll:${email}`}))`;
-      const [m] = await tx<{ id: string; name: string; status: string; enrolled: boolean }[]>`
-        select id, name, status, exists (select 1 from course_enrollments e where e.member_id = members.id and e.course = ${c.slug}) as enrolled
+      const [m] = await tx<{ id: string; name: string; role: string; status: string; enrolled: boolean }[]>`
+        select id, name, role, status, exists (select 1 from course_enrollments e where e.member_id = members.id and e.course = ${c.slug}) as enrolled
         from members where lower(email) = ${email} limit 1`;
+      if (m && STAFF_ROLES.includes(m.role)) return fail(staffMsg(m.name));
       if (m?.status === "disabled") return fail(`${m.name}'s account is disabled. Enable them first.`);
       if (m?.enrolled) return fail(`${m.name} is already enrolled in the ${c.title}.`);
       if (opts.expect && stateOf(m) !== opts.expect) return fail(CHANGED);
@@ -656,6 +664,7 @@ const enrollExecutor: Executor = {
     const [m] = await sql()<{ name: string; role: string; status: string; enrolled: boolean }[]>`
       select name, role, status, exists (select 1 from course_enrollments e where e.member_id = members.id and e.course = ${c.slug}) as enrolled
       from members where lower(email) = ${p.email} limit 1`;
+    if (m && STAFF_ROLES.includes(m.role)) return bad(staffMsg(m.name));
     if (m?.status === "disabled") return bad(`${m.name}'s account is disabled. Enable them first.`);
     if (m?.enrolled) return bad(`${m.name} is already enrolled in the ${c.title}.`);
     if (stateOf(m) !== p.expect) return bad(CHANGED);
