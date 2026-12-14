@@ -3,8 +3,12 @@ import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
 import { countersign, saveTemplate, sendContract, sendTerminationNotice, sendCppRemovalNotice } from "@/lib/contracts";
+import { audit, memberEvent, webCtx, type Db } from "@/lib/admin/context";
+import { MEMBER_NOT_FOUND, setCppProgram } from "@/lib/admin/members";
 
-// CPP program record for a member: start date, active/inactive, and signed contract files.
+// CPP program record for a member: start date, program and fee status, and signed contract files.
+// The program record is saved by lib/admin/members.ts (shared with the MCP tools). Everything else here
+// (contracts, terminate, delete, merge, billing, reps, alternate emails...) is web only and stays inline.
 const MAX_BYTES = 15 * 1024 * 1024;
 const TYPES: Record<string, string> = {
   pdf: "application/pdf",
@@ -81,6 +85,9 @@ export async function POST(req: Request) {
     select id, name, cpp_status, to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date, cpp_fee_status from members where id = ${id}`;
   if (!m) return go(req, "/admin/members");
   const flash = (msg: string, kind: "ok" | "error" = "ok") => setFlash(msg, kind, undefined, "/admin");
+  const ctx = await webCtx(admin);
+  // A change, its member_events row and its admin_events row commit together.
+  const begin = <T,>(fn: (tx: Db) => Promise<T>) => db.begin((tx) => fn(tx as unknown as Db)) as Promise<T>;
 
   // Edit the member's details: name, business, legal name, email, username, phone, city, state.
   if (action === "details") {
@@ -125,21 +132,13 @@ export async function POST(req: Request) {
       await flash("Enter the start date as a full date.", "error");
       return go(req, back);
     }
-    const startVal = start || null;
     const rawFee = field(fd, "cpp_fee_status", 20);
-    const fee = ["current", "past_due", "not_billed"].includes(rawFee) ? rawFee : null;
-    if (fee !== m.cpp_fee_status) {
-      await db`update members set cpp_fee_status = ${fee}, cpp_fee_as_of = current_date, cpp_fee_note = null where id = ${m.id}`;
-      await logEvent(m.id, "cpp_fee_status", fee ?? "unknown", admin.id);
-    }
-    await db`
-      update members set cpp_start_date = ${startVal}, cpp_status = ${status},
-        cpp_status_changed_at = case when cpp_status <> ${status} then now() else cpp_status_changed_at end,
-        updated_at = now()
-      where id = ${m.id}`;
-    if ((m.cpp_start_date || null) !== startVal) await logEvent(m.id, "cpp_start_date", startVal ?? "cleared", admin.id);
-    if (m.cpp_status !== status) await logEvent(m.id, `cpp_${status}`, undefined, admin.id);
-    await flash(`Saved the CPP record for ${m.name}.`);
+    // A blank or unknown fee select means "unknown" (null), as main's form has always sent it.
+    const fee = rawFee === "current" || rawFee === "past_due" || rawFee === "not_billed" ? rawFee : null;
+    const r = await setCppProgram(ctx, m.id, { start: start || null, status, fee });
+    // An admin or reader account isn't managed here (main's member page 404s them).
+    if (!r.ok && r.error === MEMBER_NOT_FOUND) return go(req, "/admin/members");
+    await (r.ok ? flash(r.message) : flash(r.error, "error"));
     return go(req, back);
   }
 
@@ -165,10 +164,13 @@ export async function POST(req: Request) {
     }
     const name = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 160);
     const note = field(fd, "note", 300) || null;
-    await db`
-      insert into member_contracts (member_id, filename, content_type, size_bytes, data, note, uploaded_by)
-      values (${m.id}, ${name}, ${TYPES[ext]}, ${bytes.length}, ${Buffer.from(bytes)}, ${note}, ${admin.id})`;
-    await logEvent(m.id, "contract_uploaded", name, admin.id);
+    await begin(async (tx) => {
+      const [c] = await tx<{ id: string }[]>`
+        insert into member_contracts (member_id, filename, content_type, size_bytes, data, note, uploaded_by)
+        values (${m.id}, ${name}, ${TYPES[ext]}, ${bytes.length}, ${Buffer.from(bytes)}, ${note}, ${admin.id}) returning id`;
+      await memberEvent(ctx, m.id, "contract_uploaded", name, tx);
+      await audit(ctx, "member", m.id, "contract_uploaded", `${name} (#${c.id})`, tx);
+    });
     await flash(`Contract uploaded for ${m.name}.`);
     return go(req, back);
   }
@@ -330,11 +332,15 @@ export async function POST(req: Request) {
   if (action === "delete-contract") {
     const cid = field(fd, "cid", 20);
     if (/^\d+$/.test(cid)) {
-      const [c] = await db<{ filename: string }[]>`delete from member_contracts where id = ${cid} and member_id = ${m.id} returning filename`;
-      if (c) {
-        await logEvent(m.id, "contract_deleted", c.filename, admin.id);
-        await flash(`Deleted ${c.filename}.`);
-      }
+      const c = await begin(async (tx) => {
+        const [row] = await tx<{ filename: string }[]>`delete from member_contracts where id = ${cid} and member_id = ${m.id} returning filename`;
+        if (row) {
+          await memberEvent(ctx, m.id, "contract_deleted", row.filename, tx);
+          await audit(ctx, "member", m.id, "contract_deleted", `${row.filename} (#${cid})`, tx);
+        }
+        return row;
+      });
+      if (c) await flash(`Deleted ${c.filename}.`);
     }
     return go(req, back);
   }

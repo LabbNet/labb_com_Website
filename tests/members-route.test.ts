@@ -100,14 +100,24 @@ describe("POST /api/admin/members: create", () => {
     expect(n).toBe(1);
   });
 
-  it("role=admin creates an admin; an invalid cpp_start is ignored", async () => {
+  // Main changed: create always makes a CPP member (admins are added in Settings -> Admin users).
+  it("role=admin is ignored: the account is a member (main); an invalid cpp_start is ignored", async () => {
     await setup();
     await post({ action: "create", name: "Bo Boss", email: "bo@example.test", role: "admin", cpp_start: "2026-1-5" });
     const m = await byEmail("bo@example.test");
     const row = await memberRow(m.id);
-    expect(row.role).toBe("admin");
+    expect(row.role).toBe("member");
     expect(row.cpp_start_date).toBeNull();
-    expect((await events(m.id))[0].detail).toBe("role admin");
+    expect((await events(m.id))[0].detail).toBe("role member");
+  });
+
+  it("a duplicate email includes alternate sign-in emails (member_emails), as main checks", async () => {
+    await setup();
+    const owner = await makeMember({ name: "Alt Owner" });
+    await sql()`insert into member_emails (member_id, email) values (${owner.id}, 'alt@example.test')`;
+    await post({ action: "create", name: "New Person", email: "ALT@example.test" });
+    expect(flash()).toMatchObject({ msg: "Alt Owner already has an account with alt@example.test. Open them in the list below instead of adding them again.", kind: "error" });
+    expect(await byEmail("alt@example.test")).toBeUndefined();
   });
 
   it("a missing name or bad email flashes the error with what was received", async () => {
@@ -194,10 +204,11 @@ describe("POST /api/admin/members: row actions", () => {
     expect(await events(act.id)).toEqual([{ event: "reset_link_created", detail: null, actor_id: admin.id, ip: IP }]);
   });
 
-  it("disable: self refused; another member disabled, session_version bumped, event logged", async () => {
+  // Main changed: admin accounts (the signed-in admin included) aren't found here, so self goes back to the list.
+  it("disable: self (an admin) goes back to the list unchanged; another member disabled, session_version bumped, event logged", async () => {
     const { admin } = await setup();
-    await post({ id: admin.id, action: "disable" });
-    expect(flash()).toMatchObject({ msg: "You can't disable your own account.", kind: "error" });
+    expect(await post({ id: admin.id, action: "disable" })).toBe("/admin/members");
+    expect(flash()).toBeNull();
     expect((await memberRow(admin.id)).status).toBe("active");
     const m = await makeMember({ name: "Mo Member" });
     await post({ id: m.id, action: "disable" });
@@ -208,24 +219,39 @@ describe("POST /api/admin/members: row actions", () => {
     expect(await events(m.id)).toEqual([{ event: "disabled", detail: null, actor_id: admin.id, ip: IP }]);
   });
 
-  it("promote / demote: self refused; others change role, bump session_version and log", async () => {
+  // Main changed: admin access moved to Settings -> Admin users (superadmin); promote/demote only flash that.
+  it("promote / demote: refused with main's Settings message; nothing changes; self (an admin) goes back to the list", async () => {
     const { admin } = await setup();
-    await post({ id: admin.id, action: "demote" });
-    expect(flash()).toMatchObject({ msg: "You can't change your own admin access.", kind: "error" });
+    expect(await post({ id: admin.id, action: "demote" })).toBe("/admin/members");
+    expect(flash()).toBeNull();
     expect((await memberRow(admin.id)).role).toBe("admin");
     const m = await makeMember({ name: "Mo Member" });
-    await post({ id: m.id, action: "promote" });
-    expect(flash()).toMatchObject({ msg: "Mo Member is now a Labb admin.", kind: "ok" });
-    expect((await memberRow(m.id)).role).toBe("admin");
-    await post({ id: m.id, action: "demote" });
-    expect(flash()).toMatchObject({ msg: "Mo Member is no longer an admin.", kind: "ok" });
+    for (const action of ["promote", "demote"]) {
+      scope.cookies.delete("labb_flash");
+      expect(await post({ id: m.id, action })).toBe("/admin/members");
+      expect(flash()).toMatchObject({ msg: "Admin access is managed in Settings, Admin users.", kind: "error" });
+    }
     const row = await memberRow(m.id);
     expect(row.role).toBe("member");
-    expect(row.session_version).toBe(m.session_version + 2);
-    expect(await events(m.id)).toEqual([
-      { event: "made_admin", detail: null, actor_id: admin.id, ip: IP },
-      { event: "admin_removed", detail: null, actor_id: admin.id, ip: IP },
-    ]);
+    expect(row.session_version).toBe(m.session_version);
+    expect(await events(m.id)).toEqual([]);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("admin and reader accounts: resend, reset, disable and enable go back to the list and change nothing (main)", async () => {
+    const { admin } = await setup();
+    const other = await makeAdmin({ name: "Otto Admin" });
+    const reader = await makeMember({ name: "Rita Reader", role: "reader" });
+    for (const t of [other, reader, admin]) {
+      for (const action of ["resend", "reset", "disable", "enable"]) {
+        expect(await post({ id: t.id, action })).toBe("/admin/members");
+      }
+      const row = await memberRow(t.id);
+      expect([row.status, row.session_version]).toEqual(["active", t.session_version]);
+      expect(await events(t.id)).toEqual([]);
+    }
+    expect(flash()).toBeNull();
+    expect(await audits()).toEqual([]);
   });
 
   it("enable: with a password becomes active; without one becomes invited with the hint", async () => {
@@ -288,6 +314,39 @@ describe("POST /api/admin/members/cpp", () => {
       { event: "cpp_start_date", detail: "cleared", actor_id: admin.id, ip: IP },
       { event: "cpp_active", detail: null, actor_id: admin.id, ip: IP },
     ]);
+  });
+
+  it("program (main): prospect and terminated statuses log cpp_<status>; the fee status is saved and logged first", async () => {
+    const { admin, m, back } = await cppSetup();
+    expect(await cpp({ id: m.id, action: "program", start: "", cpp_status: "prospect", cpp_fee_status: "past_due" })).toBe(back);
+    expect(flash()).toMatchObject({ msg: "Saved the CPP record for Cee Pee.", kind: "ok" });
+    let row = await memberRow(m.id);
+    expect([row.cpp_status, row.cpp_fee_status]).toEqual(["prospect", "past_due"]);
+    // A blank fee select is "unknown" (null), as main's form sends it.
+    await cpp({ id: m.id, action: "program", start: "", cpp_status: "terminated", cpp_fee_status: "" });
+    row = await memberRow(m.id);
+    expect([row.cpp_status, row.cpp_fee_status, row.status]).toEqual(["terminated", null, "active"]);
+    // An unrecognised status is "active", as main parses it.
+    await cpp({ id: m.id, action: "program", start: "", cpp_status: "bogus", cpp_fee_status: "" });
+    expect((await memberRow(m.id)).cpp_status).toBe("active");
+    expect(await events(m.id)).toEqual([
+      { event: "cpp_fee_status", detail: "past_due", actor_id: admin.id, ip: IP },
+      { event: "cpp_prospect", detail: null, actor_id: admin.id, ip: IP },
+      { event: "cpp_fee_status", detail: "unknown", actor_id: admin.id, ip: IP },
+      { event: "cpp_terminated", detail: null, actor_id: admin.id, ip: IP },
+      { event: "cpp_active", detail: null, actor_id: admin.id, ip: IP },
+    ]);
+  });
+
+  it("program on an admin or reader account goes back to the list and changes nothing", async () => {
+    const { admin } = await cppSetup();
+    const reader = await makeMember({ name: "Rita Reader", role: "reader" });
+    for (const t of [admin, reader]) {
+      expect(await cpp({ id: t.id, action: "program", start: "2026-02-01", cpp_status: "inactive" })).toBe("/admin/members");
+      expect((await memberRow(t.id)).cpp_status).toBe("active");
+      expect(await events(t.id)).toEqual([]);
+    }
+    expect(flash()).toBeNull();
   });
 
   it("upload: refuses no file, bad type, and wrong magic bytes; stores a real PDF and logs it", async () => {
@@ -364,6 +423,7 @@ describe("audit rows from the web", () => {
     expect(await audits()).toEqual([]);
     await post({ id: m.id, action: "disable" });
     await post({ id: m.id, action: "enable" });
+    // Refused on main (Settings, Admin users): no audit row.
     await post({ id: m.id, action: "promote" });
     await post({ id: m.id, action: "demote" });
     await post({ id: m.id, action: "reset" });
@@ -375,8 +435,6 @@ describe("audit rows from the web", () => {
     expect(a.map((r) => [r.entity_id, r.action, r.detail])).toEqual([
       [m.id, "disabled", null],
       [m.id, "enabled", "active"],
-      [m.id, "role", "admin"],
-      [m.id, "role", "member"],
       [m.id, "reset_link_created", null],
       [m.id, "cpp_program", "start 2026-02-01, inactive"],
       [jane.id, "created", "role member"],

@@ -32,7 +32,6 @@ import {
   searchMembers,
   setCppProgram,
   setMemberDisabled,
-  setMemberRole,
 } from "@/lib/admin/members";
 import { decidePending, proposeAction, registerExecutor, type Executor } from "@/lib/pending";
 import { makeAdmin, makeLead, makeMember, resetDb } from "./helpers";
@@ -68,7 +67,7 @@ describe("createMember", () => {
   it("a duplicate email fails naming the existing member and writes nothing", async () => {
     const admin = await makeAdmin();
     await makeMember({ name: "Old Timer", email: "taken@example.test" });
-    const r = await createMember(claude(admin), { name: "New", email: "Taken@Example.test", role: "member" });
+    const r = await createMember(claude(admin), { name: "New", email: "Taken@Example.test" });
     expect(r).toEqual({ ok: false, error: "Old Timer already has an account with taken@example.test. Open them in the list below instead of adding them again." });
     expect(await memberCount()).toBe(2);
     expect(await audits()).toEqual([]);
@@ -76,7 +75,7 @@ describe("createMember", () => {
 
   it("with no mail set up: emailed false and a setupLink (for the web to show once)", async () => {
     const admin = await makeAdmin();
-    const r = await createMember(web(admin), { name: "Jane Doe", email: "jane@example.test", role: "member" });
+    const r = await createMember(web(admin), { name: "Jane Doe", email: "jane@example.test" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.data!.emailed).toBe(false);
@@ -92,7 +91,7 @@ describe("createMember", () => {
     mail.providers = ["Fake"];
     mail.sendOk = true;
     const admin = await makeAdmin();
-    const r = await createMember(claude(admin), { name: "Jane Doe", email: "jane@example.test", role: "member" });
+    const r = await createMember(claude(admin), { name: "Jane Doe", email: "jane@example.test" });
     expect(r).toEqual({ ok: true, message: "Account created for Jane Doe. Setup email sent to jane@example.test.", data: { id: expect.any(String), emailed: true } });
     expect(mail.sent.map((m) => m.to)).toEqual(["jane@example.test"]);
     const ev = await events((r as { data: { id: string } }).data.id);
@@ -101,13 +100,13 @@ describe("createMember", () => {
 
   it("requireMail refuses before any write when no mail is set up", async () => {
     const admin = await makeAdmin();
-    expect(await createMember(claude(admin), { name: "Jane", email: "j@example.test", role: "member" }, { requireMail: true })).toEqual({ ok: false, error: NO_MAIL });
+    expect(await createMember(claude(admin), { name: "Jane", email: "j@example.test" }, { requireMail: true })).toEqual({ ok: false, error: NO_MAIL });
     expect(await memberCount()).toBe(1);
   });
 
   it("an impossible start date is refused (it used to fail in the database)", async () => {
     const admin = await makeAdmin();
-    const r = await createMember(web(admin), { name: "Jane", email: "j@example.test", role: "member", cppStart: "2026-02-30" });
+    const r = await createMember(web(admin), { name: "Jane", email: "j@example.test", cppStart: "2026-02-30" });
     expect(r).toEqual({ ok: false, error: "Enter the start date as a full date." });
   });
 
@@ -121,7 +120,7 @@ describe("createMember", () => {
       await gate;
     });
     await new Promise((r) => setTimeout(r, 50));
-    const mine = createMember(web(admin), { name: "Jane", email: "race@example.test", role: "member" });
+    const mine = createMember(web(admin), { name: "Jane", email: "race@example.test" });
     await new Promise((r) => setTimeout(r, 100));
     release();
     await other;
@@ -166,16 +165,17 @@ describe("other member writes", () => {
       ["cpp_inactive", "(via Claude)"],
     ]);
     expect(await setCppProgram(claude(admin), m.id, { start: "2026-02-30", status: "active" })).toEqual({ ok: false, error: "Enter the start date as a full date." });
-    expect(await setCppProgram(claude(admin), m.id, { start: null, status: "paused" as "active" })).toEqual({ ok: false, error: "Choose active or inactive." });
+    expect(await setCppProgram(claude(admin), m.id, { start: null, status: "paused" as "active" })).toEqual({ ok: false, error: "Choose active, inactive, prospect, terminated." });
   });
 
-  it("resendInvite refuses an active member; createResetLink refuses an invited one; role change refuses self", async () => {
+  it("resendInvite refuses an active member; createResetLink refuses an invited one; there is no role change", async () => {
     const admin = await makeAdmin();
     const act = await makeMember({ name: "Act" });
     const inv = await makeMember({ name: "Inv", status: "invited" });
     expect(await resendInvite(web(admin), act.id)).toEqual({ ok: false, error: 'Act has already set up their account. Use "Reset link" if they forgot their password.' });
     expect(await createResetLink(web(admin), inv.id)).toEqual({ ok: false, error: "Inv hasn't set up their account yet. Re-send the invite instead." });
-    expect(await setMemberRole(web(admin), admin.id, "member")).toEqual({ ok: false, error: "You can't change your own admin access." });
+    // Main moved admin access to the superadmin's Settings -> Admin users page: the service no longer has a role change.
+    expect(Object.keys(await import("@/lib/admin/members"))).not.toContain("setMemberRole");
     const link = await createResetLink(web(admin), act.id);
     expect(link.ok && link.data!.link).toMatch(/^https:\/\/labb\.test\/reset-password\?token=/);
   });
@@ -241,10 +241,10 @@ describe("Task 7A fixes", () => {
 
   it("createMember: a whitespace-only cppStart is stored as no start date", async () => {
     const admin = await makeAdmin();
-    const r = await createMember(web(admin), { name: "Jane", email: "j@example.test", role: "member", cppStart: "   " });
+    const r = await createMember(web(admin), { name: "Jane", email: "j@example.test", cppStart: "   " });
     expect(r.ok).toBe(true);
     expect((await row((r as { data: { id: string } }).data.id)).cpp_start).toBeNull();
-    const r2 = await createMember(web(admin), { name: "Jim", email: "jim@example.test", role: "member", cppStart: " 2026-01-15 " });
+    const r2 = await createMember(web(admin), { name: "Jim", email: "jim@example.test", cppStart: " 2026-01-15 " });
     expect((await row((r2 as { data: { id: string } }).data.id)).cpp_start).toBe("2026-01-15");
   });
 
@@ -265,16 +265,18 @@ describe("Task 7A fixes", () => {
   it("member_set_cpp_program: a whitespace-only start means none, in validate and run", async () => {
     const admin = await makeAdmin();
     const m = await makeMember({ name: "Mo", email: "mo@example.test" });
-    expect(await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: "   ", status: "active" }, claude(admin))).toEqual({
+    const from0 = { start: null, status: "active", fee: null };
+    expect(await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: "   ", status: "active", fee: null, from: from0 }, claude(admin))).toEqual({
       ok: false,
       error: "Nothing to change: Mo's CPP record already says that.",
     });
     await sql()`update members set cpp_start_date = '2026-02-01' where id = ${m.id}`;
-    expect(await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: " ", status: "active" }, claude(admin))).toEqual({
+    const from1 = { start: "2026-02-01", status: "active", fee: null };
+    expect(await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: " ", status: "active", fee: null, from: from1 }, claude(admin))).toEqual({
       ok: true,
-      summary: "Set the CPP record for Mo (mo@example.test): start none (now 2026-02-01), program active (now active).",
+      summary: "Set the CPP record for Mo (mo@example.test) to start none, program active, fee unknown (now start 2026-02-01, program active, fee unknown).",
     });
-    expect((await memberExecutors.member_set_cpp_program.run({ memberId: m.id, start: " ", status: "active" }, claude(admin))).ok).toBe(true);
+    expect((await memberExecutors.member_set_cpp_program.run({ memberId: m.id, start: " ", status: "active", fee: null, from: from1 }, claude(admin))).ok).toBe(true);
     expect((await row(m.id)).cpp_start).toBeNull();
   });
 });
@@ -286,10 +288,11 @@ describe("reads", () => {
     await sql()`update members set password_hash = 'scrypt$secret', cpp_status = 'inactive' where id = ${m.id}`;
     await makeMember({ name: "Inv Ited", status: "invited" });
     const all = await searchMembers({ limit: 1000 });
-    expect(all).toHaveLength(3);
+    // Main's members list shows no admins (or readers): the admin is left out.
+    expect(all).toHaveLength(2);
     expect(JSON.stringify(all)).not.toMatch(/scrypt|password/);
     expect((await searchMembers({ q: "zoe" })).map((r) => r.name)).toEqual(["Zoe Clinic"]);
-    expect((await searchMembers({ role: "admin" })).map((r) => r.name)).toEqual(["Ann Admin"]);
+    await expect(searchMembers({ role: "admin" })).rejects.toThrow("role must be member, learner or rep.");
     expect((await searchMembers({ status: "invited" })).map((r) => r.name)).toEqual(["Inv Ited"]);
     expect((await searchMembers({ cpp: "inactive" })).map((r) => r.name)).toEqual(["Zoe Clinic"]);
     expect(await searchMembers({ limit: 1 })).toHaveLength(1);
@@ -298,7 +301,7 @@ describe("reads", () => {
 
   it("getMemberDetail: profile, events, contracts without bytes, quotes, leads passed; no tokens", async () => {
     const admin = await makeAdmin();
-    const r = await createMember(web(admin), { name: "Jane Doe", email: "jane@example.test", role: "member" });
+    const r = await createMember(web(admin), { name: "Jane Doe", email: "jane@example.test" });
     const id = (r as { data: { id: string } }).data.id;
     await sql()`insert into member_contracts (member_id, filename, content_type, size_bytes, data) values (${id}, 'c.pdf', 'application/pdf', 4, ${Buffer.from("%PDF")})`;
     await makeLead({ owner: "partner", partner_id: id } as never);
@@ -398,15 +401,20 @@ describe("memberExecutors", () => {
     expect(await E.member_disable.validate({ memberId: "nope" }, claude(admin))).toEqual({ ok: false, error: "memberId must be a member id." });
     expect(await E.member_disable.validate({ memberId: m.id }, claude(admin))).toEqual({ ok: true, summary: "Disable Mo (mo@example.test) (now active). They will be signed out everywhere." });
     expect(await E.member_enable.validate({ memberId: m.id }, claude(admin))).toEqual({ ok: false, error: "Mo isn't disabled." });
-    expect(await E.member_set_cpp_program.validate({ memberId: m.id, start: null, status: "active" }, claude(admin))).toEqual({
+    const from = { start: null, status: "active", fee: null };
+    expect(await E.member_set_cpp_program.validate({ memberId: m.id, start: null, status: "active", fee: null, from }, claude(admin))).toEqual({
       ok: false,
       error: "Nothing to change: Mo's CPP record already says that.",
     });
-    expect(await E.member_set_cpp_program.validate({ memberId: m.id, start: "2026-03-01", status: "inactive" }, claude(admin))).toEqual({
+    expect(await E.member_set_cpp_program.validate({ memberId: m.id, start: "2026-03-01", status: "inactive", fee: "past_due", from }, claude(admin))).toEqual({
       ok: true,
-      summary: "Set the CPP record for Mo (mo@example.test): start 2026-03-01 (now none), program inactive (now active).",
+      summary: "Set the CPP record for Mo (mo@example.test) to start 2026-03-01, program inactive, fee past due (now start none, program active, fee unknown).",
     });
-    expect((await E.member_set_cpp_program.validate({ memberId: admin.id, start: null, status: "inactive" }, claude(admin))).ok).toBe(false);
+    // An admin is never found (main hides admins from member actions).
+    expect(await E.member_set_cpp_program.validate({ memberId: admin.id, start: null, status: "inactive", fee: null, from }, claude(admin))).toEqual({
+      ok: false,
+      error: "Member not found.",
+    });
   });
 });
 
@@ -483,9 +491,10 @@ describe("member executors re-check inside the write", () => {
       error: "Mo is already disabled.",
     });
     await sql()`update members set status = 'active' where id = ${m.id}`;
+    // Main hides admin accounts from member actions, so one made admin since is simply not found.
     expect(await approve("member_disable", { memberId: m.id }, admin, () => sql()`update members set role = 'admin' where id = ${m.id}`)).toEqual({
       ok: false,
-      error: "Mo is a Labb admin. Change admin accounts from /admin/members.",
+      error: "Member not found.",
     });
     expect(await events(m.id)).toEqual([]);
   });
@@ -504,26 +513,151 @@ describe("member executors re-check inside the write", () => {
     const admin = await makeAdmin();
     const m = await makeMember({ name: "Mo" });
     expect(
-      await approve("member_set_cpp_program", { memberId: m.id, start: "2026-03-01", status: "inactive" }, admin, () =>
+      await approve("member_set_cpp_program", { memberId: m.id, start: "2026-03-01", status: "inactive", fee: null, from: { start: null, status: "active", fee: null } }, admin, () =>
         sql()`update members set cpp_start_date = '2026-03-01', cpp_status = 'inactive' where id = ${m.id}`,
       ),
-    ).toEqual({ ok: false, error: "Already set; nothing to change." });
+    ).toEqual({ ok: false, error: "Changed since this was requested. Ask Claude again." });
     expect(await events(m.id)).toEqual([]);
     expect(await audits()).toEqual([]);
   });
 
-  it("cpp program: made an admin after validate → fails; otherwise applies", async () => {
+  it("cpp program: made an admin or a learner after validate → fails; otherwise applies", async () => {
     const admin = await makeAdmin();
     const m = await makeMember({ name: "Mo" });
+    const prog = { start: null, status: "inactive", fee: null, from: { start: null, status: "active", fee: null } };
     expect(
-      await approve("member_set_cpp_program", { memberId: m.id, start: null, status: "inactive" }, admin, () => sql()`update members set role = 'admin' where id = ${m.id}`),
+      await approve("member_set_cpp_program", { memberId: m.id, ...prog }, admin, () => sql()`update members set role = 'admin' where id = ${m.id}`),
+    ).toEqual({ ok: false, error: "Member not found." });
+    // A learner (not a CPP member account) is refused inside the write too.
+    await sql()`update members set role = 'member' where id = ${m.id}`;
+    expect(
+      await approve("member_set_cpp_program", { memberId: m.id, ...prog }, admin, () => sql()`update members set role = 'learner' where id = ${m.id}`),
     ).toEqual({ ok: false, error: "Mo isn't a CPP member account." });
     await sql()`update members set role = 'member' where id = ${m.id}`;
-    expect(await approve("member_set_cpp_program", { memberId: m.id, start: null, status: "inactive" }, admin, async () => {})).toEqual({
+    expect(await approve("member_set_cpp_program", { memberId: m.id, ...prog }, admin, async () => {})).toEqual({
       ok: true,
       message: "Saved the CPP record for Mo.",
       data: { status: "approved", result: "Saved the CPP record for Mo." },
     });
     expect((await row(m.id)).cpp_status).toBe("inactive");
+  });
+});
+
+// Task 8C: behavior ported from main's members routes.
+describe("main's member rules (Task 8C)", () => {
+  it("admin and reader accounts are never found: no search, detail, disable, enable, resend, reset or CPP change", async () => {
+    const admin = await makeAdmin({ name: "Ann Admin" });
+    const other = await makeAdmin({ name: "Otto Admin" });
+    const reader = await makeMember({ name: "Rita Reader", role: "reader" });
+    await makeMember({ name: "Mo Member" });
+    expect((await searchMembers({ limit: 200 })).map((r) => r.name)).toEqual(["Mo Member"]);
+    expect(await searchMembers({ q: "rita" })).toEqual([]);
+    for (const t of [other, reader]) {
+      const nf = { ok: false, error: "Member not found." };
+      expect(await getMemberDetail(t.id)).toBeNull();
+      expect(await setMemberDisabled(web(admin), t.id, true)).toEqual(nf);
+      expect(await setMemberDisabled(claude(admin), t.id, false)).toEqual(nf);
+      expect(await resendInvite(web(admin), t.id)).toEqual(nf);
+      expect(await createResetLink(web(admin), t.id)).toEqual(nf);
+      expect(await setCppProgram(web(admin), t.id, { start: null, status: "inactive" })).toEqual(nf);
+      for (const tool of ["member_disable", "member_enable", "member_resend_invite"] as const) {
+        mail.providers = ["Fake"];
+        expect(await memberExecutors[tool].validate({ memberId: t.id }, claude(admin))).toEqual(nf);
+        mail.providers = [];
+      }
+      expect((await row(t.id)).status).toBe("active");
+    }
+    expect(await events(other.id)).toEqual([]);
+    expect(await events(reader.id)).toEqual([]);
+    expect(await audits()).toEqual([]);
+  });
+
+  it("a duplicate-email check includes a member's alternate sign-in emails (member_emails)", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Alt Owner" });
+    await sql()`insert into member_emails (member_id, email) values (${m.id}, 'second@example.test')`;
+    expect(await createMember(web(admin), { name: "New", email: "Second@Example.test" })).toEqual({
+      ok: false,
+      error: "Alt Owner already has an account with second@example.test. Open them in the list below instead of adding them again.",
+    });
+    mail.providers = ["Fake"];
+    expect(await memberExecutors.member_create.validate({ name: "New", email: "second@example.test" }, claude(admin))).toEqual({
+      ok: false,
+      error: "Alt Owner already has an account with second@example.test. Open them in the list below instead of adding them again.",
+    });
+  });
+
+  it("create is always role member and relinks the CPP fee list and signed agreements (best effort)", async () => {
+    const admin = await makeAdmin();
+    await sql()`insert into cpp_fee_sheet (emails, partner, status, note) values ('x@other.example.test; fee@clinic.example.test', 'Fee Clinic', 'past_due', 'made up')`;
+    await sql()`insert into cpp_pandadoc_contracts (pandadoc_id, partner_company, partner_email, signed_on, drive_url, title, size_bytes)
+      values ('pd-test-1', 'Fee Clinic', 'fee@clinic.example.test', '2025-06-01', 'https://drive.example.test/pd-test-1', 'Signed CPP agreement', 1234)`;
+    const r = await createMember(web(admin), { name: "Fee Clinic", email: "fee@clinic.example.test", role: "admin" } as never);
+    expect(r.ok).toBe(true);
+    const id = (r as { data: { id: string } }).data.id;
+    expect((await row(id)).role).toBe("member");
+    const [f] = await sql()<{ member_id: string }[]>`select member_id from cpp_fee_sheet where partner = 'Fee Clinic'`;
+    expect(f.member_id).toBe(id);
+    const [c] = await sql()<{ filename: string; external_url: string }[]>`select filename, external_url from member_contracts where member_id = ${id}`;
+    expect(c).toEqual({ filename: "Signed CPP agreement", external_url: "https://drive.example.test/pd-test-1" });
+  });
+
+  it("setCppProgram: prospect and terminated statuses log cpp_<status>; the fee status logs first; fee undefined keeps it", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Cee" });
+    expect(await setCppProgram(web(admin), m.id, { start: "2026-02-01", status: "prospect", fee: "current" })).toEqual({ ok: true, message: "Saved the CPP record for Cee." });
+    expect((await events(m.id)).map((e) => [e.event, e.detail])).toEqual([
+      ["cpp_fee_status", "current"],
+      ["cpp_start_date", "2026-02-01"],
+      ["cpp_prospect", null],
+    ]);
+    const [f] = await sql()<{ cpp_fee_status: string; cpp_fee_note: string | null; as_of: boolean }[]>`
+      select cpp_fee_status, cpp_fee_note, cpp_fee_as_of = current_date as as_of from members where id = ${m.id}`;
+    expect(f).toEqual({ cpp_fee_status: "current", cpp_fee_note: null, as_of: true });
+    // fee left out: kept. The web's "terminated" here only changes the record (main's program form).
+    await setCppProgram(web(admin), m.id, { start: "2026-02-01", status: "terminated" });
+    expect((await row(m.id)).cpp_status).toBe("terminated");
+    expect((await row(m.id)).status).toBe("active");
+    // null: unknown.
+    await setCppProgram(claude(admin), m.id, { start: "2026-02-01", status: "terminated", fee: null });
+    expect((await events(m.id)).slice(3).map((e) => [e.event, e.detail])).toEqual([
+      ["cpp_terminated", null],
+      ["cpp_fee_status", "unknown (via Claude)"],
+    ]);
+    expect((await audits()).map((a) => a.detail)).toEqual([
+      "start 2026-02-01, prospect, fee current",
+      "start 2026-02-01, terminated",
+      "start 2026-02-01, terminated, fee unknown",
+    ]);
+  });
+
+  it("setCppProgram strict refuses terminated; expect refuses a record that changed; the executor refuses a forged terminate", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Cee" });
+    const strict = await setCppProgram(claude(admin), m.id, { start: null, status: "terminated" }, { strict: true });
+    expect(strict.ok).toBe(false);
+    expect((strict as { error: string }).error).toMatch(/^Terminating a CPP contract disables the member's login/);
+    expect(
+      await setCppProgram(claude(admin), m.id, { start: null, status: "inactive", fee: null }, { strict: true, expect: { start: null, status: "active", fee: "current" } }),
+    ).toEqual({ ok: false, error: "Changed since this was requested. Ask Claude again." });
+    const forged = { memberId: m.id, start: null, status: "terminated", fee: null, from: { start: null, status: "active", fee: null } };
+    expect((await memberExecutors.member_set_cpp_program.validate(forged, claude(admin))).ok).toBe(false);
+    expect((await memberExecutors.member_set_cpp_program.run(forged, claude(admin))).ok).toBe(false);
+    // An input without its from snapshot is refused.
+    expect((await memberExecutors.member_set_cpp_program.validate({ memberId: m.id, start: null, status: "inactive", fee: null }, claude(admin))).ok).toBe(false);
+    expect((await row(m.id)).cpp_status).toBe("active");
+    expect(await events(m.id)).toEqual([]);
+  });
+
+  it("cpp program approval: a fee status changed after validate → fails with CHANGED, nothing written", async () => {
+    const admin = await makeAdmin();
+    const m = await makeMember({ name: "Mo" });
+    const input = { memberId: m.id, start: null, status: "inactive", fee: null, from: { start: null, status: "active", fee: null } };
+    const p = await proposeAction(claude(admin), "t7_member_set_cpp_program", input);
+    expect(p.ok).toBe(true);
+    await sql()`update members set cpp_fee_status = 'past_due' where id = ${m.id}`;
+    const r = await decidePending(p.ok ? p.data!.id : "", admin, "approve");
+    expect(r).toEqual({ ok: false, error: "Changed since this was requested. Ask Claude again." });
+    expect((await row(m.id)).cpp_status).toBe("active");
   });
 });

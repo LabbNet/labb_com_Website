@@ -390,14 +390,66 @@ describe("member tools", () => {
     expect(cpp.isError).toBeFalsy();
     const id = String(cpp.data.approval_url).split("/").pop()!;
     const [p] = await sql()`select input from admin_pending_actions where id = ${id}`;
-    expect(p.input).toEqual({ memberId: m.id, start: "2026-01-15", status: "inactive" });
+    const from = { start: "2026-01-15", status: "active", fee: null };
+    expect(p.input).toEqual({ memberId: m.id, start: "2026-01-15", status: "inactive", fee: null, from });
 
     const clear = await call("member_set_cpp_program", { memberId: m.id, start: null });
     const [p2] = await sql()`select input from admin_pending_actions where id = ${String(clear.data.approval_url).split("/").pop()!}`;
-    expect(p2.input).toEqual({ memberId: m.id, start: null, status: "active" });
+    expect(p2.input).toEqual({ memberId: m.id, start: null, status: "active", fee: null, from });
 
     expect((await call("member_set_cpp_program", { memberId: m.id })).isError).toBe(true);
     expect((await call("member_enable", { memberId: m.id })).text).toContain("isn't disabled");
+  });
+});
+
+describe("member tools follow main (Task 8C)", () => {
+  it("member_set_cpp_program: prospect and a fee status propose with a from snapshot; terminated is refused as web only", async () => {
+    const m = await cppPartner("Cara Member");
+    await sql()`update members set cpp_fee_status = 'current' where id = ${m.id}`;
+    const r = await call("member_set_cpp_program", { memberId: m.id, status: "prospect", feeStatus: "past_due" });
+    expect(r.isError, r.text).toBeFalsy();
+    expect(String(r.data.summary)).toBe(
+      "Set the CPP record for Cara Member, Example Partner Clinic (" + m.email + ") to start none, program prospect, fee past due (now start none, program active, fee current).",
+    );
+    const [p] = await sql()`select input from admin_pending_actions where id = ${approvalId(r)}`;
+    expect(p.input).toEqual({ memberId: m.id, start: null, status: "prospect", fee: "past_due", from: { start: null, status: "active", fee: "current" } });
+    const d = await decidePending(approvalId(r), admin, "approve");
+    expect(d.ok).toBe(true);
+    const [row] = await sql()`select cpp_status, cpp_fee_status from members where id = ${m.id}`;
+    expect([row.cpp_status, row.cpp_fee_status]).toEqual(["prospect", "past_due"]);
+    const ev = await sql()<{ event: string; detail: string | null }[]>`select event, detail from member_events where member_id = ${m.id} order by id`;
+    expect(ev.map((e) => [e.event, e.detail])).toEqual([
+      ["cpp_fee_status", "past_due (via Claude)"],
+      ["cpp_prospect", "(via Claude)"],
+    ]);
+
+    const unknown = await call("member_set_cpp_program", { memberId: m.id, feeStatus: "unknown" });
+    const [p2] = await sql()`select input from admin_pending_actions where id = ${approvalId(unknown)}`;
+    expect((p2.input as { fee: unknown }).fee).toBeNull();
+
+    const term = await call("member_set_cpp_program", { memberId: m.id, status: "terminated" });
+    expect(term.isError).toBe(true);
+    expect(term.text).toContain("can only be done from the member's page in /admin/members");
+    expect(await sql()`select 1 from admin_pending_actions where input->>'status' = 'terminated'`).toHaveLength(0);
+  });
+
+  it("admin and reader accounts are invisible: members_search, member_get and every member tool", async () => {
+    const other = await makeAdmin({ name: "Otto Admin" });
+    const reader = await makeMember({ name: "Rita Reader", role: "reader" });
+    const s = await call("members_search", { limit: 200 });
+    expect((s.data.members as { name: string }[]).map((m) => m.name)).toEqual([]);
+    expect(await refused("members_search", { role: "admin" })).toBe(true);
+    for (const t of [other, reader, admin]) {
+      expect((await call("member_get", { memberId: t.id })).text).toBe("Member not found.");
+      for (const name of ["member_enable", "member_resend_invite"]) {
+        const r = await call(name, { memberId: t.id });
+        expect(r.isError, `${name} ${t.name}`).toBe(true);
+      }
+      expect((await call("member_set_cpp_program", { memberId: t.id, status: "inactive" })).text).toBe("Member not found.");
+    }
+    expect((await call("member_disable", { memberId: other.id })).text).toBe("Member not found.");
+    expect((await call("member_disable", { memberId: admin.id })).text).toBe("You can't disable your own account.");
+    expect(await sql()`select 1 from admin_pending_actions`).toHaveLength(0);
   });
 });
 
@@ -661,7 +713,7 @@ describe("read tools never leak links or secrets", () => {
   it("every read tool on seeded data, including an invited member with a live invite token", async () => {
     const webCtx: AdminCtx = { actor: { id: admin.id, name: admin.name, email: admin.email }, channel: "web", ip: null };
     // An invited member with a live setup token (no mail, so the web path hands back the link).
-    const created = await createMember(webCtx, { name: "Ivy Invited", email: "ivy@example.test", role: "member" });
+    const created = await createMember(webCtx, { name: "Ivy Invited", email: "ivy@example.test" });
     expect(created.ok).toBe(true);
     const invitedId = (created as { data: { id: string; setupLink?: string } }).data.id;
     expect((created as { data: { setupLink?: string } }).data.setupLink).toMatch(/token=/);
@@ -690,17 +742,18 @@ describe("read tools never leak links or secrets", () => {
       ["members_search", { status: "invited" }],
       ["member_get", { memberId: invitedId }],
       ["member_get", { memberId: active.id }],
-      ["member_get", { memberId: admin.id }],
     ];
     for (const [name, args] of reads) {
       const r = await call(name, args);
       expect(r.isError, `${name}: ${r.text}`).toBeFalsy();
     }
-    const quote = JSON.parse(outputs[outputs.length - 6]);
+    const quote = JSON.parse(outputs[outputs.length - 5]);
     expect(quote).toMatchObject({ id: String(q.id), total_cents: 12550, total: "$125.50", member: { id: active.id }, lead: { id: lead.id } });
     expect(quote.items[0]).toMatchObject({ product_name: "Test Cup", line_cents: 12550, line_total: "$125.50" });
-    const invited = JSON.parse(outputs[outputs.length - 3]);
+    const invited = JSON.parse(outputs[outputs.length - 2]);
     expect(invited.member).toMatchObject({ id: invitedId, status: "invited" });
+    // Main hides admin accounts from member pages, so member_get on an admin is "not found" (it used to read it).
+    expect((await call("member_get", { memberId: admin.id })).text).toBe("Member not found.");
 
     // Proposals made in this test go through the same scan.
     await call("member_resend_invite", { memberId: invitedId });
@@ -712,7 +765,7 @@ describe("new read tools never leak links or secrets", () => {
   it("every analytics, campaign, catalog, settings and approval read on seeded data, including an invited learner", async () => {
     const webCtx: AdminCtx = { actor: { id: admin.id, name: admin.name, email: admin.email }, channel: "web", ip: null };
     // An invited member with a live setup token, enrolled in a course.
-    const created = await createMember(webCtx, { name: "Lena Learner", email: "lena@example.test", role: "member" });
+    const created = await createMember(webCtx, { name: "Lena Learner", email: "lena@example.test" });
     const invitedId = (created as { data: { id: string; setupLink?: string } }).data.id;
     expect((created as { data: { setupLink?: string } }).data.setupLink).toMatch(/token=/);
     await seedCourse();

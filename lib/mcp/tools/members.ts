@@ -2,11 +2,12 @@ import "server-only";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AdminCtx } from "@/lib/admin/context";
-import { getMemberDetail, MEMBER_NOT_FOUND, searchMembers } from "@/lib/admin/members";
+import { CPP_STATUSES, getMemberDetail, MEMBER_NOT_FOUND, searchMembers, TERMINATE_WEB_ONLY } from "@/lib/admin/members";
 import { DESTRUCTIVE, json, propose, READ, tool, toolError, WRITE } from "@/lib/mcp/util";
 
 // Member reads and the approval-gated member changes. No tool here (or anywhere in lib/mcp) resets a
 // password, changes admin access or returns a setup/reset link. Invites only go out by email.
+// Labb admin and reader accounts are never found by these tools (lib/admin/members hides them).
 
 const MEMBER_ID = z.string().uuid().describe("Member id from members_search.");
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-03-31.");
@@ -19,12 +20,12 @@ export function register(server: McpServer, ctx: AdminCtx): void {
     "members_search",
     {
       title: "Search members",
-      description: "Accounts (CPP members, learners, admins). At most 200 rows per call (default 50).",
+      description: "Accounts: CPP members, their sales reps and course learners (never Labb admins). At most 200 rows per call (default 50).",
       input: {
         q: z.string().max(80).optional().describe("Text in name, email, username or clinic."),
-        role: z.enum(["member", "admin", "learner"]).optional(),
+        role: z.enum(["member", "learner", "rep"]).optional(),
         status: z.enum(["invited", "active", "disabled"]).optional(),
-        cpp: z.enum(["active", "inactive"]).optional().describe("CPP program status (members only)."),
+        cpp: z.enum(CPP_STATUSES).optional().describe("CPP program status (members only)."),
         limit: z.number().int().optional().describe("Rows to return, 1 to 200 (default 50)."),
       },
       annotations: READ,
@@ -116,23 +117,30 @@ export function register(server: McpServer, ctx: AdminCtx): void {
     {
       title: "Set a member's CPP program (needs approval)",
       description:
-        `Ask to set a CPP member's program start date and/or active status. Leave a field out to keep its current value; ` +
-        `pass start: null to clear the start date. ${NEEDS_APPROVAL}`,
+        `Ask to set a CPP member's program start date, program status (active, inactive or prospect) and/or CPP fee status. ` +
+        `Leave a field out to keep its current value; pass start: null to clear the start date, feeStatus: "unknown" to clear the fee status. ` +
+        `Terminating a contract is web only. ${NEEDS_APPROVAL}`,
       input: {
         memberId: MEMBER_ID,
         start: DAY.nullable().optional(),
-        status: z.enum(["active", "inactive"]).optional(),
+        status: z.enum(CPP_STATUSES).optional(),
+        feeStatus: z.enum(["current", "past_due", "not_billed", "unknown"]).optional(),
       },
       annotations: WRITE,
     },
     async (a) => {
-      if (a.start === undefined && a.status === undefined) return toolError("Give a start date, a status, or both.");
+      if (a.start === undefined && a.status === undefined && a.feeStatus === undefined) {
+        return toolError("Give a start date, a program status, a fee status, or any of them.");
+      }
+      if (a.status === "terminated") return toolError(TERMINATE_WEB_ONLY);
       const m = await getMemberDetail(a.memberId);
       if (!m) return toolError(MEMBER_NOT_FOUND);
-      // Fill what was left out from the record as it is now, so leaving start out never clears it.
-      const start = a.start === undefined ? m.member.cpp_start_date : a.start;
-      const status = a.status ?? m.member.cpp_status;
-      return propose(ctx, "member_set_cpp_program", { memberId: a.memberId, start, status });
+      // The record as it is now. The approval runs only if it still says this; what was left out keeps it.
+      const from = { start: m.member.cpp_start_date, status: m.member.cpp_status, fee: m.member.cpp_fee_status ?? null };
+      const start = a.start === undefined ? from.start : a.start;
+      const status = a.status ?? from.status;
+      const fee = a.feeStatus === undefined ? from.fee : a.feeStatus === "unknown" ? null : a.feeStatus;
+      return propose(ctx, "member_set_cpp_program", { memberId: a.memberId, start, status, fee, from });
     },
   );
 }
