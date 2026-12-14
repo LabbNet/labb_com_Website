@@ -276,6 +276,30 @@ describe("lead tools", () => {
     expect(body.result?.isError ?? Boolean(body.error)).toBe(true);
   });
 
+  it("leads_search follows the web list: existing clients hidden unless client asks; lead_get lists additional contacts", async () => {
+    const open = await makeLead({ company: "Open Co" });
+    const cl = await makeLead({ company: "Client Co", status: "existing-client" });
+    await sql()`update leads set existing_client = true where id = ${cl.id}`;
+    await sql()`insert into lead_contacts (lead_id, first_name, email) values (${open.id}, 'Cora', 'cora@open.example.test')`;
+    const ids = (r: ToolResult) => (r.data.leads as { id: string }[]).map((l) => l.id).sort();
+    expect(ids(await call("leads_search"))).toEqual([open.id]);
+    expect(ids(await call("leads_search", { client: "yes" }))).toEqual([cl.id]);
+    expect(ids(await call("leads_search", { q: "cora@open" }))).toEqual([open.id]);
+    expect((await call("leads_search", { type: "x1" })).isError).toBe(true);
+    const got = await call("lead_get", { leadId: open.id });
+    expect((got.data.contacts as { first_name: string; email: string }[]).map((c) => [c.first_name, c.email])).toEqual([["Cora", "cora@open.example.test"]]);
+  });
+
+  it("lead_set_status existing-client tags same-email leads as the web does, marked (via Claude)", async () => {
+    const lead = await makeLead({ email: "kim@client.example.test" });
+    const twin = await makeLead({ email: "kim@client.example.test" });
+    expect((await call("lead_set_status", { leadId: lead.id, status: "existing-client" })).isError).toBeFalsy();
+    const rows = await sql()<{ id: string; existing_client: boolean }[]>`select id::text, existing_client from leads order by id`;
+    expect(rows.every((r) => r.existing_client)).toBe(true);
+    const [ev] = await sql()`select actor_name, event from lead_events where lead_id = ${twin.id}`;
+    expect([ev.event, ev.actor_name]).toEqual(["existing-client", "Ada Admin (via Claude)"]);
+  });
+
   it("lead_set_status writes the change, with the actor marked (via Claude) and a claude audit row", async () => {
     const lead = await makeLead();
     const r = await call("lead_set_status", { leadId: Number(lead.id), status: "contacted" });

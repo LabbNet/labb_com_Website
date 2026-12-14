@@ -7,8 +7,8 @@ export type LeadFilters = { q?: string; segment?: string; owner?: string; partne
 
 // Extra filters used only by lib/admin/leads searchLeads (the MCP lead search). Kept out of LeadFilters
 // so the web list and CSV export, which pass raw query params, behave exactly as before.
-// `from` is inclusive, `until` exclusive; both are already-validated dates. `type` is a validated form type.
-export type LeadRange = { from?: Date; until?: Date; type?: string };
+// `from` is inclusive, `until` exclusive; both are already-validated dates.
+export type LeadRange = { from?: Date; until?: Date };
 
 // Shared by the admin lead list and the CSV export so both always show the same rows.
 export async function findLeads(f: LeadFilters, limit = 500, x: LeadRange = {}) {
@@ -41,7 +41,6 @@ export async function findLeads(f: LeadFilters, limit = 500, x: LeadRange = {}) 
       ${client === null ? db`` : db`and l.existing_client = ${client}`}
       ${x.from ? db`and l.created_at >= ${x.from}` : db``}
       ${x.until ? db`and l.created_at < ${x.until}` : db``}
-      ${x.type ? db`and l.type = ${x.type}` : db``}
     order by l.created_at desc
     limit ${limit}`;
 }

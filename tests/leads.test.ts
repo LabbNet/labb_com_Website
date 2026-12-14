@@ -264,16 +264,103 @@ describe("searchLeads", () => {
   });
 });
 
-describe("findLeads (web list) is unchanged", () => {
-  it("ignores from/to/type keys in the web filter object", async () => {
-    await makeLead({ type: "quick-test", created_at: new Date("2020-01-01T00:00:00Z") });
+describe("findLeads (web list)", () => {
+  // Main's findLeads now filters by f.type (the web list's form-type filter), so `type` changed from
+  // "ignored" to "filters". from/to are still MCP-only (LeadRange) and ignored in the web filter object.
+  it("ignores from/to keys in the web filter object; type filters, as main's web list does", async () => {
+    const old = await makeLead({ type: "quick-test", created_at: new Date("2020-01-01T00:00:00Z") });
     await makeLead({ type: "contact" });
-    const f = { from: "2026-01-01", to: "2026-01-02", type: "quick-test" } as Record<string, string>;
-    expect(await findLeads(f)).toHaveLength(2);
+    expect(await findLeads({ from: "2026-01-01", to: "2026-01-02" } as Record<string, string>)).toHaveLength(2);
+    expect((await findLeads({ type: "quick-test" })).map((l) => l.id)).toEqual([old.id]);
+  });
+});
+
+describe("searchLeads follows the web list (main's findLeads)", () => {
+  it("hides not-qualified leads and existing clients by default; status and client bring them back", async () => {
+    const open = await makeLead({ company: "Open Co" });
+    const nq = await makeLead({ company: "Nope Co", status: "not-qualified" });
+    const cl = await makeLead({ company: "Client Co", status: "existing-client" });
+    await sql()`update leads set existing_client = true where id = ${cl.id}`;
+    const ids = async (s: Parameters<typeof searchLeads>[0]) => (await searchLeads(s)).map((l) => l.id).sort();
+    expect(await ids({})).toEqual([open.id]);
+    expect(await ids({ status: "not-qualified" })).toEqual([nq.id]);
+    expect(await ids({ client: "yes" })).toEqual([cl.id]);
+    expect(await ids({ status: "existing-client" })).toEqual([cl.id]);
+    expect(await ids({ client: "all" })).toEqual([open.id, cl.id].sort());
+    await expect(searchLeads({ client: "maybe" })).rejects.toThrow("client must be");
+  });
+
+  it("text search also matches an additional contact's name or email", async () => {
+    const a = await makeLead({ company: "Alpha" });
+    await makeLead({ company: "Beta" });
+    await sql()`insert into lead_contacts (lead_id, first_name, last_name, email) values (${a.id}, 'Quinn', 'Rivers', 'quinn@alpha.example.test')`;
+    expect((await searchLeads({ q: "quinn rivers" })).map((l) => l.id)).toEqual([a.id]);
+    expect((await searchLeads({ q: "quinn@alpha" })).map((l) => l.id)).toEqual([a.id]);
+  });
+
+  it("refuses a type findLeads would silently ignore", async () => {
+    await expect(searchLeads({ type: "x1" })).rejects.toThrow("type must be");
+    await expect(searchLeads({ type: "a" })).rejects.toThrow("type must be");
+  });
+});
+
+describe("setLeadStatus: existing client (main's behavior)", () => {
+  it("sets existing_client, tags every other lead with the email, marks the CRM person a customer; one audit row", async () => {
+    const { admin } = await setup();
+    const lead = await makeLead({ email: "Kim@Client.example.test", status: "contacted" });
+    const twin = await makeLead({ email: "kim@client.example.test", status: "new" });
+    const other = await makeLead({ email: "someone@else.example.test" });
+    const r = await setLeadStatus(claude(admin), lead.id, "existing-client");
+    expect(r).toEqual({ ok: true, message: "Status set to Existing client." });
+    expect(await leadRow(lead.id)).toMatchObject({ status: "existing-client", existing_client: true });
+    expect(await leadRow(twin.id)).toMatchObject({ status: "existing-client", existing_client: true });
+    expect(await leadRow(other.id)).toMatchObject({ existing_client: false });
+    expect(await events(twin.id)).toEqual([
+      { event: "existing-client", detail: `Tagged as an existing client along with lead #${lead.id} (same email)`, actor_id: admin.id, actor_name: "Ann Admin (via Claude)" },
+    ]);
+    expect((await events(lead.id)).map((e) => [e.event, e.detail])).toEqual([["status", "Contacted to Existing client"]]);
+    const [p] = await sql()<{ stage: string }[]>`select stage from crm_people where key = 'kim@client.example.test'`;
+    expect(p.stage).toBe("customer");
+    expect((await audits()).map((a) => [a.entity_id, a.action, a.detail])).toEqual([
+      [lead.id, "status", `Contacted to Existing client; also tagged lead #${twin.id} (same email)`],
+    ]);
+  });
+
+  it("moving off existing-client clears existing_client on that lead only", async () => {
+    const { admin } = await setup();
+    const lead = await makeLead({ status: "existing-client" });
+    await sql()`update leads set existing_client = true where id = ${lead.id}`;
+    await setLeadStatus(web(admin), lead.id, "won");
+    expect(await leadRow(lead.id)).toMatchObject({ status: "won", existing_client: false });
+  });
+});
+
+describe("pass and return clear the acceptance (main's behavior)", () => {
+  it("pass clears accepted_at, accepted_by and meeting_host; return clears accepted_at and accepted_by", async () => {
+    const { admin, lead } = await setup();
+    const p = await partner();
+    await sql()`update leads set accepted_at = now(), accepted_by = ${admin.id}, meeting_host = ${admin.id} where id = ${lead.id}`;
+    expect((await passLead(claude(admin), lead.id, p.id)).ok).toBe(true);
+    expect(await leadRow(lead.id)).toMatchObject({ owner: "partner", accepted_at: null, accepted_by: null, meeting_host: null });
+    await sql()`update leads set accepted_at = now(), accepted_by = ${admin.id}, meeting_host = ${admin.id} where id = ${lead.id}`;
+    expect((await returnLead(claude(admin), lead.id)).ok).toBe(true);
+    // Return leaves meeting_host alone, as main does.
+    expect(await leadRow(lead.id)).toMatchObject({ owner: "labb", accepted_at: null, accepted_by: null, meeting_host: admin.id });
   });
 });
 
 describe("getLead", () => {
+  it("includes the lead's additional contacts (lead_contacts), oldest first, without lead_id or who added them", async () => {
+    const { admin, lead } = await setup();
+    await sql()`insert into lead_contacts (lead_id, first_name, last_name, title, email, phone, added_by_name, created_at)
+      values (${lead.id}, 'Ola', 'One', 'Ops', 'ola@acme.example.test', '555-0101', 'Ann Admin', now() - interval '1 hour'),
+             (${lead.id}, 'Tia', 'Two', null, null, null, 'Ann Admin', now())`;
+    void admin;
+    const g = await getLead(lead.id);
+    expect(g!.contacts.map((c) => [c.first_name, c.email])).toEqual([["Ola", "ola@acme.example.test"], ["Tia", null]]);
+    expect(Object.keys(g!.contacts[0]).sort()).toEqual(["created_at", "email", "first_name", "id", "last_name", "phone", "title"]);
+  });
+
   it("returns the lead, its events and quotes, without secrets; null when missing", async () => {
     const { admin, lead } = await setup();
     await sql()`update leads set data = ${sql().json({ ip: "198.51.100.7", signer: "Jane Doe" })} where id = ${lead.id}`;

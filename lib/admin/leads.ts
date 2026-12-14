@@ -1,7 +1,9 @@
 import "server-only";
 import { sql } from "@/lib/db";
-import { findLeads, type LeadFilters } from "@/lib/leadQuery";
-import { emailPartner, leadName, logLeadEvent, type LeadRow } from "@/lib/leads";
+import { findLeads, type LeadFilters, type LeadRange } from "@/lib/leadQuery";
+import { upsertPerson } from "@/lib/crm";
+import { contactsFor, type LeadContact } from "@/lib/leadContacts";
+import { emailPartner, leadName, logLeadEvent, tagOtherLeads, type LeadRow } from "@/lib/leads";
 import { mailProviders } from "@/lib/mail";
 import { quotesFor, type Quote } from "@/lib/quotes";
 import { LEAD_STATUSES, isSegment, isStatus, segmentLabel, statusLabel } from "@/lib/segments";
@@ -36,7 +38,10 @@ function publicLead(row: LeadRow): PublicLead {
   return { ...rest, data };
 }
 
-export type LeadSearch = LeadFilters & { from?: string; to?: string; type?: string; limit?: number };
+export type LeadSearch = LeadFilters & { from?: string; to?: string; limit?: number };
+
+/** Form types as lib/leadQuery findLeads accepts them; anything else would be silently ignored there. */
+const LEAD_TYPE = /^[a-z-]{2,40}$/;
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?$/;
 
@@ -80,39 +85,50 @@ export function clampLimit(n: unknown, def = 50, max = 200): number {
   return Math.min(max, Math.max(1, v));
 }
 
-/** Lead search for Claude: the web list's filters plus a created_at range and form type. At most 200 rows. */
+/**
+ * Lead search for Claude: the web list's filters (findLeads, so not-qualified leads and existing clients
+ * are left out unless asked for, and the text search also matches additional contacts) plus a
+ * created_at range. At most 200 rows.
+ */
 export async function searchLeads(s: LeadSearch): Promise<PublicLead[]> {
-  const { from, to, type, limit, ...filters } = s;
-  const x: { from?: Date; until?: Date; type?: string } = {};
+  const { from, to, limit, ...filters } = s;
+  const x: LeadRange = {};
   if (from) x.from = parseDate("from", from).at;
   if (to) {
     const t = parseDate("to", to);
     // Inclusive end: the whole day for a date, the exact instant (to the millisecond) for a date-time.
     x.until = new Date(t.at.getTime() + (t.dateOnly ? 86_400_000 : 1));
   }
-  if (type) {
-    if (!/^[a-z0-9-]{1,40}$/.test(type)) throw new Error("type must be a lead form type such as contact or quick-test.");
-    x.type = type;
-  }
+  if (filters.type && !LEAD_TYPE.test(filters.type)) throw new Error("type must be a lead form type such as contact or quick-test.");
+  if (filters.client && !["no", "yes", "all"].includes(filters.client)) throw new Error("client must be no, yes or all.");
   const rows = await findLeads(filters, clampLimit(limit), x);
   return rows.map(publicLead);
 }
 
 export type LeadEventView = { event: string; detail: string | null; actor_name: string; created_at: Date };
 
-export async function getLead(id: string): Promise<{ lead: PublicLead; events: LeadEventView[]; quotes: Quote[] } | null> {
+/** An additional contact on a lead (lead_contacts), as the lead page lists them. Public text, like the lead's own. */
+export type LeadContactView = Pick<LeadContact, "id" | "first_name" | "last_name" | "title" | "email" | "phone" | "created_at">;
+
+export async function getLead(id: string): Promise<{ lead: PublicLead; contacts: LeadContactView[]; events: LeadEventView[]; quotes: Quote[] } | null> {
   if (!isLeadId(id)) return null;
   const db = sql();
   const [lead] = await db<LeadRow[]>`
     select l.*, m.name as partner_name, m.clinic as partner_clinic from leads l left join members m on m.id = l.partner_id where l.id = ${id}`;
   if (!lead) return null;
-  const [events, quotes] = await Promise.all([
+  const [contacts, events, quotes] = await Promise.all([
+    contactsFor([id]),
     db<LeadEventView[]>`
       select event, detail, coalesce(actor_name, 'System') as actor_name, created_at
       from lead_events where lead_id = ${id} order by created_at desc, id desc`,
     quotesFor({ leadIds: [id] }),
   ]);
-  return { lead: publicLead(lead), events: [...events], quotes };
+  return {
+    lead: publicLead(lead),
+    contacts: contacts.map(({ id, first_name, last_name, title, email, phone, created_at }) => ({ id, first_name, last_name, title, email, phone, created_at })),
+    events: [...events],
+    quotes,
+  };
 }
 
 // ---- Writes ----
@@ -120,23 +136,35 @@ export async function getLead(id: string): Promise<{ lead: PublicLead; events: L
 type Bad = { ok: false; error: string };
 const bad = (error: string): Bad => ({ ok: false, error });
 
-type Locked = Pick<LeadRow, "id" | "status" | "segment" | "owner" | "archived">;
+type Locked = Pick<LeadRow, "id" | "email" | "status" | "segment" | "owner" | "archived">;
 const lockLead = async (tx: Db, id: string) =>
-  (await tx<Locked[]>`select id, status, segment, owner, archived from leads where id = ${id} for update`)[0];
+  (await tx<Locked[]>`select id, email, status, segment, owner, archived from leads where id = ${id} for update`)[0];
 
+/**
+ * Set a lead's status, as the web lead page does. existing_client follows the status. Moving to
+ * "existing-client" also tags every other lead with the same email (each logged on its own history)
+ * and marks the CRM person a customer.
+ */
 export async function setLeadStatus(ctx: AdminCtx, id: string, status: string): Promise<Result> {
   if (!isLeadId(id)) return fail(LEAD_NOT_FOUND);
   if (!isStatus(status)) return fail(`Choose a status: ${LEAD_STATUSES.map((s) => s.value).join(", ")}.`);
-  return begin(async (tx) => {
+  const client = status === "existing-client";
+  const r = await begin<Result<{ email: string }>>(async (tx) => {
     const lead = await lockLead(tx, id);
     if (!lead) return fail(LEAD_NOT_FOUND);
     if (lead.status === status) return ok(`Status is already ${statusLabel(status)}.`);
     const detail = `${statusLabel(lead.status)} to ${statusLabel(status)}`;
-    await tx`update leads set status = ${status}, updated_at = now() where id = ${id}`;
+    await tx`update leads set status = ${status}, existing_client = ${client}, updated_at = now() where id = ${id}`;
+    const tagged = client ? await tagOtherLeads({ id, email: lead.email }, leadActor(ctx), tx) : [];
     await logLeadEvent(id, "status", detail, leadActor(ctx), tx);
-    await audit(ctx, "lead", id, "status", detail, tx);
-    return ok(`Status set to ${statusLabel(status)}.`);
+    const also = tagged.length ? `; also tagged lead${tagged.length === 1 ? "" : "s"} ${tagged.map((t) => `#${t}`).join(", ")} (same email)` : "";
+    await audit(ctx, "lead", id, "status", detail + also, tx);
+    return ok(`Status set to ${statusLabel(status)}.`, { email: lead.email });
   });
+  if (!r.ok) return r;
+  // After the commit, as the web route always has (upsertPerson uses its own connection).
+  if (client && r.data) await upsertPerson(r.data.email.toLowerCase(), { stage: "customer" });
+  return ok(r.message);
 }
 
 export async function addLeadNote(ctx: AdminCtx, id: string, note: string): Promise<Result> {
@@ -219,7 +247,8 @@ export async function passLead(
       : await tx<Partner[]>`
           select id, name, email, clinic from members where id = ${partnerId} and role = 'member' and status <> 'disabled'`;
     if (!partner) return bad(NO_PARTNER);
-    await tx`update leads set owner = 'partner', partner_id = ${partner.id}, passed_at = now(), passed_by = ${ctx.actor.id}, updated_at = now() where id = ${id}`;
+    await tx`update leads set owner = 'partner', partner_id = ${partner.id}, passed_at = now(), passed_by = ${ctx.actor.id},
+      accepted_at = null, accepted_by = null, meeting_host = null, updated_at = now() where id = ${id}`;
     const label = partnerLabel(partner);
     await logLeadEvent(id, "passed", label, actor, tx);
     await audit(ctx, "lead", id, "passed", label, tx);
@@ -261,7 +290,7 @@ export async function returnLead(
       if (!opts.partnerId || lead.partner_id !== opts.partnerId) return fail(notThatPartner(id, label));
     }
     if (lead.owner !== "partner") return ok("Lead is already with Labb.");
-    await tx`update leads set owner = 'labb', partner_id = null, updated_at = now() where id = ${id}`;
+    await tx`update leads set owner = 'labb', partner_id = null, accepted_at = null, accepted_by = null, updated_at = now() where id = ${id}`;
     await logLeadEvent(id, "returned", null, leadActor(ctx), tx);
     await audit(ctx, "lead", id, "returned", label ? `From ${label}` : null, tx);
     return ok("Lead passed back to Labb.");

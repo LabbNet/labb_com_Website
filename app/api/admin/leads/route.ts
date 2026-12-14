@@ -8,11 +8,16 @@ import { linkToken, tagLinks } from "@/lib/visitors";
 import { emailBookingInvite, emailCancelled, etToUtc, finishMeeting, isKind, isPlatform, newToken, noShowReschedule, scheduleSalesMeeting, testLead, testToken, type Platform } from "@/lib/meetings";
 import { upsertPerson } from "@/lib/crm";
 import { outlookConflicts } from "@/lib/calsync";
-import { emailPartner, logLeadEvent, mergeLeads, type LeadRow } from "@/lib/leads";
-import { isSegment, isStatus, segmentLabel, statusLabel } from "@/lib/segments";
+import { logLeadEvent, mergeLeads, tagOtherLeads, type LeadRow } from "@/lib/leads";
+import { isSegment, isStatus } from "@/lib/segments";
+import { webCtx, type Result } from "@/lib/admin/context";
+import { LEAD_NOT_FOUND, addLeadNote, passLead, returnLead, setLeadArchived, setLeadSegment, setLeadStatus } from "@/lib/admin/leads";
 import { sequenceName, startSequence, stopSequence } from "@/lib/sequences";
 
 // Admin actions on a lead. Nothing here deletes a lead: every change is logged in lead_events.
+// Status, note, segment, pass, return and archive live in lib/admin/leads.ts (shared with the MCP tools);
+// this route keeps the form parsing, the web's quiet no-ops (unchanged or empty input sets no flash),
+// and the actions Claude has no tool for.
 export async function POST(req: Request) {
   const admin = await currentMember();
   if (!admin || admin.role !== "admin") return go(req, "/login?next=/admin/leads");
@@ -28,18 +33,17 @@ export async function POST(req: Request) {
   if (!lead) return go(req, "/admin/leads");
   const actor = { id: admin.id, name: admin.name };
   const flash = (m: string, k: "ok" | "error" = "ok") => setFlash(m, k, undefined, "/admin");
+  // A shared-service result as a flash. A lead that vanished mid-request goes back to the list.
+  const ctx = await webCtx(admin);
+  const show = async (r: Result<unknown>, kind: "ok" | "error" = "ok") => {
+    if (!r.ok && r.error === LEAD_NOT_FOUND) return false;
+    await flash(r.ok ? r.message : r.error, r.ok ? kind : "error");
+    return true;
+  };
 
   if (action === "status") {
     const status = field(fd, "status", 20);
-    if (isStatus(status) && status !== lead.status) {
-      await db`update leads set status = ${status}, existing_client = ${status === "existing-client"}, updated_at = now() where id = ${id}`;
-      if (status === "existing-client") {
-        await upsertPerson(lead.email.toLowerCase(), { stage: "customer" });
-        await tagOtherLeads(lead, actor);
-      }
-      await logLeadEvent(id, "status", `${statusLabel(lead.status)} to ${statusLabel(status)}`, actor);
-      await flash(`Status set to ${statusLabel(status)}.`);
-    }
+    if (isStatus(status) && status !== lead.status && !(await show(await setLeadStatus(ctx, id, status)))) return go(req, "/admin/leads");
   } else if (action === "contact") {
     const company = field(fd, "company", 160), first = field(fd, "first_name", 80), last = field(fd, "last_name", 80);
     const phone = field(fd, "phone", 40), city = field(fd, "city", 80), state = field(fd, "state", 80);
@@ -63,38 +67,16 @@ export async function POST(req: Request) {
     else await flash(action === "contact-add" ? "Contact added." : action === "contact-edit" ? "Contact saved." : action === "contact-remove" ? "Contact removed." : `Primary contact changed. Quotes, emails and meeting invites now go to ${(r as { email?: string }).email}.`);
   } else if (action === "note") {
     const note = field(fd, "note", 4000);
-    if (note) {
-      await logLeadEvent(id, "note", note, actor);
-      await db`update leads set updated_at = now() where id = ${id}`;
-      await flash("Note saved.");
-    }
+    if (note && !(await show(await addLeadNote(ctx, id, note)))) return go(req, "/admin/leads");
   } else if (action === "segment") {
     const segment = field(fd, "segment", 40);
-    if (isSegment(segment) && segment !== lead.segment) {
-      await db`update leads set segment = ${segment}, updated_at = now() where id = ${id}`;
-      await logLeadEvent(id, "segment", `${segmentLabel(lead.segment)} to ${segmentLabel(segment)}`, actor);
-      await flash(`Segment changed to ${segmentLabel(segment)}.`);
-    }
+    if (isSegment(segment) && segment !== lead.segment && !(await show(await setLeadSegment(ctx, id, segment)))) return go(req, "/admin/leads");
   } else if (action === "pass") {
-    const partnerId = field(fd, "partner", 40);
-    const [partner] = await db<{ id: string; name: string; email: string; clinic: string | null }[]>`
-      select id, name, email, clinic from members where id = ${partnerId} and role = 'member' and status <> 'disabled'`;
-    if (!partner) {
-      await flash("Choose an active CPP member.", "error");
-      return go(req, back);
-    }
-    await db`update leads set owner = 'partner', partner_id = ${partner.id}, passed_at = now(), passed_by = ${admin.id}, accepted_at = null, accepted_by = null, meeting_host = null, updated_at = now() where id = ${id}`;
-    const label = partner.clinic ? `${partner.clinic} (${partner.name})` : partner.name;
-    await logLeadEvent(id, "passed", label, actor);
-    const sent = await emailPartner(partner, lead);
-    await logLeadEvent(id, "partner_emailed", sent ? `Emailed ${partner.email}` : `Email not sent to ${partner.email} (email not configured)`, actor);
-    await flash(sent ? `Lead passed to ${label} and they were emailed.` : `Lead passed to ${label}. Email isn't set up, so let them know it's in their CPP login.`, sent ? "ok" : "error");
+    const p = await passLead(ctx, id, field(fd, "partner", 40));
+    // A pass that worked but couldn't email the partner is flashed as an error, so the admin tells them.
+    if (!(await show(p, p.ok && !p.data?.emailed ? "error" : "ok"))) return go(req, "/admin/leads");
   } else if (action === "return") {
-    if (lead.owner === "partner") {
-      await db`update leads set owner = 'labb', partner_id = null, accepted_at = null, accepted_by = null, updated_at = now() where id = ${id}`;
-      await logLeadEvent(id, "returned", null, actor);
-      await flash("Lead passed back to Labb.");
-    }
+    if (lead.owner === "partner" && !(await show(await returnLead(ctx, id)))) return go(req, "/admin/leads");
   } else if (action === "sequence") {
     const seq = field(fd, "sequence", 80);
     const r = await startSequence(seq, lead, admin, false);
@@ -249,17 +231,7 @@ export async function POST(req: Request) {
       await flash(e instanceof Error ? e.message : "The merge didn't go through.", "error");
     }
   } else if (action === "archive" || action === "unarchive") {
-    const archived = action === "archive";
-    await db`update leads set archived = ${archived}, updated_at = now() where id = ${id}`;
-    await logLeadEvent(id, action === "archive" ? "archived" : "unarchived", null, actor);
-    await flash(archived ? "Lead archived. It stays in the database and can be restored." : "Lead restored.");
+    if (!(await show(await setLeadArchived(ctx, id, action === "archive")))) return go(req, "/admin/leads");
   }
   return go(req, back);
-}
-
-// Tagging someone as an existing client tags every lead with their email, so none stay on the Leads page.
-async function tagOtherLeads(lead: { id: string; email: string }, actor: { id: string; name: string }) {
-  const rows = await sql()<{ id: string }[]>`update leads set existing_client = true, status = 'existing-client', updated_at = now()
-    where lower(email) = ${lead.email.toLowerCase()} and id <> ${lead.id} and not existing_client returning id`;
-  for (const r of rows) await logLeadEvent(r.id, "existing-client", `Tagged as an existing client along with lead #${lead.id} (same email)`, actor);
 }

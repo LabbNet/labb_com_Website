@@ -115,6 +115,18 @@ export async function logLeadEvent(leadId: string | number, event: string, detai
     values (${leadId}, ${actor?.id ?? null}, ${actor?.name ?? "Website"}, ${event}, ${detail ?? null})`;
 }
 
+/**
+ * Tagging someone as an existing client tags every lead with their email, so none stay on the Leads page.
+ * Shared by the web lead route ("client" action) and lib/admin/leads setLeadStatus. Returns the ids tagged.
+ * Pass `db` (an open transaction) to commit the tags with the change that caused them.
+ */
+export async function tagOtherLeads(lead: { id: string; email: string }, actor: { id: string; name: string }, db = sql()): Promise<string[]> {
+  const rows = await db<{ id: string }[]>`update leads set existing_client = true, status = 'existing-client', updated_at = now()
+    where lower(email) = ${lead.email.toLowerCase()} and id <> ${lead.id} and not existing_client returning id`;
+  for (const r of rows) await logLeadEvent(r.id, "existing-client", `Tagged as an existing client along with lead #${lead.id} (same email)`, actor, db);
+  return rows.map((r) => String(r.id));
+}
+
 // ---- Rendering ----
 // Extra structured answers from specialized forms (for example Quick Test). Only known keys are kept.
 export const DETAIL_KEYS = ["contactRequest", "topic", "backgroundScreening", "currentProgram", "improve", "costPerTest", "testingLocation", "fulfillment", "shipping", "clinicZip", "clinicName", "testType", "observation", "reason", "panel", "reportTo", "reportEmail", "address1", "address2", "city", "state", "zip", "deliverBy", "drugs", "kit", "screenFee", "shippingFee", "proctoringFee", "total", "recommended", "features", "locations", "source"] as const;

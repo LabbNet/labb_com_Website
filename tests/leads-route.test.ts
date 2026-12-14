@@ -242,6 +242,52 @@ describe("POST /api/admin/leads (web behavior)", () => {
     expect(await events(lead.id)).toEqual([]);
   });
 
+  it("status existing-client (main): sets existing_client, tags same-email leads, CRM customer; the next status clears it", async () => {
+    const { admin, lead } = await setup();
+    const twin = await makeLead({ email: lead.email.toUpperCase(), status: "new" });
+    await post({ id: lead.id, action: "status", status: "existing-client" });
+    expect(flash()).toMatchObject({ msg: "Status set to Existing client.", kind: "ok" });
+    expect(await leadRow(lead.id)).toMatchObject({ status: "existing-client", existing_client: true });
+    expect(await leadRow(twin.id)).toMatchObject({ status: "existing-client", existing_client: true });
+    expect(await events(twin.id)).toEqual([
+      { event: "existing-client", detail: `Tagged as an existing client along with lead #${lead.id} (same email)`, actor_id: admin.id, actor_name: "Ann Admin" },
+    ]);
+    const [p] = await sql()<{ stage: string }[]>`select stage from crm_people where key = ${lead.email.toLowerCase()}`;
+    expect(p.stage).toBe("customer");
+    await post({ id: lead.id, action: "status", status: "contacted" });
+    expect(await leadRow(lead.id)).toMatchObject({ status: "contacted", existing_client: false });
+  });
+
+  it("pass clears accepted_at, accepted_by and meeting_host; return clears accepted_at and accepted_by (main)", async () => {
+    const { admin, lead } = await setup();
+    const partner = await makeMember();
+    await sql()`update leads set accepted_at = now(), accepted_by = ${admin.id}, meeting_host = ${admin.id} where id = ${lead.id}`;
+    await post({ id: lead.id, action: "pass", partner: partner.id });
+    expect(await leadRow(lead.id)).toMatchObject({ owner: "partner", accepted_at: null, accepted_by: null, meeting_host: null });
+    await sql()`update leads set accepted_at = now(), accepted_by = ${admin.id}, meeting_host = ${admin.id} where id = ${lead.id}`;
+    await post({ id: lead.id, action: "return" });
+    expect(await leadRow(lead.id)).toMatchObject({ owner: "labb", accepted_at: null, accepted_by: null, meeting_host: admin.id });
+  });
+
+  it("back: an /admin/ path is the redirect; anything else falls back to the lead (main)", async () => {
+    const { lead } = await setup();
+    expect(await post({ id: lead.id, action: "note", note: "hi", back: "/admin/leads?status=open" })).toBe("/admin/leads?status=open");
+    expect(await post({ id: lead.id, action: "note", note: "hi", back: "https://evil.example/x" })).toBe(`/admin/leads/${lead.id}`);
+  });
+
+  it("a repeated action field uses the last one (main's getAll parsing)", async () => {
+    const { lead } = await setup();
+    const res = await POST(
+      new Request(`${SITE}/api/admin/leads`, {
+        method: "POST",
+        headers: { host: "labb.test", "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "10.1.2.3" },
+        body: `id=${lead.id}&action=archive&action=status&status=won`,
+      }),
+    );
+    expect(res.status).toBe(303);
+    expect(await leadRow(lead.id)).toMatchObject({ status: "won", archived: false });
+  });
+
   it("each web write adds one channel 'web' audit row; no-ops add none", async () => {
     const { admin, lead } = await setup();
     const partner = await makeMember({ name: "Pat Lee" });
