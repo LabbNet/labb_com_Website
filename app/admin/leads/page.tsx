@@ -51,7 +51,10 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
           <Flash flash={flash} />
           <div className="leads-top">
             {review > 0 ? <Link href="/admin/leads/duplicates" className="dup-alert"><strong>{review}</strong> possible {review === 1 ? "duplicate" : "duplicates"} to review</Link> : <Link href="/admin/leads/duplicates" className="fine">Possible duplicates</Link>}
-            <Link href="/admin/leads/new" className="btn btn-outline btn-sm">+ Add a lead</Link>
+            <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link href="/admin/leads/board" className="btn btn-outline btn-sm">Swim lanes</Link>
+              <Link href="/admin/leads/new" className="btn btn-outline btn-sm">+ Add a lead</Link>
+            </span>
           </div>
           <div className="stats" style={{ marginBottom: 22 }}>
             <div><strong>{total}</strong><span>Open leads</span></div>
