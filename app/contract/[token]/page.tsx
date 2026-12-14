@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Sign your CPP agreement", robots: { 
 export const dynamic = "force-dynamic";
 
 const ERRORS: Record<string, string> = {
-  missing: "Enter your full name, the business name and the state of incorporation.",
+  missing: "Enter the business name, the state of incorporation, the notice contact and address, and your full name.",
   consent: "Check both boxes to sign.",
   signature: "Type your full name in the signature box exactly as you entered it above.",
   session: "Your session expired. Please try again.",
@@ -59,8 +59,13 @@ export default async function SignContract({ params, searchParams }: { params: P
             <input id="s-company" name="company" defaultValue={r.legal_name || r.clinic || ""} required maxLength={200} autoComplete="organization" />
           </div>
           <div className="field">
-            <label htmlFor="s-state">State of incorporation</label>
+            <label htmlFor="s-state">State of incorporation or organization</label>
             <input id="s-state" name="state" placeholder="For example: Virginia" required maxLength={60} autoComplete="address-level1" />
+          </div>
+          <div className="field full">
+            <label htmlFor="s-addr">Contact and address for legal notices (Section 10(j))</label>
+            <textarea id="s-addr" name="address" required rows={3} maxLength={400} placeholder={"Jane Smith, Owner\n123 Main St, Suite 100\nRichmond, VA 23219"} autoComplete="street-address" />
+            <span className="fine" style={{ textAlign: "left", display: "block" }}>The person and mailing address Labb sends formal notices to. Up to four lines.</span>
           </div>
           <div className="field">
             <label htmlFor="s-name">Your full name</label>

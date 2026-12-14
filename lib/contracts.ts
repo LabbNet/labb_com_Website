@@ -65,13 +65,13 @@ export async function sendContract(memberId: string, adminId: string) {
   return ok ? { ok: true, to: m.email } : { error: "The signing link was created, but the email didn't send. Check the mail settings." };
 }
 
-type Field = { key: string; page: number; x: number; y: number; w: number; size: number };
+type Field = { key: string; page: number; x: number; y: number; w: number; size: number; capDy?: number; lineGap?: number };
 
 export type SignRequest = {
   id: string; status: string; expires_at: Date; signed_at: Date | null; sent_to: string; template_id: string;
   title: string; version: string; tsha: string; fields: Field[] | null; member_id: string; name: string; clinic: string | null;
   legal_name: string | null; member_contract_id: string | null;
-  signer_name: string | null; signer_title: string | null; signer_company: string | null; signer_state: string | null;
+  signer_name: string | null; signer_title: string | null; signer_company: string | null; signer_state: string | null; signer_address: string | null;
   signer_ip: string | null; signer_agent: string | null;
   labb_signer_name: string | null; labb_signer_title: string | null; labb_signed_at: Date | null; labb_ip: string | null;
 };
@@ -79,7 +79,7 @@ export type SignRequest = {
 const REQUEST_SQL = (where: ReturnType<ReturnType<typeof sql>>) => sql()<SignRequest[]>`
   select r.id, r.status, r.expires_at, r.signed_at, r.sent_to, r.template_id, t.title, t.version, t.sha256 as tsha, t.fields,
     m.id as member_id, m.name, m.clinic, m.legal_name, r.member_contract_id,
-    r.signer_name, r.signer_title, r.signer_company, r.signer_state, r.signer_ip, r.signer_agent,
+    r.signer_name, r.signer_title, r.signer_company, r.signer_state, r.signer_address, r.signer_ip, r.signer_agent,
     r.labb_signer_name, r.labb_signer_title, r.labb_signed_at, r.labb_ip
   from contract_requests r join contract_templates t on t.id = r.template_id join members m on m.id = r.member_id
   where ${where}`;
@@ -107,7 +107,7 @@ export async function templatePdf(id: string) {
   return t ?? null;
 }
 
-type Partner = { name: string; title: string; company: string; state: string; ip: string; agent: string; at: Date };
+type Partner = { name: string; title: string; company: string; state: string; address?: string; ip: string; agent: string; at: Date };
 type Labb = { name: string; title: string; ip: string; at: Date };
 
 const longDate = (d: Date) => d.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric" });
@@ -126,7 +126,7 @@ export async function signContract(r: SignRequest, s: Omit<Partner, "at">) {
 
   // Claim the request first so a double submit can't sign twice.
   const claimed = await db`update contract_requests set status = 'signed', signed_at = ${partner.at}, signer_name = ${s.name},
-      signer_title = ${s.title}, signer_company = ${s.company}, signer_state = ${s.state}, signer_ip = ${s.ip}, signer_agent = ${s.agent},
+      signer_title = ${s.title}, signer_company = ${s.company}, signer_state = ${s.state}, signer_address = ${s.address || null}, signer_ip = ${s.ip}, signer_agent = ${s.agent},
       signed_sha256 = ${signedHash}
     where id = ${r.id} and status in ('sent', 'viewed') and expires_at > now() returning id`;
   if (!claimed.length) return { error: "This link has already been used or has expired." };
@@ -165,7 +165,7 @@ export async function countersign(requestId: string, admin: { id: string; name: 
   if (r.labb_signed_at) return { error: "Labb already countersigned this agreement." };
   const original = await originalPdf(r);
   const partner: Partner = {
-    name: r.signer_name, title: r.signer_title || "", company: r.signer_company || r.legal_name || r.name, state: r.signer_state || "",
+    name: r.signer_name, title: r.signer_title || "", company: r.signer_company || r.legal_name || r.name, state: r.signer_state || "", address: r.signer_address || "",
     ip: r.signer_ip || "", agent: r.signer_agent || "", at: r.signed_at,
   };
   const labb: Labb = { name: admin.name, title, ip, at: new Date() };
@@ -241,11 +241,19 @@ async function buildPdf(original: Uint8Array, r: SignRequest, p: Partner, labb: 
   };
   const sign = (key: string, name: string, caption: string) => {
     const at = put(key, name, { f: script, scale: 1.75 });
-    if (at) at.page.drawText(caption.slice(0, 80), { x: at.fl.x, y: at.fl.y - 13, size: 7.5, font, color: ink });
+    if (at) at.page.drawText(caption.slice(0, 80), { x: at.fl.x, y: at.fl.y + (at.fl.capDy ?? -13), size: 7.5, font, color: ink });
   };
 
   put("partner_name", p.company);
   put("partner_state", p.state);
+  // Notice address: one line per row, under the notices clause.
+  const addr = r.fields?.find((x) => x.key === "partner_address");
+  if (addr && p.address && pages[addr.page]) {
+    p.address.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 4).forEach((l, i) => {
+      const size = fit(l, font, addr.size, addr.w);
+      pages[addr.page].drawText(l, { x: addr.x, y: addr.y - i * (addr.lineGap ?? 12), size, font, color: blue });
+    });
+  }
   sign("partner_sig", p.name, [p.name, p.title].filter(Boolean).join(", "));
   put("partner_date", longDate(p.at));
   if (labb) {
@@ -289,6 +297,7 @@ async function buildPdf(original: Uint8Array, r: SignRequest, p: Partner, labb: 
   const rows: [string, string][] = [
     ["Reference", `CPP-${r.id}`],
     ["Signing link sent to", r.sent_to],
+    ...(p.address ? ([["Partner notice address", p.address.replace(/\s*\r?\n\s*/g, ", ").slice(0, 160)]] as [string, string][]) : []),
     ["Partner IP address", p.ip],
     ["Partner device", p.agent.slice(0, 110)],
     ["Electronic consent", "Partner agreed to use electronic records and signatures (ESIGN Act, UETA)"],

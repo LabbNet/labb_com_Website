@@ -57,6 +57,26 @@ export async function POST(req: Request) {
     await setFlash(`${title} version ${version} is now the agreement sent for signature.`, "ok", undefined, "/admin");
     return go(req, backT);
   }
+  // Email the agreement to every active CPP member with no agreement on file and no open signing link.
+  if (action === "send-missing") {
+    const flashL = (msg: string, k: "ok" | "error" = "ok") => setFlash(msg, k, undefined, "/admin");
+    if (field(fd, "confirm", 5) !== "yes") { await flashL("Check the box to confirm the send.", "error"); return go(req, "/admin/members"); }
+    const targets = await db<{ id: string; email: string }[]>`
+      select m.id, m.email from members m
+      where role = 'member' and cpp_status not in ('prospect', 'terminated') and status <> 'disabled'
+        and not exists (select 1 from member_contracts c where c.member_id = m.id)
+        and not exists (select 1 from contract_requests r where r.member_id = m.id and r.status in ('sent', 'viewed') and r.expires_at > now())
+      order by lower(name)`;
+    let sent = 0;
+    const failed: string[] = [];
+    for (const t of targets) {
+      const r = await sendContract(t.id, admin.id);
+      if (r.error) failed.push(t.email);
+      else { sent++; await logEvent(t.id, "contract_sent", `Signing link emailed to ${r.to} (sent to all members missing an agreement)`, admin.id); }
+    }
+    await flashL(`CPP agreement sent to ${sent} ${sent === 1 ? "member" : "members"}. Links work for 30 days.${failed.length ? ` Didn't send to: ${failed.slice(0, 10).join(", ")}${failed.length > 10 ? ` and ${failed.length - 10} more` : ""}.` : ""}`, failed.length ? "error" : "ok");
+    return go(req, "/admin/members?cpp=missing");
+  }
   const [m] = await db<{ id: string; name: string; cpp_status: string; cpp_start_date: string | null; cpp_fee_status: string | null }[]>`
     select id, name, cpp_status, to_char(cpp_start_date, 'YYYY-MM-DD') as cpp_start_date, cpp_fee_status from members where id = ${id}`;
   if (!m) return go(req, "/admin/members");
@@ -155,12 +175,14 @@ export async function POST(req: Request) {
 
   if (action === "send-contract") {
     const r = await sendContract(m.id, admin.id);
-    if (r.error) await flash(r.error, "error");
+    const toList = field(fd, "from", 10) === "list";
+    const say = toList ? (msg: string, k: "ok" | "error" = "ok") => setFlash(msg, k, undefined, "/admin") : flash;
+    if (r.error) await say(r.error, "error");
     else {
       await logEvent(m.id, "contract_sent", `Signing link emailed to ${r.to}`, admin.id);
-      await flash(`Contract sent to ${r.to}. The signing link works for 30 days.`);
+      await say(`Contract sent to ${r.to}. The signing link works for 30 days.`);
     }
-    return go(req, back);
+    return go(req, toList ? "/admin/members?cpp=missing" : back);
   }
 
   if (action === "countersign") {

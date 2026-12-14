@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { currentMember, type Member } from "@/lib/auth";
 import { dbConfigured, sql } from "@/lib/db";
 import { AdminBar } from "@/components/AdminBar";
+import { activeTemplate } from "@/lib/contracts";
 
 export const metadata: Metadata = { title: "Manage CPP Members", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -19,8 +20,10 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
 
   const { q = "", show = "current", cpp = "all" } = await searchParams;
   const like = `%${q.toLowerCase().slice(0, 80)}%`;
-  const rows = await sql()<(Member & { cpp_status: string; cpp_start: string | null; contracts: number; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_billing_status: string | null })[]>`
+  const rows = await sql()<(Member & { cpp_status: string; cpp_start: string | null; contracts: number; cpp_fee_status: string | null; cpp_fee_note: string | null; cpp_billing_status: string | null; ag_sent: Date | null; ag_viewed: boolean })[]>`
     select id, username, email, name, clinic, role, status, session_version, created_at, last_login_at, cpp_status,
+      (select max(r.sent_at) from contract_requests r where r.member_id = members.id and r.status in ('sent', 'viewed') and r.expires_at > now()) as ag_sent,
+      exists (select 1 from contract_requests r where r.member_id = members.id and r.status = 'viewed' and r.expires_at > now()) as ag_viewed,
       to_char(cpp_start_date, 'Mon FMDD, YYYY') as cpp_start,
       (select count(*)::int from member_contracts c where c.member_id = members.id) as contracts,
       cpp_fee_status, cpp_fee_note, cpp_billing_status
@@ -36,6 +39,12 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
   const c = Object.fromEntries(counts.map((r) => [r.status, r.n]));
   const cppCounts = await sql()<{ cpp_status: string; n: number }[]>`select cpp_status, count(*)::int as n from members where role = 'member' group by cpp_status`;
   const cc = Object.fromEntries(cppCounts.map((r) => [r.cpp_status, r.n]));
+  const template = await activeTemplate();
+  const [{ unsent }] = await sql()<{ unsent: number }[]>`
+    select count(*)::int as unsent from members m
+    where role = 'member' and cpp_status not in ('prospect', 'terminated') and status <> 'disabled'
+      and not exists (select 1 from member_contracts c where c.member_id = m.id)
+      and not exists (select 1 from contract_requests r where r.member_id = m.id and r.status in ('sent', 'viewed') and r.expires_at > now())`;
   const [{ missing }] = await sql()<{ missing: number }[]>`
     select count(*)::int as missing from members m
     where role = 'member' and cpp_status not in ('prospect', 'terminated') and status <> 'disabled'
@@ -166,6 +175,25 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                 <Link href="/admin/members?cpp=missing" className="stat-link"><strong className={missing ? "missing-n" : undefined}>{missing}</strong><span>Missing contract</span></Link>
                 <Link href="/admin/members/stripe" className="stat-link"><strong>$</strong><span>Saved cards in Stripe</span></Link>
               </div>
+              {template && missing > 0 && (
+                <form action="/api/admin/members/cpp" method="post" className="hero-card" style={{ marginBottom: 18 }}>
+                  <input type="hidden" name="action" value="send-missing" />
+                  <h2 className="form-title" style={{ marginTop: 0 }}>CPP agreement: {missing} {missing === 1 ? "member has" : "members have"} none on file</h2>
+                  <p className="form-sub" style={{ marginBottom: 10 }}>
+                    Emails each one a signing link for the {template.title} (version {template.version}). They fill in their business name, state, notice address and title, and sign online. You countersign from their page.
+                    {unsent < missing ? ` ${missing - unsent} already ${missing - unsent === 1 ? "has" : "have"} an open link and won't be emailed again.` : ""}
+                  </p>
+                  {unsent > 0 ? (
+                    <>
+                      <label className="check"><input type="checkbox" name="confirm" value="yes" required /><span>Email the agreement to {unsent} {unsent === 1 ? "member" : "members"} now</span></label>
+                      <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+                        <button className="btn btn-primary" type="submit">Send agreement to {unsent}</button>
+                        <Link href="/admin/members?cpp=missing">See who</Link>
+                      </div>
+                    </>
+                  ) : <p className="fine" style={{ textAlign: "left", margin: 0 }}>Everyone missing an agreement already has an open signing link. <Link href="/admin/members?cpp=missing">See who</Link>, or use Send again on a row.</p>}
+                </form>
+              )}
               <details className="hero-card add-member" open={rows.length === 0}>
                 <summary className="btn btn-primary">+ Add a member</summary>
                 <p className="form-sub" style={{ marginTop: 14 }}>Creates the account and emails a setup link. CPP applications from the website go to Leads only; nobody is added here unless you add them.</p>
@@ -235,7 +263,16 @@ export default async function AdminMembers({ searchParams }: { searchParams: Pro
                             : m.contracts ? <span className="status s-active">Yes{m.contracts > 1 ? ` (${m.contracts})` : ""}</span>
                             : m.cpp_status === "prospect" ? <span className="sub">Not yet</span>
                             : m.cpp_status === "terminated" ? <span className="sub">Terminated</span>
-                            : <span className="status s-flag" title="No signed CPP agreement on file">Missing</span>}
+                            : <>
+                                <span className="status s-flag" title="No signed CPP agreement on file">Missing</span>
+                                {m.ag_sent && <span className="sub" style={{ display: "block" }}>Sent {fmt(m.ag_sent)}{m.ag_viewed ? ", opened" : ""}</span>}
+                                {template && m.status !== "disabled" && (
+                                  <form action="/api/admin/members/cpp" method="post" style={{ marginTop: 4 }}>
+                                    <input type="hidden" name="id" value={m.id} /><input type="hidden" name="action" value="send-contract" /><input type="hidden" name="from" value="list" />
+                                    <button type="submit" className="linkish">{m.ag_sent ? "Send again" : "Send agreement"}</button>
+                                  </form>
+                                )}
+                              </>}
                         </td>
                         <td>
                           {m.role !== "member" || m.cpp_status === "prospect" || m.cpp_status === "terminated" ? null
