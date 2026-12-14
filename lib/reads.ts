@@ -6,7 +6,8 @@ import { dbConfigured, sql } from "@/lib/db";
 // Reads schedule: on-call shifts for read admins, approvals, and hours for pay.
 // Roles: read admin (read_role 'reader') schedules themselves and sees their own hours; super read admin
 // (read_role 'super') also sees everyone's hours; the approver (read_approver) approves schedule requests and
-// pay card changes, and can schedule anyone directly. Labb admins can manage the read team.
+// pay card changes, and can schedule anyone directly. Super read admins also approve requests and hours and
+// manage the team, including giving Labb admins read access (dual access).
 // Hours are counted on the Eastern-time date a shift starts.
 
 export const TZ = "America/New_York";

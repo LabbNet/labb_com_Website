@@ -103,7 +103,7 @@ export default async function ReadsHours({ searchParams }: { searchParams: Promi
             <form action="/api/reads" method="post" className="rd-form">
               <input type="hidden" name="action" value="adjust" />
               <input type="hidden" name="back" value={back} />
-              {a.approver && (
+              {a.superRead && (
                 <div className="field"><label htmlFor="adj-m">Read admin</label>
                   <select id="adj-m" name="member" defaultValue={who || a.m.id}>{team.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
                 </div>
@@ -111,8 +111,8 @@ export default async function ReadsHours({ searchParams }: { searchParams: Promi
               <div className="field"><label htmlFor="adj-d">Date worked</label><input id="adj-d" type="date" name="date" required defaultValue={today} /></div>
               <div className="field"><label htmlFor="adj-h">Hours to add or remove</label><input id="adj-h" name="hours" inputMode="decimal" required placeholder="1.5 or -2" /></div>
               <div className="field"><label htmlFor="adj-r">Reason</label><input id="adj-r" name="reason" required maxLength={500} placeholder="Stayed late for a backlog" /></div>
-              <button className="btn btn-primary" type="submit">{a.approver ? "Change hours" : "Request change"}</button>
-              <p className="fine" style={{ margin: 0 }}>Use this only when paid hours should differ from the schedule. If you swapped or moved a shift, change the shift on the schedule instead. {a.approver ? "" : "Angela approves every change."}</p>
+              <button className="btn btn-primary" type="submit">{a.superRead ? "Change hours" : "Request change"}</button>
+              <p className="fine" style={{ margin: 0 }}>Use this only when paid hours should differ from the schedule. If you swapped or moved a shift, change the shift on the schedule instead. {a.superRead ? "" : "A super read admin approves every change."}</p>
             </form>
           </div>
           <div className="rd-card-list">

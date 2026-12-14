@@ -2,14 +2,21 @@ import { redirect } from "next/navigation";
 import { Flash } from "@/components/AdminBar";
 import { readFlash } from "@/lib/admin";
 import { readTeam, requireReads } from "@/lib/reads";
+import { sql } from "@/lib/db";
 
 const day = (d: Date | null) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }) : "Never");
 
-// The read team: add read admins, make someone a super read admin, send setup links.
+// The read team: add read admins, make someone a super read admin, give Labb admins read access, send setup links.
+// Super read admins, the approver and the superadmin manage it.
 export default async function ReadsTeam() {
   const a = await requireReads("/reads/team");
-  if (!a.approver && !a.superadmin) redirect("/reads");
-  const [team, flash] = await Promise.all([readTeam(), readFlash()]);
+  if (!a.superRead) redirect("/reads");
+  const [team, flash, labbAdmins] = await Promise.all([
+    readTeam(),
+    readFlash(),
+    sql()<{ id: string; name: string; email: string }[]>`
+      select id, name, email from members where role = 'admin' and status <> 'disabled' and read_role is null and not read_approver order by lower(name)`,
+  ]);
   return (
     <section className="section" style={{ paddingTop: 28 }}>
       <div className="wrap">
@@ -33,7 +40,7 @@ export default async function ReadsTeam() {
                         <select name="read_role" defaultValue={t.read_role || "reader"} aria-label={`Access for ${t.name}`}>
                           <option value="reader">Read admin</option>
                           <option value="super">Super read admin</option>
-                          <option value="none">Remove from team</option>
+                          <option value="none">{t.role === "admin" ? "Remove read access" : "Remove from team"}</option>
                         </select>
                         <button className="linkish" type="submit">Save</button>
                       </form>
@@ -54,6 +61,24 @@ export default async function ReadsTeam() {
         </div>
 
         <div className="hero-card rd-card" style={{ marginTop: 24, maxWidth: 560 }}>
+          <h2>Give a Labb admin read access</h2>
+          {labbAdmins.length ? (
+            <form action="/api/reads" method="post" className="rd-form">
+              <input type="hidden" name="action" value="team-grant" />
+              <input type="hidden" name="back" value="/reads/team" />
+              <div className="field"><label htmlFor="tg-m">Labb admin</label>
+                <select id="tg-m" name="id" required defaultValue=""><option value="" disabled>Choose a Labb admin</option>{labbAdmins.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.email})</option>)}</select>
+              </div>
+              <div className="field"><label htmlFor="tg-r">Access</label>
+                <select id="tg-r" name="read_role" defaultValue="reader"><option value="reader">Read admin</option><option value="super">Super read admin</option></select>
+              </div>
+              <button className="btn btn-primary" type="submit">Give read access</button>
+              <p className="fine" style={{ margin: 0 }}>They keep their Labb admin sign-in and get the reads schedule too. Change or remove it in the table above.</p>
+            </form>
+          ) : <p className="fine" style={{ margin: 0, textAlign: "left" }}>Every Labb admin already has read access.</p>}
+        </div>
+
+        <div className="hero-card rd-card" style={{ marginTop: 24, maxWidth: 560 }}>
           <h2>Add a read admin</h2>
           <form action="/api/reads" method="post" className="rd-form">
             <input type="hidden" name="action" value="team-add" />
@@ -64,7 +89,7 @@ export default async function ReadsTeam() {
               <select id="tm-r" name="read_role" defaultValue="reader"><option value="reader">Read admin</option><option value="super">Super read admin</option></select>
             </div>
             <button className="btn btn-primary" type="submit">Add and email setup link</button>
-            <p className="fine" style={{ margin: 0 }}>New people get a reads-only account: they see the schedule and hours, nothing else. Giving read access to someone who already has a Labb account is done by James.</p>
+            <p className="fine" style={{ margin: 0 }}>New people get a reads-only account: they see the schedule and hours, nothing else. For someone who&apos;s already a Labb admin, use Give a Labb admin read access above.</p>
           </form>
         </div>
       </div>

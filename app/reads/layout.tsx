@@ -8,14 +8,14 @@ export const dynamic = "force-dynamic";
 
 export default async function ReadsLayout({ children }: { children: React.ReactNode }) {
   const a = await requireReads("/reads");
-  const p = a.approver ? await pending() : null;
+  const p = a.superRead ? await pending() : null;
   const waiting = p ? p.shifts.length + p.adjustments.length : 0;
   const links = [
     { href: "/reads", label: "Schedule" },
     { href: "/reads/hours", label: a.superRead ? "Hours" : "My hours" },
     ...(a.superRead ? [{ href: "/reads/readers", label: "Readers" }] : []),
     ...(a.approver || a.superRead ? [{ href: "/reads/approvals", label: waiting ? `Approvals (${waiting})` : "Approvals" }] : []),
-    ...(a.approver || a.superadmin ? [{ href: "/reads/team", label: "Team" }] : []),
+    ...(a.superRead ? [{ href: "/reads/team", label: "Team" }] : []),
   ];
   return (
     <>

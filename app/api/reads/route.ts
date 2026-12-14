@@ -9,7 +9,8 @@ import { sendInvite } from "@/lib/invites";
 import { blockShifts } from "@/lib/readsBlocks";
 import { emailMember, NIGHT_END, NIGHT_START, notifyApprover, shiftText } from "@/lib/readsNotify";
 
-// Reads schedule actions. Read admins request; the approver's own changes take effect right away.
+// Reads schedule actions. Read admins request; super read admins (and the approver) manage everything: their changes
+// take effect right away, they approve requests and hours, and they manage the team, including Labb admins' read access.
 export async function POST(req: Request) {
   const a = await readAccess();
   if (!a || (!a.reader && !a.superadmin)) return new Response("Not found", { status: 404 });
@@ -151,7 +152,7 @@ export async function POST(req: Request) {
       ]);
       await flash(action === "remove" ? "Removal requested. The shift stays on the schedule until Angela approves." : "Change requested. The current shift stays until Angela approves.");
     }
-  } else if ((action === "approve" || action === "decline") && a.approver) {
+  } else if ((action === "approve" || action === "decline") && a.superRead) {
     for (const id of fd.getAll("id").map(String).filter((x) => /^\d+$/.test(x))) {
       const [r] = await db<{ id: string; action: string; replaces_id: string | null; member_id: string; starts_at: Date; ends_at: Date; requested_by: string | null }[]>`
         select id, action, replaces_id, member_id, starts_at, ends_at, requested_by from read_shifts where id = ${id} and status = 'requested'`;
@@ -180,12 +181,12 @@ export async function POST(req: Request) {
       await flash("Enter the date, the hours to add or remove (for example 1.5 or -2) and a reason.", "error");
       return go(req, back);
     }
-    const status = a.approver ? "approved" : "requested";
+    const status = a.superRead ? "approved" : "requested";
     await db`insert into read_adjustments (member_id, work_date, hours, reason, status, requested_by, decided_by, decided_at)
-      values (${member}, ${date}, ${Math.round(hours * 100) / 100}, ${reason}, ${status}, ${me}, ${a.approver ? me : null}, ${a.approver ? new Date() : null})`;
-    if (!a.approver) await notifyApprover(`Pay card change from ${a.m.name}`, [`${a.m.name} asked to ${hours > 0 ? "add" : "remove"} ${Math.abs(hours)} hours on ${date}.`, `Reason: ${reason}`, "It counts toward pay only after you approve it."]);
-    await flash(a.approver ? "Hours changed." : "Hours change requested. It counts once Angela approves it.");
-  } else if ((action === "adj-approve" || action === "adj-decline") && a.approver) {
+      values (${member}, ${date}, ${Math.round(hours * 100) / 100}, ${reason}, ${status}, ${me}, ${a.superRead ? me : null}, ${a.superRead ? new Date() : null})`;
+    if (!a.superRead) await notifyApprover(`Pay card change from ${a.m.name}`, [`${a.m.name} asked to ${hours > 0 ? "add" : "remove"} ${Math.abs(hours)} hours on ${date}.`, `Reason: ${reason}`, "It counts toward pay only after you approve it."]);
+    await flash(a.superRead ? "Hours changed." : "Hours change requested. It counts once a super read admin approves it.");
+  } else if ((action === "adj-approve" || action === "adj-decline") && a.superRead) {
     const ids = fd.getAll("id").map(String).filter((x) => /^\d+$/.test(x));
     if (ids.length) await db`update read_adjustments set status = ${action === "adj-approve" ? "approved" : "declined"}, decided_by = ${me}, decided_at = now()
       where id = any(${ids}) and status = 'requested'`;
@@ -215,7 +216,7 @@ export async function POST(req: Request) {
     const [w] = id ? await db<{ id: string; shift_id: string; from_id: string; to_id: string; from_name: string; to_name: string }[]>`
       select w.id, w.shift_id, w.from_id, w.to_id, f.name as from_name, t.name as to_name from read_swaps w
       join members f on f.id = w.from_id join members t on t.id = w.to_id where w.id = ${id} and w.status = 'offered'` : [];
-    if (!w || (action === "swap-cancel" ? w.from_id !== me && !a.approver : w.to_id !== me)) { await flash("That swap is no longer open.", "error"); return go(req, back); }
+    if (!w || (action === "swap-cancel" ? w.from_id !== me && !a.superRead : w.to_id !== me)) { await flash("That swap is no longer open.", "error"); return go(req, back); }
     const [s] = await db<{ id: string; member_id: string; starts_at: Date; ends_at: Date; status: string }[]>`select id, member_id, starts_at, ends_at, status from read_shifts where id = ${w.shift_id}`;
     if (action === "swap-accept") {
       if (!s || s.status !== "approved" || s.member_id !== w.from_id) {
@@ -233,16 +234,16 @@ export async function POST(req: Request) {
       if (action === "swap-decline" && s) await emailMember(w.from_id, "Your reads swap was declined", [`${w.to_name} declined ${shiftText(s.starts_at, s.ends_at)}. It's still yours.`]);
       await flash(action === "swap-decline" ? "Swap declined." : "Swap offer canceled.");
     }
-  } else if (action === "team-add" && (a.approver || a.superadmin)) {
+  } else if (action === "team-add" && a.superRead) {
     const name = field(fd, "name", 120), email = field(fd, "email", 200).toLowerCase();
     const role = field(fd, "read_role", 10) === "super" ? "super" : "reader";
     if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { await flash("Enter a name and an email address.", "error"); return go(req, back); }
     const [existing] = await db<{ id: string; name: string; email: string; username: string; role: string; status: string }[]>`
       select id, name, email, username, role, status from members where lower(email) = ${email}`;
     if (existing) {
-      // Giving read access to someone with another Labb account (dual access) is for the superadmin only.
-      if (!a.superadmin && existing.role !== "reader") {
-        await flash(`${existing.email} already has a Labb account. Only James can give it read access.`, "error");
+      // Super read admins can give read access to reads-only and Labb admin accounts; any other kind of account is for James.
+      if (!a.superadmin && existing.role !== "reader" && existing.role !== "admin") {
+        await flash(`${existing.email} has a CPP or other Labb account. Only James can give it read access.`, "error");
         return go(req, back);
       }
       await db`update members set read_role = ${role} where id = ${existing.id}`;
@@ -257,7 +258,7 @@ export async function POST(req: Request) {
       const r = await sendInvite(m);
       await flash(r.sent ? `${name} added. Their setup link was emailed.` : `${name} added, but the email didn't send. Share this setup link: ${r.link}`, r.sent ? "ok" : "error");
     }
-  } else if (action === "team-invite" && (a.approver || a.superadmin)) {
+  } else if (action === "team-invite" && a.superRead) {
     const id = field(fd, "id", 40);
     const [m] = await db<{ id: string; name: string; email: string; username: string; role: string }[]>`
       select id, name, email, username, role from members where id::text = ${id} and status = 'invited' and (read_role is not null or read_approver)`;
@@ -265,13 +266,21 @@ export async function POST(req: Request) {
       const r = await sendInvite(m);
       await flash(r.sent ? `Setup link emailed to ${m.email}.` : `The email didn't send. Share this setup link: ${r.link}`, r.sent ? "ok" : "error");
     }
-  } else if (action === "team-role" && (a.approver || a.superadmin)) {
+  } else if (action === "team-grant" && a.superRead) {
+    // Give a Labb admin read access (dual access): read admin or super read admin.
+    const id = field(fd, "id", 40);
+    const role = field(fd, "read_role", 10) === "super" ? "super" : "reader";
+    const [t] = await db<{ id: string; name: string }[]>`select id, name from members where id::text = ${id} and role = 'admin' and status <> 'disabled'`;
+    if (!t) { await flash("Choose a Labb admin.", "error"); return go(req, back); }
+    await db`update members set read_role = ${role} where id = ${t.id} and not read_approver`;
+    await flash(`${t.name} is now a ${role === "super" ? "super read admin" : "read admin"}. They open the reads schedule from their Labb admin sign-in.`);
+  } else if (action === "team-role" && a.superRead) {
     const id = field(fd, "id", 40);
     const role = field(fd, "read_role", 10);
     const v = role === "super" ? "super" : role === "reader" ? "reader" : null;
     // The approver keeps access; removing a reads-only account disables it.
     const [t] = await db<{ role: string }[]>`select role from members where id::text = ${id}`;
-    if (!t || (t.role !== "reader" && !a.superadmin)) { await flash("Only James can change read access for someone with a Labb admin account.", "error"); return go(req, back); }
+    if (!t || (t.role !== "reader" && t.role !== "admin" && !a.superadmin)) { await flash("Only James can change read access for this account.", "error"); return go(req, back); }
     await db`update members set read_role = ${v} where id::text = ${id} and not read_approver`;
     if (!v) await db`update members set status = 'disabled', session_version = session_version + 1 where id::text = ${id} and role = 'reader'`;
     await flash(v ? "Read access updated." : "Removed from the read team.");
