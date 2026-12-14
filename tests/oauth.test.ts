@@ -441,3 +441,37 @@ describe("refresh", () => {
     expect(await refresh({ refreshToken: cb.pair.refresh_token, clientId: cb.client.client_id })).toEqual({ error: "invalid_grant" });
   });
 });
+
+// Task 8C: main's requireAdmin is `role = 'admin'`. Main added reader (the reads schedule) and rep (a CPP
+// member's sales rep) accounts; neither may ever hold or use a Claude token.
+describe("reader and rep accounts are refused at every step", () => {
+  for (const role of ["reader", "rep"]) {
+    it(`${role}: a code issued to one can't be exchanged`, async () => {
+      const m = await makeMember({ role });
+      const client = await newClient();
+      const code = await newCode(m, client.client_id);
+      const r = await exchangeCode({ code, clientId: client.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER });
+      expect("error" in r).toBe(true);
+      expect(await sql()`select 1 from oauth_tokens where member_id = ${m.id}`).toHaveLength(0);
+    });
+
+    it(`${role}: an admin changed to ${role} after the code was issued can't exchange it`, async () => {
+      const admin = await makeAdmin();
+      const client = await newClient();
+      const code = await newCode(admin, client.client_id);
+      await sql()`update members set role = ${role} where id = ${admin.id}`;
+      const r = await exchangeCode({ code, clientId: client.client_id, redirectUri: REDIRECT, codeVerifier: VERIFIER });
+      expect("error" in r).toBe(true);
+    });
+
+    it(`${role}: an admin changed to ${role} loses the access token and can't refresh`, async () => {
+      const admin = await makeAdmin();
+      const { client, pair } = await connect(admin);
+      expect(await verifyAccessToken(pair.access_token)).not.toBeNull();
+      await sql()`update members set role = ${role} where id = ${admin.id}`;
+      expect(await verifyAccessToken(pair.access_token)).toBeNull();
+      const r = await refresh({ refreshToken: pair.refresh_token, clientId: client.client_id });
+      expect("error" in r).toBe(true);
+    });
+  }
+});

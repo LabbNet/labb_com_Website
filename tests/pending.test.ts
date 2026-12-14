@@ -410,6 +410,19 @@ describe("POST /api/admin/approvals", () => {
     expect(await statusOf(p.id)).toBe("cancelled");
   });
 
+  it("an admin made a reader or a rep since proposing can't approve (role admin is required, as main's requireAdmin)", async () => {
+    for (const role of ["reader", "rep"]) {
+      const admin = await makeAdmin();
+      const p = await propose(admin);
+      await sql()`update members set role = ${role} where id = ${admin.id}`;
+      await signIn({ ...admin, role: role as Member["role"] });
+      const res = await approvalsPost(form({ id: p.id, decision: "approve" }));
+      expect(new URL(res.headers.get("location")!).pathname, role).toBe("/login");
+      expect(await statusOf(p.id)).toBe("pending");
+    }
+    expect(t.count).toBe(0);
+  });
+
   it("rejects any other decision value", async () => {
     const admin = await makeAdmin();
     await signIn(admin);

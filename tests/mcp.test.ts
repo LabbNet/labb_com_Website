@@ -186,6 +186,16 @@ describe("/api/mcp auth", () => {
     expect((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, t3)).status).toBe(401);
   });
 
+  it("a token whose admin was then made a reader or a rep: 401 on the next request", async () => {
+    for (const role of ["reader", "rep"]) {
+      const a = await makeAdmin();
+      const t = await mint(a);
+      expect((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, t)).status).toBe(200);
+      await sql()`update members set role = ${role} where id = ${a.id}`;
+      expect((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, t)).status, role).toBe(401);
+    }
+  });
+
   it("GET and DELETE are 405 (stateless server)", async () => {
     expect((await GET()).status).toBe(405);
     expect((await DELETE()).status).toBe(405);

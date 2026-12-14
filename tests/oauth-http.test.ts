@@ -494,6 +494,18 @@ describe("POST /api/oauth/authorize", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("location")).toBeNull();
   });
+
+  it("refuses a signed-in reader or rep (main's requireAdmin is role admin) and issues no code", async () => {
+    for (const role of ["reader", "rep"]) {
+      const m = await makeMember({ role });
+      await signIn(m);
+      const c = await newClient();
+      const res = await post({ ...authParams(c.client_id), decision: "allow" });
+      expect(res.status, role).toBe(403);
+      expect(res.headers.get("location")).toBeNull();
+      expect(await sql()`select 1 from oauth_codes where member_id = ${m.id}`).toHaveLength(0);
+    }
+  });
 });
 
 describe("/oauth/authorize page", () => {
@@ -571,6 +583,17 @@ describe("/oauth/authorize page", () => {
     const next = new URL(loc.searchParams.get("next")!, SITE);
     expect(next.pathname).toBe("/oauth/authorize");
     expect(Object.fromEntries(next.searchParams)).toEqual(params);
+  });
+
+  it("shows the admins-only error to a signed-in reader or rep, with no consent form", async () => {
+    for (const role of ["reader", "rep"]) {
+      const m = await makeMember({ role });
+      await signIn(m);
+      const c = await newClient();
+      const html = await render(authParams(c.client_id));
+      expect(html, role).toContain("Only Labb admins");
+      expect(html).not.toContain("/api/oauth/authorize");
+    }
   });
 
   it("shows an error, not a login loop, to a signed-in non-admin", async () => {
