@@ -116,14 +116,30 @@ describe("POST /api/admin/email: save", () => {
     expect(flash()).toMatchObject({ msg: "Upload an .html file under 900 KB.", kind: "error" });
   });
 
+  it("save takes main's lists (SEND_AUDIENCES); the old newsletter and guidebook lists are refused", async () => {
+    await setup();
+    for (const audience of ["priority", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "screening"]) {
+      scope.cookies.delete("labb_flash");
+      await post({ ...SAVE, audience, subject: `To ${audience}` });
+      expect(flash(), audience).toMatchObject({ kind: "ok" });
+    }
+    for (const audience of ["newsletter", "sequences"]) {
+      scope.cookies.delete("labb_flash");
+      expect(await post({ ...SAVE, audience })).toBe("/admin/email");
+      expect(flash()).toMatchObject({ msg: "Choose who gets the email.", kind: "error" });
+    }
+    expect(await sql()`select 1 from email_campaigns`).toHaveLength(9);
+  });
+
   it("edit: a draft is updated (wrap off when unticked); a sent one or a bad id is refused", async () => {
     const { admin } = await setup();
     const id = await draft(admin.id);
     const { wrap: _w, ...noWrap } = SAVE;
     void _w;
-    expect(await post({ ...noWrap, id, subject: "Edited", audience: "newsletter" })).toBe(`/admin/email/${id}`);
+    // Main changed: only SEND_AUDIENCES can be chosen, so the edit moves the draft to one of main's lists.
+    expect(await post({ ...noWrap, id, subject: "Edited", audience: "clinics-all" })).toBe(`/admin/email/${id}`);
     expect(flash()).toMatchObject({ msg: "Draft saved.", kind: "ok" });
-    expect(await campaign(id)).toMatchObject({ subject: "Edited", audience: "newsletter", wrap: false, status: "draft" });
+    expect(await campaign(id)).toMatchObject({ subject: "Edited", audience: "clinics-all", wrap: false, status: "draft" });
     const sent = await draft(admin.id, { status: "sent", subject: "Old" });
     expect(await post({ ...SAVE, id: sent })).toBe(`/admin/email/${sent}`);
     expect(flash()).toMatchObject({ msg: "Only drafts can be edited. Duplicate a sent email to reuse it.", kind: "error" });

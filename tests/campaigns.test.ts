@@ -189,6 +189,37 @@ describe("reviewCampaign", () => {
   });
 });
 
+describe("main's campaign audiences and link token (Task 8C)", () => {
+  it("saveCampaign takes main's SEND_AUDIENCES and refuses the old newsletter and guidebook lists", async () => {
+    const admin = await makeAdmin();
+    for (const audience of ["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "screening"]) {
+      expect((await saveCampaign(claude(admin), { ...BASE, audience })).ok, audience).toBe(true);
+    }
+    for (const audience of ["newsletter", "sequences", "constructor", "__proto__"]) {
+      expect(await saveCampaign(claude(admin), { ...BASE, audience })).toEqual({ ok: false, error: "Choose who gets the email." });
+    }
+  });
+
+  it("an existing newsletter campaign can still be duplicated (copies keep their list), not re-saved to it", async () => {
+    const admin = await makeAdmin();
+    const [old] = await sql()<{ id: string }[]>`
+      insert into email_campaigns (audience, subject, preheader, html, wrap, status) values ('newsletter', 'Old', '', '<p>x</p>', true, 'sent') returning id`;
+    const dup = await duplicateCampaign(claude(admin), old.id);
+    expect(dup.ok).toBe(true);
+    expect((await getCampaign(dup.ok ? dup.data!.id : ""))!.audience).toBe("newsletter");
+    expect((await saveCampaign(claude(admin), { ...BASE, id: dup.ok ? dup.data!.id : "", audience: "newsletter" })).ok).toBe(false);
+  });
+
+  it("the review never renders a per-recipient link token, and accepts %%...%% substitutions as links", () => {
+    const html = '<p>Hello partners, here is the spring update with plenty of words in it.</p><a href="https://labb.com/kits">Kits</a><a href="%%lk%%">x</a>';
+    const r = reviewCampaign({ audience: "employers", subject: "Spring", preheader: "News", wrap: true, html } as Campaign);
+    expect(r.issues).toEqual([]);
+    // tagLinks (send time only) would add ?lk=<token> to labb.com links; previews never do.
+    expect(r.html).not.toMatch(/[?&](amp;)?lk=/);
+    expect(r.html).toContain('href="https://labb.com/kits"');
+  });
+});
+
 describe("campaign_delete executor", () => {
   const race: { after?: () => Promise<unknown> } = {};
   const wrap = (e: Executor): Executor => ({

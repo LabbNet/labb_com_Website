@@ -562,8 +562,17 @@ describe("campaign tools", () => {
     expect(await sql()`select 1 from email_campaigns`).toHaveLength(2);
 
     await sql()`update members set cpp_status = 'active' where id = ${(await makeMember()).id}`;
+    // An employer lead, and a second employer lead who is also a high priority contact (never on any other mass list).
+    await makeLead({ segment: "employer", email: "boss@employer.example.test" });
+    await makeLead({ segment: "employer", email: "vip@priority.example.test" });
+    await sql()`insert into contact_imports (email, list, status) values ('vip@priority.example.test', 'priority', 'assigned')`;
     const counts = await call("audience_counts");
-    expect(counts.data).toEqual({ cpp: { label: "CPP members", recipients: 1 }, newsletter: { label: "Newsletter subscribers", recipients: 0 } });
+    // Main's lists (SEND_AUDIENCES), in its order; the old newsletter list is no longer offered.
+    expect(Object.keys(counts.data)).toEqual(["priority", "cpp", "employers", "delivery", "clinics", "fastest-labs", "clinics-all", "treatment", "corrections", "screening"]);
+    expect(counts.data.cpp).toEqual({ label: "CPP members", recipients: 1 });
+    expect((counts.data.priority as { recipients: number }).recipients).toBe(1);
+    expect((counts.data.employers as { recipients: number }).recipients).toBe(1);
+    expect(await refused("campaign_save", { audience: "newsletter", subject: "Old list", html: HTML, wrap: true })).toBe(true);
 
     const big = await call("campaign_save", { audience: "cpp", subject: "Big", html: "x".repeat(900_001), wrap: true });
     expect(big.isError).toBe(true);
@@ -571,7 +580,7 @@ describe("campaign tools", () => {
   });
 
   it("campaign_send_test goes only to the acting admin, ignores a to argument, and stops at 10 an hour per token", async () => {
-    const saved = await call("campaign_save", { audience: "newsletter", subject: "Test me", html: HTML, wrap: true });
+    const saved = await call("campaign_save", { audience: "employers", subject: "Test me", html: HTML, wrap: true });
     const id = String(saved.data.id);
     // No mail is configured, so each attempt reports it didn't send; the address used is the admin's.
     const first = await call("campaign_send_test", { id, to: "someone.else@example.test" });

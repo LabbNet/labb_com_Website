@@ -1,6 +1,6 @@
 import "server-only";
 import { sql } from "@/lib/db";
-import { AUDIENCES, buildHtml, cleanHtml, getCampaign, isAudience, sendTest, toText, UNSUB, type Campaign } from "@/lib/broadcast";
+import { AUDIENCES, buildHtml, cleanHtml, getCampaign, isAudience, SEND_AUDIENCES, sendTest, toText, UNSUB, type Campaign } from "@/lib/broadcast";
 import { clampLimit } from "@/lib/admin/leads";
 import { audit, fail, ok, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
 import type { Executor } from "@/lib/pending";
@@ -48,14 +48,18 @@ export function renderPreview(c: Pick<Campaign, "audience" | "subject" | "prehea
 
 export type CampaignInput = { id?: string; audience: string; subject: string; preheader?: string; html: string; wrap: boolean };
 
-/** Creates a draft, or edits one (drafts only). Messages are the web form's. */
+/**
+ * Creates a draft, or edits one (drafts only). Messages are the web form's. The audience must be one of
+ * main's SEND_AUDIENCES (the lists offered when composing); older lists like "newsletter" are kept only
+ * on campaigns already saved with them.
+ */
 export async function saveCampaign(ctx: AdminCtx, i: CampaignInput): Promise<Result<{ id: string }>> {
   const audience = String(i.audience ?? "").trim();
   const subject = String(i.subject ?? "").trim();
   const preheader = String(i.preheader ?? "").trim();
   const html = String(i.html ?? "");
   const wrap = i.wrap === true;
-  const err = !isAudience(audience) ? "Choose who gets the email."
+  const err = !isAudience(audience) || !SEND_AUDIENCES.includes(audience) ? "Choose who gets the email."
     : !subject ? "Enter a subject line."
     : !html.trim() ? "Paste the email HTML or upload an .html file."
     : html.length > MAX_HTML ? "The email HTML is too large (900 KB max). Host images online instead of embedding them."
@@ -153,7 +157,8 @@ export function reviewCampaign(c: Pick<Campaign, "audience" | "subject" | "prehe
   const hrefs = [...raw.matchAll(/<[a-z][^>]*\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)].map((m) => (m[1] ?? m[2] ?? m[3] ?? "").trim());
   if (!hrefs.length) warn("The email has no links.");
   for (const h of hrefs) {
-    if (h === UNSUB) continue;
+    // SendGrid substitutions (%%unsubscribe_url%%, and %%lk%% if someone writes it) are filled in per recipient at send time.
+    if (h === UNSUB || /^%%[a-z_]+%%$/i.test(h)) continue;
     if (/^javascript:/i.test(h)) error(`A link uses javascript: (${short(h)}). Email clients block it; use an https:// address.`);
     else if (/^(https:\/\/|mailto:|tel:)/i.test(h)) continue;
     else if (/^http:\/\//i.test(h)) warn(`A link uses http:, not https: (${short(h)}).`);

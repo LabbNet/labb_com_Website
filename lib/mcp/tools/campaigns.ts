@@ -11,7 +11,7 @@ import {
   saveCampaign,
   sendCampaignTest,
 } from "@/lib/admin/campaigns";
-import { AUDIENCES, audienceCounts, getCampaign } from "@/lib/broadcast";
+import { AUDIENCES, audienceCounts, getCampaign, SEND_AUDIENCES } from "@/lib/broadcast";
 import { allowTestSend } from "@/lib/mcp/limits";
 import { DESTRUCTIVE, fromResult, json, propose, READ, tool, toolError, WRITE, type ServerOpts } from "@/lib/mcp/util";
 
@@ -20,7 +20,9 @@ import { DESTRUCTIVE, fromResult, json, propose, READ, tool, toolError, WRITE, t
 // Previews use the fixed preview unsubscribe link, so no real per-person link is ever returned.
 
 const CAMPAIGN_ID = z.string().uuid().describe("Campaign id from campaigns_list.");
-const AUDIENCE = z.enum(Object.keys(AUDIENCES) as [keyof typeof AUDIENCES, ...(keyof typeof AUDIENCES)[]]);
+// The lists /admin/email offers when composing (main's SEND_AUDIENCES). "High priority" is only ever sent on purpose.
+const AUDIENCE = z.enum(SEND_AUDIENCES as [(typeof SEND_AUDIENCES)[number], ...(typeof SEND_AUDIENCES)[number][]]);
+const AUDIENCE_HELP = SEND_AUDIENCES.map((a) => `${a} (${AUDIENCES[a].label})`).join("; ");
 
 export function register(server: McpServer, ctx: AdminCtx, opts: ServerOpts): void {
   tool(
@@ -114,7 +116,7 @@ export function register(server: McpServer, ctx: AdminCtx, opts: ServerOpts): vo
         "HTML can be up to 900 KB. This never sends anything.",
       input: {
         id: CAMPAIGN_ID.optional().describe("Leave out to create a new draft."),
-        audience: AUDIENCE.describe("cpp (CPP members) or newsletter (newsletter subscribers)."),
+        audience: AUDIENCE.describe(`Who it is for: ${AUDIENCE_HELP}.`),
         subject: z.string().describe("Subject line, up to 200 characters (60 or less reads best)."),
         preheader: z.string().optional().describe("Preview text shown after the subject, up to 200 characters."),
         html: z.string().describe("The email body HTML, or a complete HTML email."),
@@ -159,13 +161,15 @@ export function register(server: McpServer, ctx: AdminCtx, opts: ServerOpts): vo
     "audience_counts",
     {
       title: "Audience sizes",
-      description: "How many people each audience would reach now (unsubscribes removed). Counts only.",
+      description:
+        "How many people each list offered in /admin/email would reach now (unsubscribes and Do not send removed; " +
+        "high priority contacts are only on their own list). Counts only.",
       input: {},
       annotations: READ,
     },
     async () => {
       const counts = await audienceCounts();
-      return json(Object.fromEntries((Object.keys(AUDIENCES) as (keyof typeof AUDIENCES)[]).map((k) => [k, { label: AUDIENCES[k].label, recipients: counts[k] }])));
+      return json(Object.fromEntries(SEND_AUDIENCES.map((k) => [k, { label: AUDIENCES[k].label, recipients: counts[k] }])));
     },
   );
 
