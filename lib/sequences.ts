@@ -746,3 +746,30 @@ export async function runExistingClientBackfill() {
     await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
   }
 }
+
+// One-time read-only diagnostic (2026-12-14): why Fastest Labs leads still show on the Leads page.
+export async function runFlClientCheck() {
+  const db = sql();
+  const key = "fl_client_check_2026_12_14";
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const rows = await db<{ id: string; email: string; company: string | null; status: string; owner: string; type: string; created_at: Date; tagged: number; untagged: number; last_status: string | null; domain_tagged: number }[]>`
+      select l.id, l.email, l.company, l.status, l.owner, l.type, l.created_at,
+        (select count(*)::int from lead_events e where e.lead_id = l.id and e.event = 'existing-client') as tagged,
+        (select count(*)::int from lead_events e where e.lead_id = l.id and e.event = 'prospect') as untagged,
+        (select e.detail from lead_events e where e.lead_id = l.id and e.event = 'status' order by e.created_at desc limit 1) as last_status,
+        (select count(*)::int from leads o where o.existing_client and split_part(lower(o.email), '@', 2) = split_part(lower(l.email), '@', 2)) as domain_tagged
+      from leads l
+      where not l.archived and not l.existing_client and l.status <> 'not-qualified'
+        and (lower(l.email) like '%fastestlabs.com' or lower(coalesce(l.company, '')) like '%fastest lab%')
+      order by l.created_at desc`;
+    const [t] = await db<{ n: number }[]>`select count(*)::int as n from leads where existing_client and (lower(email) like '%fastestlabs.com' or lower(coalesce(company, '')) like '%fastest lab%')`;
+    console.log(`[fl check] ${rows.length} Fastest Labs leads on the Leads page; ${t.n} Fastest Labs leads tagged as existing clients`);
+    for (const r of rows.slice(0, 80)) console.log(`[fl check] #${r.id} ${r.company || ""} <${r.email}> ${r.type} ${r.owner} ${r.status} created ${r.created_at.toISOString().slice(0, 10)} tagEvents=${r.tagged} untagEvents=${r.untagged} lastStatus=${r.last_status || "-"} sameDomainTagged=${r.domain_tagged}`);
+    await db`update site_settings set value = 'done', updated_at = now() where key = ${key}`;
+  } catch (e) {
+    console.error("[fl check] failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
+  }
+}
