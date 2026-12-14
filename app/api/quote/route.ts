@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { currentAccount, sameOrigin } from "@/lib/auth";
+import { currentAccount, recordAttempt, sameOrigin, tooManyAttempts } from "@/lib/auth";
 import { stripeEnabled } from "@/lib/commerce";
 import { sql } from "@/lib/db";
 import { clientIp, field, go } from "@/lib/http";
@@ -42,6 +42,24 @@ export async function POST(req: Request) {
   const me = await currentAccount();
   const staff = me?.role === "admin" || (!!q.member_id && me?.id === q.member_id);
   const expired = new Date(q.expires_on) < new Date(new Date().toISOString().slice(0, 10));
+
+  // After signing and paying (or saving the card): a note from the client to their sales rep.
+  if (action === "comment") {
+    const done = q.status === "paid" || q.status === "scheduled" || q.status === "started" || !!q.paid_at;
+    const text = String(fd.get("comment") ?? "").replace(/\r/g, "").trim().slice(0, 3000);
+    if (!done) return go(req, page);
+    if (!text) return go(req, `${page}?e=comment#comment`);
+    const key = `quote-comment:${q.id}`;
+    if (tooManyAttempts(key, 10)) return go(req, `${page}?e=comment-limit#comment`);
+    recordAttempt(key);
+    const from = field(fd, "name", 120) || q.signed_name || leadName(lead);
+    const html = `<p><strong>${esc(from)}</strong>${lead.company ? ` at ${esc(lead.company)}` : ""} left a comment on quote <strong>${esc(quoteNumber(q))}</strong> (${esc(q.title)}):</p>
+      <blockquote style="margin:12px 0;padding:10px 14px;border-left:3px solid #CF743C;background:#f6f6f6">${esc(text).replace(/\n/g, "<br>")}</blockquote>
+      <p>Reply to this email to answer them directly at ${esc(q.billing?.email || lead.email)}.</p>`;
+    await notifyRep(q, { ...lead, email: q.billing?.email || lead.email }, `Comment from ${lead.company || leadName(lead)} on quote ${quoteNumber(q)}`, html).catch((e) => console.error("[quote] comment", e));
+    await logLeadEvent(q.lead_id, "note", `Comment from the client on quote ${quoteNumber(q)}: ${text}`, null);
+    return go(req, `${page}?commented=1#comment`);
+  }
 
   if (action === "open") {
     if (!staff && q.status !== "draft") await recordOpen(q, lead);

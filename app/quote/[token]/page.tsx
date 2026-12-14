@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 const day = (d: Date) => new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 // A lead's quote: open it, adjust quantities, sign and pay what's due today.
-export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ open?: string; paid?: string; signed?: string; scheduled?: string; start?: string; e?: string; preview?: string }> }) {
+export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ open?: string; paid?: string; signed?: string; scheduled?: string; start?: string; e?: string; preview?: string; commented?: string }> }) {
   const { token } = await params;
   const sp = await searchParams;
   const data = await getQuoteByToken(token);
@@ -136,6 +136,24 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
             ) : q.status === "declined" ? (
               <div className="qp-banner">This quote is no longer active. Contact {rep?.email || "info@labb.com"} with any questions.</div>
             ) : null}
+
+            {(q.status === "paid" || q.status === "scheduled" || q.status === "started" || !!q.paid_at) && (
+              <div className="hero-card qp-comment" id="comment" style={{ margin: "18px 0" }}>
+                <h2 style={{ fontSize: "1.2rem", margin: "0 0 6px" }}>Questions or notes for your sales rep?</h2>
+                {sp.commented === "1" ? (
+                  <p className="form-ok" role="status" style={{ margin: 0 }}>Thank you. Your comment was sent to {q.member_id ? (rep?.name || "your Labb partner") : rep?.name ? `${rep.name} at Labb` : "your Labb team"}, and they&apos;ll reply by email. You can send another below.</p>
+                ) : (
+                  <p className="fine" style={{ textAlign: "left", margin: "0 0 10px" }}>Anything about shipping, setup, users or locations goes straight to {q.member_id ? (rep?.name ? `${rep.name}${rep.clinic ? ` at ${rep.clinic}` : ""}` : "your Labb partner") : rep?.name || "your Labb team"}.</p>
+                )}
+                {(sp.e === "comment" || sp.e === "comment-limit") && <p className="form-error" role="alert">{sp.e === "comment" ? "Type a comment first." : "You've sent several comments already. Reply to your rep's email instead."}</p>}
+                <form action="/api/quote" method="post">
+                  <input type="hidden" name="token" value={token} /><input type="hidden" name="action" value="comment" />
+                  <div className="field"><label htmlFor="qc-name">Your name</label><input id="qc-name" name="name" maxLength={120} defaultValue={q.signed_name || ""} autoComplete="name" /></div>
+                  <div className="field" style={{ marginTop: 10 }}><label htmlFor="qc-text">Comment</label><textarea id="qc-text" name="comment" required rows={4} maxLength={3000} /></div>
+                  <button className="btn btn-primary" type="submit" style={{ marginTop: 12 }} disabled={preview}>Send to my sales rep</button>
+                </form>
+              </div>
+            )}
 
             <div className="qp-doc">
               <p className="qp-print"><a href={`/quote/${token}/print`} target="_blank" rel="noreferrer">Print or save as PDF</a></p>

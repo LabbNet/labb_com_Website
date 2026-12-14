@@ -55,6 +55,14 @@ export async function proxy(req: NextRequest) {
     url.search = "";
     return NextResponse.redirect(url);
   }
+  // A quote link opened while signed out (for example a rep's "Open the quote" email forwarded to or opened by the
+  // client): send them to find their own quote, never to a sign-in page.
+  if (!access?.mid && /^\/(admin|members)\/sales-quotes(\/|$)/.test(pathname)) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/quote-help";
+    url.search = `?staff=${encodeURIComponent(pathname)}`;
+    return NextResponse.redirect(url);
+  }
   if (!access?.mid || (needsAdmin && access.role !== "admin")) {
     const url = req.nextUrl.clone();
     url.pathname = access?.mid && needsAdmin ? "/members" : "/login";
