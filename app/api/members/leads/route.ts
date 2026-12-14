@@ -7,6 +7,7 @@ import { emailLayout, sendMail } from "@/lib/mail";
 import { absoluteUrl, cppEmail } from "@/lib/site";
 import { MEMBER_LEAD_SEGMENTS, segmentLabel } from "@/lib/segments";
 import { isStatus, statusLabel } from "@/lib/segments";
+import { addContact, makePrimary, readContact, removeContact, updateContact } from "@/lib/leadContacts";
 import { emailBookingInvite, emailPartnerIntro, newToken } from "@/lib/meetings";
 import { CPP_SEQUENCES, sequenceName, startSequence, stopSequence } from "@/lib/sequences";
 import { EMPLOYER_TYPES } from "@/lib/crm";
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
   if (field(fd, "action", 20) === "accept") return acceptLead(req, m, id);
   if (field(fd, "action", 20) === "details") return memberDetails(req, m, id, fd);
   if (field(fd, "action", 20) === "book-link") return memberBookLink(req, m, id);
+  if (["contact-add", "contact-edit", "contact-remove", "contact-primary"].includes(field(fd, "action", 20))) return memberContact(req, m, id, field(fd, "action", 20), fd);
   if (field(fd, "action", 20) === "sequence-stop") return memberStop(req, m, id, field(fd, "run", 20));
   const status = field(fd, "status", 20);
   const note = field(fd, "note", 2000);
@@ -225,5 +227,23 @@ async function memberBookLink(req: Request, m: Mem, id: string) {
   const sent = await emailBookingInvite(fresh, { name: m.name, email: m.email, role: "member", clinic: m.clinic }, token);
   await logLeadEvent(id, "prospect_emailed", sent ? `Discovery call link sent to ${lead.email} by CPP member ${who}` : `Discovery call link to ${lead.email} did not send`, { id: m.id, name: who });
   await flash(sent ? `Discovery call link sent to ${lead.email}. You'll get an email when they book.` : `The email to ${lead.email} didn't send. Try again or contact Labb.`, sent ? "ok" : "error");
+  return go(req, back);
+}
+
+// A CPP member adds, edits, removes or makes primary another contact on one of their leads.
+async function memberContact(req: Request, m: Mem, id: string, action: string, fd: FormData) {
+  const back = `/members/leads#lead-${id}`;
+  if (!/^\d+$/.test(id)) return go(req, "/members/leads");
+  const [lead] = await sql()<{ id: string }[]>`select id from leads where id = ${id} and partner_id = ${m.id} and owner = 'partner'`;
+  if (!lead) return go(req, "/members/leads");
+  const actor = { id: m.id, name: m.clinic ? `${m.name} (${m.clinic})` : m.name };
+  const cid = field(fd, "cid", 20);
+  const r = action === "contact-add" ? await addContact(id, readContact(fd), actor)
+    : action === "contact-edit" ? await updateContact(id, cid, readContact(fd), actor)
+    : action === "contact-remove" ? await removeContact(id, cid, actor)
+    : await makePrimary(id, cid, actor);
+  const flash = (msg: string, k: "ok" | "error" = "ok") => setFlash(msg, k, undefined, "/members");
+  if ("error" in r && r.error) await flash(r.error, "error");
+  else await flash(action === "contact-add" ? "Contact added." : action === "contact-edit" ? "Contact saved." : action === "contact-remove" ? "Contact removed." : `Primary contact changed. Emails for this lead now go to ${(r as { email?: string }).email}.`);
   return go(req, back);
 }

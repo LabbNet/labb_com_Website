@@ -2892,3 +2892,21 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .lb-mtg { font-size: .8rem; color: #CF743C; font-weight: 600; }
 .lb-move { margin-top: 6px; font-size: .8rem; padding: 3px 6px; border: 1px solid #d5d8db; border-radius: 6px; background: #fff; color: #404951; }
 .lb-empty { font-size: .85rem; color: #9aa0a6; text-align: center; margin: 18px 0; }
+
+/* Contacts on a lead (admin lead page and CPP portal) */
+.lc-card { margin-top: 12px; padding: 12px 14px; border: 1px solid #e3e5e7; border-radius: 10px; background: #fff; text-align: left; }
+.lc-title { font-size: 1rem; margin: 0 0 8px; color: #404951; }
+.lc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lc-list li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding-bottom: 8px; border-bottom: 1px solid #f0f1f2; }
+.lc-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.lc-sub { display: block; font-size: .85rem; color: #6b7177; }
+.lc-acts { display: flex; gap: 10px; align-items: start; }
+.lc-acts form { display: inline; }
+.lc-del { color: #9a3412; }
+.lc-edit { grid-column: 1 / -1; font-size: .85rem; }
+.lc-edit summary, .lc-add summary { cursor: pointer; color: #CF743C; }
+.lc-add { margin-top: 10px; }
+.lc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.lc-fields label { display: grid; gap: 3px; font-size: .8rem; color: #404951; }
+.lc-fields input { min-height: 36px; border: 1px solid #d5d8db; border-radius: 6px; padding: 4px 8px; }
+.lc-note { margin: 10px 0 0; text-align: left; }

@@ -1,5 +1,7 @@
 import { CopyLink } from "@/components/CopyLink";
 import Link from "next/link";
+import { LeadContactsCard } from "@/components/LeadContactsCard";
+import { contactsFor } from "@/lib/leadContacts";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AdminBar, Flash } from "@/components/AdminBar";
@@ -198,6 +200,9 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                 {lead.phone && <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`}>{lead.phone}</a>}
                 <Link href={`/admin/crm/p/${encodeURIComponent(lead.email.toLowerCase())}`}>CRM record</Link>
               </p>
+              <LeadContactsCard action="/api/admin/leads" leadId={String(lead.id)} back={tab !== "overview" ? tabHref(tab) : undefined}
+                primary={{ name: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || lead.email, email: lead.email, phone: lead.phone }}
+                contacts={await contactsFor([lead.id])} />
               <p className="lp-chips">
                 <span className={`status s-${lead.status}`}>{statusLabel(lead.status)}</span>
                 <span className="tag plain">{lead.owner === "partner" ? `CPP: ${lead.partner_clinic || lead.partner_name}` : lead.accepted_at ? `Labb${hostName ? `: ${hostName}` : ""}` : "Labb, not yet accepted"}</span>

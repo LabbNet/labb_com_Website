@@ -1,3 +1,4 @@
+import { addContact, makePrimary, readContact, removeContact, updateContact } from "@/lib/leadContacts";
 import { currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { sql } from "@/lib/db";
@@ -52,6 +53,14 @@ export async function POST(req: Request) {
       await logLeadEvent(id, "note", `Contact details edited. ${changes.join("; ")}`, actor);
     }
     await flash(changes.length ? "Saved." : "Nothing changed.");
+  } else if (action === "contact-add" || action === "contact-edit" || action === "contact-remove" || action === "contact-primary") {
+    const cid = field(fd, "cid", 20);
+    const r = action === "contact-add" ? await addContact(id, readContact(fd), actor)
+      : action === "contact-edit" ? await updateContact(id, cid, readContact(fd), actor)
+      : action === "contact-remove" ? await removeContact(id, cid, actor)
+      : await makePrimary(id, cid, actor);
+    if ("error" in r && r.error) await flash(r.error, "error");
+    else await flash(action === "contact-add" ? "Contact added." : action === "contact-edit" ? "Contact saved." : action === "contact-remove" ? "Contact removed." : `Primary contact changed. Quotes, emails and meeting invites now go to ${(r as { email?: string }).email}.`);
   } else if (action === "note") {
     const note = field(fd, "note", 4000);
     if (note) {

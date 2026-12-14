@@ -5,6 +5,8 @@ import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { leadName, type LeadRow } from "@/lib/leads";
 import { fmtWhen } from "@/lib/meetings";
+import { LeadContactsCard } from "@/components/LeadContactsCard";
+import { contactsFor } from "@/lib/leadContacts";
 import { LEAD_STATUSES, MEMBER_LEAD_SEGMENTS, segmentLabel, statusLabel } from "@/lib/segments";
 import { quotesFor } from "@/lib/quotes";
 import { PRICE_CATEGORIES } from "@/lib/cppPricing";
@@ -37,6 +39,7 @@ export default async function MemberLeads() {
   const mtgs = rows.length ? await sql()<{ lead_id: string; starts_at: Date; room_url: string }[]>`
     select lead_id, starts_at, room_url from lead_meetings where lead_id = any(${rows.map((l) => String(l.id))}) and host_id = ${m.id}
       and status = 'booked' and ends_at > now() order by starts_at` : [];
+  const allContacts = await contactsFor(rows.map((l) => l.id));
   const nextMtg = (id: string | number) => mtgs.find((g) => String(g.lead_id) === String(id));
   const others = await sql()<{ id: string; name: string; clinic: string | null }[]>`
     select id, name, clinic from members where id <> ${m.id} and role = 'member' and status = 'active' and cpp_status = 'active' order by lower(coalesce(clinic, name))`;
@@ -126,6 +129,10 @@ export default async function MemberLeads() {
                   </div>
                 );
               })()}
+              <LeadContactsCard action="/api/members/leads" leadId={String(l.id)}
+                primary={{ name: [l.first_name, l.last_name].filter(Boolean).join(" ") || l.email, email: l.email, phone: l.phone }}
+                contacts={allContacts.filter((c) => String(c.lead_id) === String(l.id))}
+                note="Emails you send through Labb for this lead (guidebooks, discovery call links, quotes) go to the primary contact. Use Make primary to send them to someone else." />
               <table className="lead-facts" style={{ marginTop: 12 }}>
                 <tbody>
                   {([

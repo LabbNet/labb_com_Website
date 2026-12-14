@@ -25,7 +25,8 @@ export async function findLeads(f: LeadFilters, limit = 500) {
     select l.*, m.name as partner_name, m.clinic as partner_clinic
     from leads l left join members m on m.id = l.partner_id
     where true
-      ${q ? db`and (lower(coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'')) like ${like} or lower(l.email) like ${like} or lower(coalesce(l.company,'')) like ${like} or lower(coalesce(l.state,'')) like ${like})` : db``}
+      ${q ? db`and (lower(coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'')) like ${like} or lower(l.email) like ${like} or lower(coalesce(l.company,'')) like ${like} or lower(coalesce(l.state,'')) like ${like}
+        or exists (select 1 from lead_contacts c where c.lead_id = l.id and (lower(coalesce(c.email,'')) like ${like} or lower(coalesce(c.first_name,'') || ' ' || coalesce(c.last_name,'')) like ${like})))` : db``}
       ${segment ? db`and l.segment = ${segment}` : db``}
       ${status ? db`and l.status = ${status}` : openOnly ? db`and l.status not in ('won', 'lost', 'not-qualified', 'existing-client')` : db`and l.status <> 'not-qualified'`}
       ${type ? db`and l.type = ${type}` : db``}
