@@ -1,5 +1,6 @@
 import { currentMember, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
+import { sql } from "@/lib/db";
 import { field, go } from "@/lib/http";
 import { isPriceCategory, isProductPath, parseCents, PRICE_FIELDS } from "@/lib/cppPricing";
 import { webCtx } from "@/lib/admin/context";
@@ -19,6 +20,9 @@ export async function POST(req: Request) {
   const back = `/admin/pricing${isPriceCategory(category) ? `#${category}` : ""}`;
 
   if (action === "bg-update") {
+    // Background check prices (web only; not part of the MCP price list tools).
+    const db = sql();
+    const flash = (m: string, k: "ok" | "error" = "ok") => setFlash(m, k, undefined, "/admin");
     const cost = parseCents(field(fd, "cost", 20));
     if (!/^\d+$/.test(id) || cost == null) {
       await flash("Enter the cost as a number, for example 8.95.", "error");

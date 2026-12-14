@@ -1,7 +1,7 @@
-import { currentMember, sameOrigin } from "@/lib/auth";
+import { currentMember, EMAIL_RE, sameOrigin } from "@/lib/auth";
 import { setFlash } from "@/lib/admin";
 import { field, go } from "@/lib/http";
-import { notifyAddresses } from "@/lib/leads";
+import { notifyAddresses, setSetting } from "@/lib/leads";
 import { emailLayout, esc, sendMail } from "@/lib/mail";
 import { webCtx, type Result } from "@/lib/admin/context";
 import { setNotifyEmails, setQtPricing } from "@/lib/admin/catalog";
@@ -19,13 +19,7 @@ export async function POST(req: Request) {
 
   if (action === "notify") {
     const list = field(fd, "emails", 600).split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const bad = list.filter((e) => !EMAIL_RE.test(e));
-    if (!list.length || bad.length) {
-      await flash(bad.length ? `Not a valid email: ${bad.join(", ")}` : "Enter at least one email address.", "error");
-    } else {
-      await setSetting("lead_notify_emails", [...new Set(list)].join(", "), admin.id);
-      await flash(`New leads will be emailed to ${list.join(", ")}.`);
-    }
+    await show(await setNotifyEmails(await webCtx(admin), list));
   } else if (action === "onboarding-add" || action === "onboarding-remove") {
     const { onboardingEmails } = await import("@/lib/onboardingPdf");
     const email = field(fd, "email", 160).trim().toLowerCase();

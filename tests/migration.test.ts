@@ -3,7 +3,7 @@ import { sql } from "@/lib/db";
 
 const TABLES = ["admin_events", "oauth_clients", "oauth_codes", "oauth_tokens", "admin_pending_actions"];
 
-describe("018_admin_mcp migration", () => {
+describe("137_admin_mcp migration", () => {
   afterAll(async () => {
     await sql().end();
     globalThis.__labbSql = undefined;
