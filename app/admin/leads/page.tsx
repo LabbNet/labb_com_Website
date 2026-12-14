@@ -30,6 +30,13 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
   const dupCount = new Map(dupRows.map((d) => [d.email, d.n]));
   const showDups = (f as Record<string, string | undefined>).dups === "1";
   const rows = showDups ? allRows.filter((l) => dupCount.has(l.email.toLowerCase())) : allRows;
+  // Next booked call for each lead in the list (Labb or CPP member host).
+  const mtgRows = rows.length ? await sql()<{ lead_id: string; starts_at: Date; host: string }[]>`
+    select distinct on (g.lead_id) g.lead_id, g.starts_at, m.name as host from lead_meetings g join members m on m.id = g.host_id
+    where g.lead_id = any(${rows.map((l) => String(l.id))}) and g.status = 'booked' and g.ends_at > now()
+    order by g.lead_id, g.starts_at` : [];
+  const nextMtg = new Map(mtgRows.map((g) => [String(g.lead_id), g]));
+  const mtgWhen = (d: Date) => new Date(d).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   // Forms this person completed: this lead plus every submission merged into it.
   const forms = (l: { data?: unknown }) => 1 + (((l.data as { merged_from?: unknown[] } | null)?.merged_from?.length) || 0);
   const bySeg = Object.fromEntries(counts.map((c) => [c.segment, c]));
@@ -106,6 +113,7 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
                   <th scope="col" className="lt-seg">Segment</th>
                   <th scope="col" className="lt-own">Owner</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Meeting</th>
                   <th scope="col">Received</th>
                 </tr>
               </thead>
@@ -126,10 +134,14 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
                     <td className="lt-seg">{segmentLabel(l.segment)}</td>
                     <td className="lt-own">{l.owner === "partner" ? (l.partner_clinic || l.partner_name || "Partner") : "Labb"}</td>
                     <td><span className={`status s-${l.status}`}>{statusLabel(l.status)}</span></td>
+                    <td className="lt-mtg">{(() => {
+                      const g = nextMtg.get(String(l.id));
+                      return g ? <span title={`With ${g.host}`}><strong>{mtgWhen(g.starts_at)} ET</strong><span className="sub">with {g.host.split(" ")[0]}</span></span> : <span className="fine">None</span>;
+                    })()}</td>
                     <td>{fmtDate(l.created_at)}</td>
                   </tr>
                 ))}
-                {!rows.length && <tr><td colSpan={6}>No leads match.</td></tr>}
+                {!rows.length && <tr><td colSpan={7}>No leads match.</td></tr>}
               </tbody>
             </table>
           </div>

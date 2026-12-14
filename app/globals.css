@@ -2535,6 +2535,8 @@ td.acts { white-space: nowrap; }
 .leads-table thead th:nth-child(2) { width: auto; }
 .leads-table .lt-seg { width: 15%; }
 .leads-table .lt-own { width: 15%; }
+.leads-table .lt-mtg { width: 15%; white-space: nowrap; }
+.leads-table .lt-mtg .sub { white-space: normal; }
 .leads-table thead th:nth-child(5) { width: 13%; }
 .leads-table thead th:nth-child(6) { width: 13%; }
 .leads-table .status { white-space: normal; display: inline-block; }
