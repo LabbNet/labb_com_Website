@@ -52,7 +52,10 @@ export default async function MemberLeads() {
             <h1 style={{ fontSize: "1.8rem", margin: 0 }}>My leads</h1>
             <p style={{ margin: "6px 0 0" }}>Leads Labb passes to you and leads you add yourself. Contact each one promptly and keep its status current so Labb knows how it went.</p>
           </div>
-          <a href="#add" className="btn btn-primary">+ Add a lead</a>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <a href="/members/leads/board" className="btn btn-outline">Swim lanes</a>
+            <a href="#add" className="btn btn-primary">+ Add a lead</a>
+          </div>
         </div>
         <Flash flash={flash} />
         <details className="hero-card add-lead" id="add">

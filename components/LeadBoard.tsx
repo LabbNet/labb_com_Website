@@ -8,7 +8,9 @@ export type BoardCard = {
 type Lane = { value: string; label: string };
 
 // Swim lanes for Labb leads. Drag a card to another lane (or use its menu) to change the lead's status.
-export function LeadBoard({ lanes, cards: initial }: { lanes: Lane[]; cards: (BoardCard & { status: string })[] }) {
+export function LeadBoard({ lanes, cards: initial, endpoint = "/api/admin/leads/board", hrefBase = "/admin/leads/" }: {
+  lanes: Lane[]; cards: (BoardCard & { status: string })[]; endpoint?: string; hrefBase?: string;
+}) {
   const [cards, setCards] = useState(initial);
   const [over, setOver] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +21,7 @@ export function LeadBoard({ lanes, cards: initial }: { lanes: Lane[]; cards: (Bo
     const before = card.status;
     setCards((cs) => cs.map((c) => (c.id === id ? { ...c, status, updatedDays: 0 } : c)));
     setError(null);
-    const r = await fetch("/api/admin/leads/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, status }) }).catch(() => null);
+    const r = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, status }) }).catch(() => null);
     if (!r || !r.ok) {
       const msg = r ? ((await r.json().catch(() => ({}))) as { error?: string }).error : null;
       setCards((cs) => cs.map((c) => (c.id === id ? { ...c, status: before } : c)));
@@ -46,7 +48,7 @@ export function LeadBoard({ lanes, cards: initial }: { lanes: Lane[]; cards: (Bo
               <div className="lb-cards">
                 {list.map((c) => (
                   <article key={c.id} className="lb-card" draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}>
-                    <a href={`/admin/leads/${c.id}`} className="lb-name">{c.name}</a>
+                    <a href={`${hrefBase}${c.id}`} className="lb-name">{c.name}</a>
                     {c.company && c.company !== c.name && <span className="lb-co">{c.company}</span>}
                     <span className="lb-meta">{c.segment}{c.source ? ` · ${c.source}` : ""}</span>
                     {c.meeting && <span className="lb-mtg">Call {c.meeting}</span>}
