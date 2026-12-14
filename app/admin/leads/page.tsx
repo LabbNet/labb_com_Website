@@ -14,8 +14,14 @@ export const metadata: Metadata = { title: "Leads", robots: { index: false, foll
 export const dynamic = "force-dynamic";
 
 export default async function AdminLeads({ searchParams }: { searchParams: Promise<LeadFilters> }) {
-  await requireAdmin("/admin/leads");
-  const f = await searchParams;
+  const admin = await requireAdmin("/admin/leads");
+  const raw = (await searchParams) as LeadFilters & { all?: string };
+  // James's default view: open Labb leads only. Any filter (or "Show all leads") replaces it.
+  const [me] = await sql()<{ superadmin: boolean }[]>`select superadmin from members where id = ${admin.id}`;
+  const myDefault = !!me?.superadmin && !Object.keys(raw).length;
+  const { all: _all, ...given } = raw;
+  void _all;
+  const f: LeadFilters = myDefault ? { owner: "labb", status: "open" } : given;
   const [allRows, partners, counts, flash, dupRows, review, clients] = await Promise.all([
     findLeads(f),
     partnerOptions(),
@@ -87,6 +93,7 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
             </select>
             <select name="status" defaultValue={f.status || ""} aria-label="Status">
               <option value="">Any status</option>
+              <option value="open">Open (not won, lost or closed)</option>
               {LEAD_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
             <select name="archived" defaultValue={f.archived || ""} aria-label="Archived">
@@ -106,6 +113,7 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
 
           <form id="merge-form" action="/api/admin/leads/merge-many" method="post">
           <input type="hidden" name="back" value={`/admin/leads${qs ? `?${qs}` : ""}`} />
+          {myDefault && <p className="fine" style={{ textAlign: "left", margin: "8px 0 0" }}>Showing open Labb leads, your default view. <Link href="/admin/leads?all=1">Show all leads</Link></p>}
           <MergeBar />
           <div className="compare-wrap" style={{ marginTop: 12 }}>
             <table className="compare admin-table leads-table">

@@ -12,6 +12,8 @@ export async function findLeads(f: LeadFilters, limit = 500) {
   const like = `%${q}%`;
   const segment = isSegment(f.segment) ? f.segment : "";
   const status = isStatus(f.status) ? f.status : "";
+  // "open": every status still being worked (not won, lost, not qualified or an existing client).
+  const openOnly = f.status === "open";
   const owner = f.owner === "labb" || f.owner === "partner" ? f.owner : "";
   const partner = /^[0-9a-f-]{36}$/.test(f.partner || "") ? f.partner! : "";
   const type = /^[a-z-]{2,40}$/.test(f.type || "") ? f.type! : "";
@@ -25,7 +27,7 @@ export async function findLeads(f: LeadFilters, limit = 500) {
     where true
       ${q ? db`and (lower(coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'')) like ${like} or lower(l.email) like ${like} or lower(coalesce(l.company,'')) like ${like} or lower(coalesce(l.state,'')) like ${like})` : db``}
       ${segment ? db`and l.segment = ${segment}` : db``}
-      ${status ? db`and l.status = ${status}` : db`and l.status <> 'not-qualified'`}
+      ${status ? db`and l.status = ${status}` : openOnly ? db`and l.status not in ('won', 'lost', 'not-qualified', 'existing-client')` : db`and l.status <> 'not-qualified'`}
       ${type ? db`and l.type = ${type}` : db``}
       ${owner ? db`and l.owner = ${owner}` : db``}
       ${partner ? db`and l.partner_id = ${partner}` : db``}
