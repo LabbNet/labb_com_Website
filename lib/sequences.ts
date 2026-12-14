@@ -722,3 +722,27 @@ export async function runTransportStartToday() {
     await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
   }
 }
+
+// One-time (2026-12-14): every lead whose email is an existing client (on any lead, or CRM stage Customer) is
+// tagged too, so earlier duplicates and later submissions drop off the Leads page. Migration 132 sets the flag.
+export async function runExistingClientBackfill() {
+  const db = sql();
+  const key = "existing_client_backfill_2026_12_14";
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const rows = await db<{ id: string; email: string; company: string | null }[]>`
+      update leads l set existing_client = true, status = 'existing-client', updated_at = now()
+      where not l.existing_client and (
+        exists (select 1 from leads o where lower(o.email) = lower(l.email) and o.existing_client and o.id <> l.id)
+        or exists (select 1 from crm_people p where p.key = lower(l.email) and p.stage = 'customer'))
+      returning l.id, l.email, l.company`;
+    for (const r of rows) await db`insert into lead_events (lead_id, event, detail) values (${r.id}, 'existing-client', 'Tagged as an existing client: this email is already an existing client')`;
+    const msg = `done: ${rows.length} leads tagged`;
+    await db`update site_settings set value = ${msg}, updated_at = now() where key = ${key}`;
+    console.log(`[existing clients] ${msg}${rows.length ? `: ${rows.slice(0, 40).map((r) => r.company || r.email).join("; ")}` : ""}`);
+  } catch (e) {
+    console.error("[existing clients] backfill failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
+  }
+}

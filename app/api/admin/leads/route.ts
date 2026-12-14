@@ -32,7 +32,10 @@ export async function POST(req: Request) {
     const status = field(fd, "status", 20);
     if (isStatus(status) && status !== lead.status) {
       await db`update leads set status = ${status}, existing_client = ${status === "existing-client"}, updated_at = now() where id = ${id}`;
-      if (status === "existing-client") await upsertPerson(lead.email.toLowerCase(), { stage: "customer" });
+      if (status === "existing-client") {
+        await upsertPerson(lead.email.toLowerCase(), { stage: "customer" });
+        await tagOtherLeads(lead, actor);
+      }
       await logLeadEvent(id, "status", `${statusLabel(lead.status)} to ${statusLabel(status)}`, actor);
       await flash(`Status set to ${statusLabel(status)}.`);
     }
@@ -206,7 +209,14 @@ export async function POST(req: Request) {
   } else if (action === "client") {
     const on = fd.get("on") === "1";
     await db`update leads set existing_client = ${on}, status = ${on ? "existing-client" : "contacted"}, updated_at = now() where id = ${id}`;
-    if (on) await upsertPerson(lead.email.toLowerCase(), { stage: "customer" });
+    if (on) {
+      await upsertPerson(lead.email.toLowerCase(), { stage: "customer" });
+      await tagOtherLeads(lead, actor);
+    } else {
+      // Removing the tag: the person is a prospect again on all their leads, and new leads won't be tagged.
+      await db`update leads set existing_client = false, status = 'contacted', updated_at = now() where lower(email) = ${lead.email.toLowerCase()} and id <> ${id} and existing_client`;
+      await db`update crm_people set stage = 'new' where key = ${lead.email.toLowerCase()} and stage = 'customer'`;
+    }
     await logLeadEvent(id, on ? "existing-client" : "prospect", on ? "Tagged as an existing client; removed from the prospect list" : "Existing client tag removed", actor);
     await flash(on ? "Tagged as an existing client. It's out of the lead list; find it under the Existing clients filter." : "Existing client tag removed. Status set to Contacted.");
   } else if (action === "merge-other") {
@@ -236,4 +246,11 @@ export async function POST(req: Request) {
     await flash(archived ? "Lead archived. It stays in the database and can be restored." : "Lead restored.");
   }
   return go(req, back);
+}
+
+// Tagging someone as an existing client tags every lead with their email, so none stay on the Leads page.
+async function tagOtherLeads(lead: { id: string; email: string }, actor: { id: string; name: string }) {
+  const rows = await sql()<{ id: string }[]>`update leads set existing_client = true, status = 'existing-client', updated_at = now()
+    where lower(email) = ${lead.email.toLowerCase()} and id <> ${lead.id} and not existing_client returning id`;
+  for (const r of rows) await logLeadEvent(r.id, "existing-client", `Tagged as an existing client along with lead #${lead.id} (same email)`, actor);
 }
