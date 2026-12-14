@@ -57,10 +57,15 @@ export async function POST(req: Request) {
   const hostId = host ? host.id : null;
   // Existing clients book support calls here too. They go on the Meetings page only, never the Leads page:
   // their lead is marked as an existing client (the Leads page leaves those out).
-  const [known] = await db<{ n: number }[]>`select count(*)::int as n from leads where lower(email) = ${v.email} and existing_client`;
-  const client = field(fd, "purpose", 10) === "client" || known.n > 0;
+  const [known] = await db<{ yes: boolean }[]>`select lead_email_is_client(${v.email}) as yes`;
+  const client = field(fd, "purpose", 10) === "client" || known.yes;
   let [lead] = await db<LeadRow[]>`select * from leads where lower(email) = ${v.email} and owner = 'labb' and not archived order by existing_client desc, created_at desc limit 1`;
   const token = lead?.book_token || newToken();
+  if (lead && known.yes && !lead.existing_client) {
+    // A Fastest Labs or CPP member email on an older, untagged lead: tag it so it leaves the Leads page.
+    await db`update leads set existing_client = true, status = 'existing-client', updated_at = now() where id = ${lead.id}`;
+    await logLeadEvent(lead.id, "existing-client", "Tagged as an existing client when they booked a call (Fastest Labs or CPP member email)", null);
+  }
   if (lead) {
     [lead] = await db<LeadRow[]>`update leads set book_token = ${token}, accepted_at = coalesce(accepted_at, now()),
       meeting_host = ${hostId ?? lead.meeting_host ?? null}, company = coalesce(company, ${v.company}), updated_at = now() where id = ${lead.id} returning *`;

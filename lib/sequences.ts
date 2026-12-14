@@ -773,3 +773,23 @@ export async function runFlClientCheck() {
     await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
   }
 }
+
+// One-time (2026-12-14): tag leads from @fastestlabs.com and CPP member emails as existing clients (migration 134).
+export async function runFlCppClientTag() {
+  const db = sql();
+  const key = "existing_client_fl_cpp_2026_12_14";
+  const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
+  if (!claim) return;
+  try {
+    const rows = await db<{ id: string; email: string; company: string | null }[]>`
+      update leads l set existing_client = true, status = 'existing-client', updated_at = now()
+      where not l.existing_client and lead_email_is_client(l.email) returning l.id, l.email, l.company`;
+    for (const r of rows) await db`insert into lead_events (lead_id, event, detail) values (${r.id}, 'existing-client', 'Tagged as an existing client: Fastest Labs or CPP member email')`;
+    const msg = `done: ${rows.length} leads tagged`;
+    await db`update site_settings set value = ${msg}, updated_at = now() where key = ${key}`;
+    console.log(`[existing clients] FL/CPP ${msg}${rows.length ? `: ${rows.map((r) => `#${r.id} ${r.company || ""} <${r.email}>`).join("; ")}` : ""}`);
+  } catch (e) {
+    console.error("[existing clients] FL/CPP tagging failed", e);
+    await db`update site_settings set value = 'pending', updated_at = now() where key = ${key}`;
+  }
+}
