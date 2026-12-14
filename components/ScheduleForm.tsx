@@ -34,6 +34,13 @@ export async function ScheduleForm({ host, partner, m }: { host: { id: string; n
                 <div className="field"><label htmlFor="sc-em">Work email<span className="req">*</span></label><input id="sc-em" name="email" type="email" required maxLength={200} autoComplete="email" /></div>
                 <div className="field"><label htmlFor="sc-co">Organization<span className="req">*</span></label><input id="sc-co" name="company" required maxLength={160} autoComplete="organization" /></div>
                 <div className="field"><label htmlFor="sc-ph">Phone (optional)</label><input id="sc-ph" name="phone" type="tel" maxLength={40} autoComplete="tel" /></div>
+                {!partner && (
+                  <div className="field full">
+                    <span style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>What is this call about?<span className="req">*</span></span>
+                    <label className="check"><input type="radio" name="purpose" value="new" required defaultChecked /><span>I&apos;m new to Labb</span></label>
+                    <label className="check"><input type="radio" name="purpose" value="client" required /><span>I&apos;m an existing Labb client (support or account question)</span></label>
+                  </div>
+                )}
                 <div className="field"><label htmlFor="sc-nt">Anything we should know? (optional)</label><input id="sc-nt" name="notes" maxLength={1000} placeholder="Locations, number of employees, current program" /></div>
               </div>
             </SlotPicker>

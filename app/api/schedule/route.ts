@@ -55,17 +55,21 @@ export async function POST(req: Request) {
     return go(req, `/meet/${mtoken}?m=booked`);
   }
   const hostId = host ? host.id : null;
-  let [lead] = await db<LeadRow[]>`select * from leads where lower(email) = ${v.email} and owner = 'labb' and not archived order by created_at desc limit 1`;
+  // Existing clients book support calls here too. They go on the Meetings page only, never the Leads page:
+  // their lead is marked as an existing client (the Leads page leaves those out).
+  const [known] = await db<{ n: number }[]>`select count(*)::int as n from leads where lower(email) = ${v.email} and existing_client`;
+  const client = field(fd, "purpose", 10) === "client" || known.n > 0;
+  let [lead] = await db<LeadRow[]>`select * from leads where lower(email) = ${v.email} and owner = 'labb' and not archived order by existing_client desc, created_at desc limit 1`;
   const token = lead?.book_token || newToken();
   if (lead) {
     [lead] = await db<LeadRow[]>`update leads set book_token = ${token}, accepted_at = coalesce(accepted_at, now()),
       meeting_host = ${hostId ?? lead.meeting_host ?? null}, company = coalesce(company, ${v.company}), updated_at = now() where id = ${lead.id} returning *`;
   } else {
     [lead] = await db<LeadRow[]>`
-      insert into leads (type, segment, first_name, last_name, email, phone, company, message, page, data, owner, accepted_at, book_token, meeting_host)
+      insert into leads (type, segment, first_name, last_name, email, phone, company, message, page, data, owner, accepted_at, book_token, meeting_host, existing_client, status)
       values ('meeting-request', 'other', ${v.first}, ${v.last || null}, ${v.email}, ${v.phone || null}, ${v.company}, ${v.notes || null}, ${back},
-        ${db.json({})}, 'labb', now(), ${token}, ${hostId}) returning *`;
-    await logLeadEvent(lead.id, "received", `Booked a call from the scheduling link${host ? ` for ${host.name}` : ""}`, null);
+        ${db.json(client ? { supportCall: true } : {})}, 'labb', now(), ${token}, ${hostId}, ${client}, ${client ? "existing-client" : "new"}) returning *`;
+    await logLeadEvent(lead.id, "received", `${client ? "Existing client booked a support call" : "Booked a call"} from the scheduling link${host ? ` for ${host.name}` : ""}`, null);
   }
   const r = await bookMeeting(lead, token, field(fd, "start", 40), v.notes || null, v.phone);
   if (r !== "booked") return go(req, `${back}?m=${r}`);
