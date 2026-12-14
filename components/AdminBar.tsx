@@ -39,6 +39,7 @@ const SECTIONS = [
     links: [
       { href: "/admin/members", label: "Members" },
       { href: "/admin/members/agreement", label: "Agreement" },
+      { href: "/admin/cpp-videos", label: "Videos" },
       { href: "/admin/pricing", label: "Pricing" },
       { href: "/admin/trade-shows", label: "Trade shows" },
       { href: "/admin/shelf-life", label: "Shelf-life requests" },
