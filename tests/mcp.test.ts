@@ -232,9 +232,19 @@ describe("/api/mcp auth", () => {
     expect((await from("198.51.100.2", "bad-token")).status).toBe(401);
   });
 
-  it("GET and DELETE are 405 (stateless server)", async () => {
-    expect((await GET()).status).toBe(405);
-    expect((await DELETE()).status).toBe(405);
+  it("GET and DELETE check the bearer first (401 like POST), then are 405 (stateless server) (Task 8 fixes 4)", async () => {
+    for (const handler of [GET, DELETE]) {
+      const req = (bearer: string | null) =>
+        new Request(URL_MCP, { method: handler === GET ? "GET" : "DELETE", headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} });
+      for (const bearer of [null, "not-a-real-token"]) {
+        const res = await handler(req(bearer));
+        expect(res.status).toBe(401);
+        expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="https://labb.test/.well-known/oauth-protected-resource/api/mcp"');
+      }
+      const ok = await handler(req(token));
+      expect(ok.status).toBe(405);
+      expect(ok.headers.get("allow")).toBe("POST");
+    }
   });
 });
 

@@ -103,10 +103,14 @@ function notAllowed(): Response {
   });
 }
 
-export async function GET(): Promise<Response> {
-  return notAllowed();
+// Every method authenticates first (and counts toward the per-IP failure limit), so an unauthenticated
+// caller learns nothing beyond the 401.
+export async function GET(req: Request): Promise<Response> {
+  const a = await authenticate(req);
+  return "refuse" in a ? a.refuse : notAllowed();
 }
 
-export async function DELETE(): Promise<Response> {
-  return notAllowed();
+export async function DELETE(req: Request): Promise<Response> {
+  const a = await authenticate(req);
+  return "refuse" in a ? a.refuse : notAllowed();
 }
