@@ -5,10 +5,11 @@ import { isSegment, isStatus } from "@/lib/segments";
 
 export type LeadFilters = { q?: string; segment?: string; owner?: string; partner?: string; status?: string; archived?: string; client?: string; type?: string };
 
-// Extra filters used only by lib/admin/leads searchLeads (the MCP lead search). Kept out of LeadFilters
+// Extra options used only by lib/admin/leads searchLeads (the MCP lead search). Kept out of LeadFilters
 // so the web list and CSV export, which pass raw query params, behave exactly as before.
-// `from` is inclusive, `until` exclusive; both are already-validated dates.
-export type LeadRange = { from?: Date; until?: Date };
+// `from` is inclusive, `until` exclusive; both are already-validated dates. `memberPartners`: show the
+// partner's name and clinic only while that account's role is 'member' (null for an admin or reader).
+export type LeadRange = { from?: Date; until?: Date; memberPartners?: boolean };
 
 // Shared by the admin lead list and the CSV export so both always show the same rows.
 export async function findLeads(f: LeadFilters, limit = 500, x: LeadRange = {}) {
@@ -27,7 +28,9 @@ export async function findLeads(f: LeadFilters, limit = 500, x: LeadRange = {}) 
   const client = f.client === "yes" || status === "existing-client" ? true : f.client === "all" ? null : false;
 
   return db<LeadRow[]>`
-    select l.*, m.name as partner_name, m.clinic as partner_clinic
+    select l.*, ${x.memberPartners
+      ? db`case when m.role = 'member' then m.name end as partner_name, case when m.role = 'member' then m.clinic end as partner_clinic`
+      : db`m.name as partner_name, m.clinic as partner_clinic`}
     from leads l left join members m on m.id = l.partner_id
     where true
       ${q ? db`and (lower(coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'')) like ${like} or lower(l.email) like ${like} or lower(coalesce(l.company,'')) like ${like} or lower(coalesce(l.state,'')) like ${like}

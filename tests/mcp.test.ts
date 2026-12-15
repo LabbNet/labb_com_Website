@@ -5,6 +5,8 @@ import { sql } from "@/lib/db";
 import type { Member } from "@/lib/auth";
 import type { AdminCtx } from "@/lib/admin/context";
 import { createMember, createResetLink } from "@/lib/admin/members";
+import { passLead, returnLead } from "@/lib/admin/leads";
+import { findLeads } from "@/lib/leadQuery";
 import { mailProviders } from "@/lib/mail";
 import { createCode, exchangeCode, registerClient } from "@/lib/oauth";
 import { decidePending } from "@/lib/pending";
@@ -1023,6 +1025,55 @@ describe("catalog tools", () => {
 });
 
 describe("staff accounts are left out of every member-identifying read (Task 8 fixes B)", () => {
+  it("a lead's partner shows by name only while that account is a member; made an admin, MCP output says null or (not a CPP member) and the web list is unchanged (Task 8 fixes 2, item 3)", async () => {
+    const NAME = "Quinn Staffpartner";
+    const CLINIC = "Staffpartner Test Clinic";
+    const partner = await cppPartner(NAME);
+    await sql()`update members set clinic = ${CLINIC} where id = ${partner.id}`;
+    const lead = await makeLead();
+    const prop = await call("lead_pass_to_partner", { leadId: lead.id, partnerId: partner.id });
+    expect((await decidePending(approvalId(prop), admin, "approve")).ok).toBe(true);
+    // While a member, the name shows.
+    expect((await call("lead_get", { leadId: lead.id })).data.lead).toMatchObject({ partner_name: NAME, partner_clinic: CLINIC });
+
+    await sql()`update members set role = 'admin' where id = ${partner.id}`;
+
+    const s = await call("leads_search", {});
+    const row = (s.data.leads as { id: string; partner: unknown }[]).find((l) => String(l.id) === String(lead.id))!;
+    expect(row.partner).toEqual({ id: partner.id, name: null, clinic: null });
+    const g = await call("lead_get", { leadId: lead.id });
+    expect(g.data.lead).toMatchObject({ partner_id: partner.id, partner_name: null, partner_clinic: null });
+
+    const ret = await call("lead_return", { leadId: lead.id });
+    expect(ret.isError, ret.text).toBeFalsy();
+    expect(ret.data.summary).toBe(`Pass lead #${lead.id} (Pat ${lead.last_name}, Example Clinic) back to Labb from (not a CPP member).`);
+    const pend = await call("pending_action_get", { id: approvalId(ret) });
+    expect(pend.data.summary).toBe(ret.data.summary);
+
+    // A pass proposed for this lead now fails validation without naming the account; the outcome says so.
+    await sql()`update leads set owner = 'labb', partner_id = null where id = ${lead.id}`;
+    const other = await cppPartner("Other Member");
+    const pass2 = await call("lead_pass_to_partner", { leadId: lead.id, partnerId: other.id });
+    await sql()`update leads set owner = 'partner', partner_id = ${partner.id} where id = ${lead.id}`;
+    expect((await decidePending(approvalId(pass2), admin, "approve")).ok).toBe(false);
+    const pend2 = await call("pending_action_get", { id: approvalId(pass2) });
+    expect(pend2.data.result).toBe(`Lead #${lead.id} is already passed to (not a CPP member). Return it to Labb first.`);
+
+    // The strict (approval) paths of the writes say the same.
+    const claudeCtx: AdminCtx = { actor: { id: admin.id, name: admin.name, email: admin.email }, channel: "claude", ip: null };
+    const p = await passLead(claudeCtx, String(lead.id), other.id, { strict: true });
+    expect(p).toEqual({ ok: false, error: `Lead #${lead.id} is already passed to (not a CPP member). Return it to Labb first.` });
+    const r = await returnLead(claudeCtx, String(lead.id), { strict: true, partnerId: other.id });
+    expect(r).toEqual({ ok: false, error: `Lead #${lead.id} is with (not a CPP member), not the partner given.` });
+
+    // lead_get is checked by its fields above: its history keeps the "passed" entry as it was written.
+    for (const out of [s, ret, pend, pend2]) for (const bad of [NAME, CLINIC]) expect(out.text, bad).not.toContain(bad);
+
+    // The web list and CSV export (findLeads without the MCP option) still show the name, as on main.
+    const web = (await findLeads({})).find((l) => String(l.id) === String(lead.id))!;
+    expect(web).toMatchObject({ partner_name: NAME, partner_clinic: CLINIC });
+  });
+
   it("analytics_signed_in has no staff option and leaves out admins and readers by their current role", async () => {
     const m = await cppPartner("Mia Member");
     const promoted = await makeAdmin({ name: "Pam Promoted" });

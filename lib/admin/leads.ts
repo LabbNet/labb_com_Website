@@ -15,6 +15,8 @@ import type { Executor } from "@/lib/pending";
 
 export const LEAD_NOT_FOUND = "Lead not found.";
 const NO_PARTNER = "Choose an active CPP member.";
+/** Shown to Claude in place of a lead partner's name once that account is no longer a member (made an admin or reader). */
+const NOT_A_MEMBER = "(not a CPP member)";
 const NOTE_MAX = 4000;
 
 const isLeadId = (id: unknown): id is string => typeof id === "string" && /^\d{1,18}$/.test(id);
@@ -157,7 +159,8 @@ export function clampLimit(n: unknown, def = 50, max = 200): number {
  */
 export async function searchLeads(s: LeadSearch): Promise<PublicLead[]> {
   const { from, to, limit, ...filters } = s;
-  const x: LeadRange = {};
+  // Partner name and clinic only while the partner is a member (an account later made staff shows null).
+  const x: LeadRange = { memberPartners: true };
   if (from) x.from = parseDate("from", from).at;
   if (to) {
     const t = parseDate("to", to);
@@ -179,7 +182,8 @@ export async function getLead(id: string): Promise<{ lead: PublicLead; contacts:
   if (!isLeadId(id)) return null;
   const db = sql();
   const [lead] = await db<LeadRow[]>`
-    select l.*, m.name as partner_name, m.clinic as partner_clinic from leads l left join members m on m.id = l.partner_id where l.id = ${id}`;
+    select l.*, case when m.role = 'member' then m.name end as partner_name, case when m.role = 'member' then m.clinic end as partner_clinic
+    from leads l left join members m on m.id = l.partner_id where l.id = ${id}`;
   if (!lead) return null;
   const [contacts, events, quotes, staff] = await Promise.all([
     contactsFor([id]),
@@ -296,14 +300,16 @@ export async function passLead(
   const actor = leadActor(ctx);
   type Passed = { ok: true; lead: LeadRow; partner: Partner; label: string } | { ok: false; error: string };
   const done = await begin<Passed>(async (tx) => {
-    const [lead] = await tx<(LeadRow & { cur_name: string | null; cur_clinic: string | null })[]>`
-      select l.*, m.name as cur_name, m.clinic as cur_clinic
+    // cur_*: the current partner, for the strict (Claude) message only; named only while a member.
+    const [lead] = await tx<(LeadRow & { cur_name: string | null; cur_clinic: string | null; cur_staff: boolean })[]>`
+      select l.*, case when m.role = 'member' then m.name end as cur_name, case when m.role = 'member' then m.clinic end as cur_clinic,
+        coalesce(m.role <> 'member', false) as cur_staff
       from leads l left join members m on m.id = l.partner_id where l.id = ${id} for update of l`;
     if (!lead) return bad(LEAD_NOT_FOUND);
     if (opts.strict) {
       if (lead.archived) return bad(archivedMsg(id));
       if (lead.owner !== "labb") {
-        const cur = lead.cur_name ? partnerLabel({ name: lead.cur_name, clinic: lead.cur_clinic }) : "a partner";
+        const cur = lead.cur_staff ? NOT_A_MEMBER : lead.cur_name ? partnerLabel({ name: lead.cur_name, clinic: lead.cur_clinic }) : "a partner";
         return bad(`Lead #${id} is already passed to ${cur}. Return it to Labb first.`);
       }
     }
@@ -320,9 +326,10 @@ export async function passLead(
     const label = partnerLabel(partner);
     await logLeadEvent(id, "passed", label, actor, tx);
     await audit(ctx, "lead", id, "passed", label, tx);
-    const { cur_name: _n, cur_clinic: _c, ...row } = lead;
+    const { cur_name: _n, cur_clinic: _c, cur_staff: _s, ...row } = lead;
     void _n;
     void _c;
+    void _s;
     return { ok: true, lead: row, partner, label };
   });
   if (!done.ok) return done;
@@ -347,15 +354,16 @@ export async function returnLead(
 ): Promise<Result> {
   if (!isLeadId(id)) return fail(LEAD_NOT_FOUND);
   return begin(async (tx) => {
-    const [lead] = await tx<{ owner: string; archived: boolean; partner_id: string | null; partner_name: string | null; partner_clinic: string | null }[]>`
-      select l.owner, l.archived, l.partner_id, m.name as partner_name, m.clinic as partner_clinic
+    const [lead] = await tx<{ owner: string; archived: boolean; partner_id: string | null; partner_name: string | null; partner_clinic: string | null; partner_staff: boolean }[]>`
+      select l.owner, l.archived, l.partner_id, m.name as partner_name, m.clinic as partner_clinic, coalesce(m.role <> 'member', false) as partner_staff
       from leads l left join members m on m.id = l.partner_id where l.id = ${id} for update of l`;
     if (!lead) return fail(LEAD_NOT_FOUND);
+    // label goes into the admin audit row as it always has; Claude's message names the partner only while a member.
     const label = lead.partner_name ? partnerLabel({ name: lead.partner_name, clinic: lead.partner_clinic }) : null;
     if (opts.strict) {
       if (lead.archived) return fail(archivedMsg(id));
       if (lead.owner !== "partner") return fail(withLabbMsg(id));
-      if (!opts.partnerId || lead.partner_id !== opts.partnerId) return fail(notThatPartner(id, label));
+      if (!opts.partnerId || lead.partner_id !== opts.partnerId) return fail(notThatPartner(id, lead.partner_staff ? NOT_A_MEMBER : label));
     }
     if (lead.owner !== "partner") return ok("Lead is already with Labb.");
     await tx`update leads set owner = 'labb', partner_id = null, accepted_at = null, accepted_by = null, updated_at = now() where id = ${id}`;
@@ -388,13 +396,17 @@ function parseLeadId(input: unknown): string | Bad {
 }
 
 type LeadForSummary = Pick<LeadRow, "id" | "first_name" | "last_name" | "company" | "email" | "owner" | "archived" | "partner_id"> & {
+  /** Name and clinic only while the partner account is a member; partner_staff when it is not. */
   partner_name: string | null;
   partner_clinic: string | null;
+  partner_staff: boolean;
 };
 
 async function leadForSummary(id: string): Promise<LeadForSummary | Bad> {
   const [lead] = await sql()<LeadForSummary[]>`
-    select l.id, l.first_name, l.last_name, l.company, l.email, l.owner, l.archived, l.partner_id, m.name as partner_name, m.clinic as partner_clinic
+    select l.id, l.first_name, l.last_name, l.company, l.email, l.owner, l.archived, l.partner_id,
+      case when m.role = 'member' then m.name end as partner_name, case when m.role = 'member' then m.clinic end as partner_clinic,
+      coalesce(m.role <> 'member', false) as partner_staff
     from leads l left join members m on m.id = l.partner_id where l.id = ${id}`;
   if (!lead) return bad(`Lead #${id} was not found.`);
   if (lead.archived) return bad(archivedMsg(id));
@@ -409,7 +421,7 @@ function leadTitle(l: LeadForSummary): string {
 }
 
 const currentPartner = (l: LeadForSummary) =>
-  l.partner_name ? partnerLabel({ name: l.partner_name, clinic: l.partner_clinic }) : "a partner";
+  l.partner_staff ? NOT_A_MEMBER : l.partner_name ? partnerLabel({ name: l.partner_name, clinic: l.partner_clinic }) : "a partner";
 
 const passExecutor: Executor = {
   async validate(input) {
@@ -446,7 +458,7 @@ const returnExecutor: Executor = {
     const lead = await leadForSummary(id);
     if ("ok" in lead) return lead;
     if (lead.owner !== "partner") return bad(withLabbMsg(id));
-    if (lead.partner_id !== partnerId) return bad(notThatPartner(id, lead.partner_name ? currentPartner(lead) : null));
+    if (lead.partner_id !== partnerId) return bad(notThatPartner(id, lead.partner_name || lead.partner_staff ? currentPartner(lead) : null));
     return { ok: true, summary: `Pass lead #${id} (${leadTitle(lead)}) back to Labb from ${currentPartner(lead)}.` };
   },
   async run(input, ctx) {
