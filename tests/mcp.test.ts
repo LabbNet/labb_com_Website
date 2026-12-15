@@ -327,6 +327,30 @@ describe("/api/mcp protocol", () => {
     expect((await bad.json()).error.code).toBe(-32700);
   });
 
+  it("a batch padded with whitespace, or sent as text/plain, is refused the same way; nothing in it runs (Task 8 fixes 2, item 5)", async () => {
+    const lead = await makeLead();
+    const batch = JSON.stringify([
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lead_set_status", arguments: { leadId: lead.id, status: "won" } } },
+    ]);
+    const forms: [string, string][] = [
+      ["application/json", ` \n\t ${batch} \r\n `],
+      ["text/plain", batch],
+      ["text/plain", `\n  ${batch}\n`],
+    ];
+    for (const [type, body] of forms) {
+      const res = await POST(new Request(URL_MCP, {
+        method: "POST",
+        headers: { "Content-Type": type, Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}`, "cf-connecting-ip": "203.0.113.9" },
+        body,
+      }));
+      expect(res.status, type).toBe(400);
+      expect(await res.json()).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "Batch requests are not supported" }, id: null });
+    }
+    const [row] = await sql()`select status from leads where id = ${lead.id}`;
+    expect(row.status).toBe("new");
+    expect(await sql()`select 1 from admin_events where entity_id = ${String(lead.id)}`).toHaveLength(0);
+  });
+
   it("a body over 2 MB is 413 by the bytes read, also when chunked with no content-length; a declared one too (Task 8 fixes 5)", async () => {
     const chunk = new TextEncoder().encode(" ".repeat(64 * 1024));
     let sent = 0;
