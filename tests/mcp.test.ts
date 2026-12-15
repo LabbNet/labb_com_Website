@@ -134,11 +134,26 @@ beforeEach(async () => {
   token = await mint(admin);
 });
 
+const SECRET_KEY = /token|secret|password|session_version/i;
+
+/** Every key in a parsed tool output, at any depth (objects inside arrays and nested objects too). */
+function keysOf(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) for (const x of v) keysOf(x, out);
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.push(k); keysOf(x, out); }
+  return out;
+}
+
 const leakFree = () => {
   for (const t of outputs) {
     expect(t).not.toMatch(/token=/);
-    expect(t).not.toContain("password_hash");
-    expect(t).not.toContain("session_version");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(t);
+    } catch {
+      parsed = undefined; // error text, not JSON
+    }
+    // No key that names a token, secret, password or session version, at any depth.
+    expect(keysOf(parsed).filter((k) => SECRET_KEY.test(k))).toEqual([]);
     // Mail provider keys or their variable names (no provider is configured in tests; this guards the shape).
     expect(t).not.toMatch(/SENDGRID_API_KEY|RESEND_API_KEY|SMTP_PASS|SMTP_USER|SG\.[\w-]{10,}/);
     // Analytics never exposes visitor or session ids.
@@ -379,6 +394,43 @@ describe("lead tools", () => {
     expect((await sql()`select owner from leads where id = ${lead.id}`)[0].owner).toBe("partner");
   });
 });
+
+describe("lead output is an allow-list (Task 8 fixes A)", () => {
+  it("book_token, passed_by, accepted_by, meeting_host, data.ip and secret-named data keys never reach any tool output", async () => {
+    const BOOK = "bk_secret_value_7f3a9c";
+    const partner = await cppPartner();
+    const lead = await makeLead({
+      message: "Hello",
+      data: { ip: "198.51.100.77", captcha_token: "cap_value_91x", password: "pw_value_22y", fleet: "12 trucks" },
+    });
+    await sql()`update leads set book_token = ${BOOK}, passed_by = ${admin.id}, accepted_by = ${partner.id}, meeting_host = ${admin.id} where id = ${lead.id}`;
+    const [q] = await sql()`insert into member_quotes (lead_id, member_id, status, state, total_cents) values (${lead.id}, ${partner.id}, 'sent', 'TX', 1000) returning id`;
+
+    const s = await call("leads_search", {});
+    const g = await call("lead_get", { leadId: lead.id });
+    const qg = await call("quote_get", { quoteId: q.id });
+    const prop = await call("lead_pass_to_partner", { leadId: lead.id, partnerId: partner.id });
+    expect(prop.isError, prop.text).toBeFalsy();
+    const pend = await call("pending_action_get", { id: approvalId(prop) });
+    for (const r of [s, g, qg, prop, pend]) expect(r.isError, r.text).toBeFalsy();
+
+    const l = g.data.lead as Record<string, unknown>;
+    // The fields Claude gets, and nothing else.
+    expect(Object.keys(l).sort()).toEqual([...LEAD_FIELDS].sort());
+    expect(l.data).toEqual({ fleet: "12 trucks" });
+    for (const t of outputs) {
+      for (const bad of [BOOK, "book_token", "passed_by", "accepted_by", "meeting_host", "198.51.100.77", "cap_value_91x", "pw_value_22y"]) {
+        expect(t, bad).not.toContain(bad);
+      }
+    }
+  });
+});
+
+const LEAD_FIELDS = [
+  "id", "type", "segment", "products", "first_name", "last_name", "email", "phone", "company", "city", "state", "industry", "volume",
+  "interest", "message", "resource", "page", "referrer", "utm", "data", "owner", "partner_id", "partner_name", "partner_clinic",
+  "passed_at", "accepted_at", "status", "archived", "existing_client", "notified", "created_at", "updated_at",
+];
 
 describe("member tools", () => {
   it("member_create with no mail configured refuses and stores nothing", async () => {

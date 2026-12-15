@@ -27,15 +27,65 @@ function begin<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
 
 // ---- Reads ----
 
-/** A lead as the admin page shows it: no submitter IP (kept in data.ip) and no passed_by admin id. */
-export type PublicLead = Omit<LeadRow, "data"> & { data: Record<string, unknown> };
+/**
+ * A lead as Claude gets it: an explicit allow-list of columns. Left out on purpose: book_token (the
+ * /meet/{token} booking secret), passed_by, accepted_by and meeting_host (internal member ids), the
+ * submitter IP (data.ip), and any form field whose name looks like a token, secret or password.
+ */
+export type PublicLead = Pick<
+  LeadRow,
+  | "id" | "type" | "segment" | "products" | "first_name" | "last_name" | "email" | "phone" | "company" | "city" | "state"
+  | "industry" | "volume" | "interest" | "message" | "resource" | "page" | "referrer" | "utm" | "owner" | "partner_id"
+  | "passed_at" | "status" | "archived" | "notified" | "created_at" | "updated_at"
+> & {
+  data: Record<string, unknown>;
+  partner_name: string | null;
+  partner_clinic: string | null;
+  accepted_at: Date | null;
+  existing_client: boolean;
+};
+
+const SECRET_KEY = /token|secret|password|session_version/i;
 
 function publicLead(row: LeadRow): PublicLead {
-  const { passed_by: _by, ...rest } = row as LeadRow & { passed_by?: unknown };
-  void _by;
-  const { ip: _ip, ...data } = (row.data || {}) as Record<string, unknown>;
-  void _ip;
-  return { ...rest, data };
+  const data: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries((row.data || {}) as Record<string, unknown>)) {
+    if (k !== "ip" && !SECRET_KEY.test(k)) data[k] = v;
+  }
+  return {
+    id: row.id,
+    type: row.type,
+    segment: row.segment,
+    products: row.products,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    email: row.email,
+    phone: row.phone,
+    company: row.company,
+    city: row.city,
+    state: row.state,
+    industry: row.industry,
+    volume: row.volume,
+    interest: row.interest,
+    message: row.message,
+    resource: row.resource,
+    page: row.page,
+    referrer: row.referrer,
+    utm: row.utm,
+    data,
+    owner: row.owner,
+    partner_id: row.partner_id,
+    partner_name: row.partner_name ?? null,
+    partner_clinic: row.partner_clinic ?? null,
+    passed_at: row.passed_at,
+    accepted_at: row.accepted_at ?? null,
+    status: row.status,
+    archived: row.archived,
+    existing_client: row.existing_client ?? false,
+    notified: row.notified,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
 }
 
 export type LeadSearch = LeadFilters & { from?: string; to?: string; limit?: number };
