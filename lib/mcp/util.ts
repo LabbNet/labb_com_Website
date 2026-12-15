@@ -27,12 +27,10 @@ const TOKEN_PARAM_ENCODED = /token%3d(?!\[removed\])(?:(?!%26)[^&\s"'<>])+/gi;
 /** Keys dropped in any case: password_hash, session_version, and any token / secret / password name. */
 const DROPPED_KEY = /^(password_hash|session_version)$|(^|_)(token|secret|password)(_|$)|_token$|token_/i;
 /**
- * Output keys that match DROPPED_KEY but are known to be safe. Empty on purpose: every tool's output
- * was checked (the full test suite, logging each key the pattern matches, plus a source scan of
- * lib/admin, lib/mcp/tools and lib/pending), and no legitimate key matches. Add one here only with a
- * reason.
+ * Output keys that match DROPPED_KEY but are known to be safe. Add one here only with a reason.
+ * - has_password: a yes/no flag (whether the account has set a password), never the password or its hash.
  */
-const SAFE_KEYS = new Set<string>();
+export const SAFE_KEYS: ReadonlySet<string> = new Set<string>(["has_password"]);
 
 const dropKey = (k: string) => DROPPED_KEY.test(k) && !SAFE_KEYS.has(k);
 

@@ -11,7 +11,7 @@ import { mailProviders } from "@/lib/mail";
 import { createCode, exchangeCode, registerClient } from "@/lib/oauth";
 import { decidePending } from "@/lib/pending";
 import { resetMcpLimits } from "@/lib/mcp/limits";
-import { json, toolError } from "@/lib/mcp/util";
+import { json, SAFE_KEYS, toolError } from "@/lib/mcp/util";
 import { DELETE, GET, POST } from "@/app/api/mcp/route";
 import { makeAdmin, makeLead, makeMember, resetDb } from "./helpers";
 
@@ -158,7 +158,7 @@ const leakFree = () => {
       parsed = undefined; // error text, not JSON
     }
     // No key that names a token, secret, password or session version, at any depth.
-    expect(keysOf(parsed).filter((k) => SECRET_KEY.test(k))).toEqual([]);
+    expect(keysOf(parsed).filter((k) => SECRET_KEY.test(k) && !SAFE_KEYS.has(k))).toEqual([]);
     // Mail provider keys or their variable names (no provider is configured in tests; this guards the shape).
     expect(t).not.toMatch(/SENDGRID_API_KEY|RESEND_API_KEY|SMTP_PASS|SMTP_USER|SG\.[\w-]{10,}/);
     // Analytics never exposes visitor or session ids.
@@ -673,11 +673,13 @@ describe("every tool output is scrubbed (Task 8 fixes 3)", () => {
       x_password_y: "l", api_secret: "m", deep: [{ book_token: "n", inner: { TOKEN_AT: "o", ok: true } }],
       // Near misses that are not token, secret or password names stay.
       tokens: 1, apiToken: 2, tokenized: 3, secretary: 4, passwordless: 5, name: "Ada",
+      has_password: true, // a safe yes/no flag (SAFE_KEYS)
     })));
     expect(out).toEqual({
       nested: { list: [{ keep: 1 }] },
       deep: [{ inner: { ok: true } }],
       tokens: 1, apiToken: 2, tokenized: 3, secretary: 4, passwordless: 5, name: "Ada",
+      has_password: true,
     });
   });
 });
