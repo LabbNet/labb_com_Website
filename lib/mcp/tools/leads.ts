@@ -3,14 +3,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AdminCtx } from "@/lib/admin/context";
 import { addLeadNote, getLead, LEAD_NOT_FOUND, searchLeads, setLeadArchived, setLeadSegment, setLeadStatus, type PublicLead } from "@/lib/admin/leads";
-import { partnerOptions } from "@/lib/leadQuery";
+import { listPartners } from "@/lib/admin/reads";
 import { LEAD_STATUSES, SEGMENTS } from "@/lib/segments";
 import { DESTRUCTIVE, fromResult, json, propose, READ, tool, toolError, WRITE } from "@/lib/mcp/util";
 
 const STATUS = z.enum(LEAD_STATUSES.map((s) => s.value) as [string, ...string[]]);
 const SEGMENT = z.enum(SEGMENTS.map((s) => s.value) as [string, ...string[]]);
-const LEAD_ID = z.union([z.number().int().positive(), z.string().regex(/^\d{1,18}$/)]).describe("Lead number, e.g. 123.");
-const UUID = z.string().uuid();
+const LEAD_ID = z.union([z.number().int().positive(), z.string().max(18).regex(/^\d{1,18}$/)]).describe("Lead number, e.g. 123.");
+const UUID = z.string().max(64).uuid();
 
 const MESSAGE_PREVIEW = 280;
 
@@ -54,9 +54,9 @@ export function register(server: McpServer, ctx: AdminCtx): void {
         partnerId: UUID.optional().describe("Only leads passed to this CPP partner."),
         archived: z.enum(["no", "yes", "all"]).optional().describe("Default no (active leads only)."),
         client: z.enum(["no", "yes", "all"]).optional().describe("Existing clients: no (default, the working list), yes (only them) or all."),
-        from: z.string().optional().describe("Created on or after, ISO date or date-time (UTC unless an offset is given)."),
-        to: z.string().optional().describe("Created on or before, ISO date (whole day) or date-time."),
-        type: z.string().regex(/^[a-z-]{2,40}$/, "type must be a lead form type such as contact or quick-test.").optional().describe("Form type, e.g. contact or quick-test."),
+        from: z.string().max(40).optional().describe("Created on or after, ISO date or date-time (UTC unless an offset is given)."),
+        to: z.string().max(40).optional().describe("Created on or before, ISO date (whole day) or date-time."),
+        type: z.string().max(40).regex(/^[a-z-]{2,40}$/, "type must be a lead form type such as contact or quick-test.").optional().describe("Form type, e.g. contact or quick-test."),
         limit: z.number().int().optional().describe("Rows to return, 1 to 200 (default 50)."),
       },
       annotations: READ,
@@ -134,9 +134,14 @@ export function register(server: McpServer, ctx: AdminCtx): void {
   tool(
     server,
     "partners_list",
-    { title: "List CPP partners", description: "Active CPP members a lead can be passed to.", input: {}, annotations: READ },
-    async () => {
-      const partners = await partnerOptions();
+    {
+      title: "List CPP partners",
+      description: "Active CPP members a lead can be passed to. At most 200 per call (default 200).",
+      input: { limit: z.number().int().optional().describe("Rows to return, 1 to 200 (default 200).") },
+      annotations: READ,
+    },
+    async (a) => {
+      const partners = await listPartners(a.limit);
       return json({ count: partners.length, partners });
     },
   );

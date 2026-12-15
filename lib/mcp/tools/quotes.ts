@@ -19,7 +19,7 @@ export function register(server: McpServer, _ctx: AdminCtx): void {
       input: {
         q: z.string().max(80).optional().describe("Text in partner name or clinic, lead name or company, or state."),
         status: STATUS.optional(),
-        memberId: z.string().uuid().optional().describe("Only quotes by this CPP partner."),
+        memberId: z.string().max(64).uuid().optional().describe("Only quotes by this CPP partner."),
         limit: z.number().int().optional().describe("Rows to return, 1 to 200 (default 50)."),
       },
       annotations: READ,
@@ -36,7 +36,7 @@ export function register(server: McpServer, _ctx: AdminCtx): void {
     {
       title: "Get a quote",
       description: "One quote with its line items, totals (cents and dollars), the partner and the lead.",
-      input: { quoteId: z.union([z.number().int().positive(), z.string().regex(/^\d{1,18}$/)]) },
+      input: { quoteId: z.union([z.number().int().positive(), z.string().max(18).regex(/^\d{1,18}$/)]) },
       annotations: READ,
     },
     async (a) => {

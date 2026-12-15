@@ -305,6 +305,49 @@ describe("/api/mcp protocol", () => {
     expect((await bad.json()).error.code).toBe(-32700);
   });
 
+  it("a body over 2 MB is 413 by the bytes read, also when chunked with no content-length; a declared one too (Task 8 fixes 5)", async () => {
+    const chunk = new TextEncoder().encode(" ".repeat(64 * 1024));
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        // A valid JSON-RPC message padded with whitespace past 2 MB, sent as a stream (no content-length).
+        if (sent === 0) c.enqueue(new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"tools/list"'));
+        if (sent > 2_100_000) {
+          c.enqueue(new TextEncoder().encode("}"));
+          c.close();
+          return;
+        }
+        c.enqueue(chunk);
+        sent += chunk.length;
+      },
+    });
+    const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` };
+    const req = new Request(URL_MCP, { method: "POST", headers, body: stream, duplex: "half" } as RequestInit);
+    expect(req.headers.get("content-length")).toBeNull();
+    expect((await POST(req)).status).toBe(413);
+    const declared = new Request(URL_MCP, { method: "POST", headers: { ...headers, "Content-Length": "2000001" }, body: "{}" });
+    expect((await POST(declared)).status).toBe(413);
+    // Just under the limit is fine.
+    const under = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + " ".repeat(1_900_000);
+    expect((await POST(new Request(URL_MCP, { method: "POST", headers, body: under }))).status).toBe(200);
+  });
+
+  it("every string input of every tool has a maximum length (Task 8 fixes 5)", async () => {
+    const { tools } = await rpc("tools/list");
+    const unbounded: string[] = [];
+    const walk = (schema: Record<string, unknown> | undefined, path: string) => {
+      if (!schema || typeof schema !== "object") return;
+      if (schema.type === "string" || (Array.isArray(schema.type) && schema.type.includes("string"))) {
+        if (!schema.enum && schema.const === undefined && typeof schema.maxLength !== "number") unbounded.push(path);
+      }
+      for (const k of ["anyOf", "oneOf", "allOf"]) for (const [i, sub] of ((schema[k] as Record<string, unknown>[]) ?? []).entries()) walk(sub, `${path}|${k}${i}`);
+      if (schema.items) walk(schema.items as Record<string, unknown>, `${path}[]`);
+      for (const [k, sub] of Object.entries((schema.properties as Record<string, Record<string, unknown>>) ?? {})) walk(sub, `${path}.${k}`);
+    };
+    for (const t of tools as { name: string; inputSchema: Record<string, unknown> }[]) walk(t.inputSchema, t.name);
+    expect(unbounded).toEqual([]);
+  });
+
   it("tools/list returns exactly the plan's tools, none of the forbidden ones, with annotations", async () => {
     const { tools } = await rpc("tools/list");
     const names = tools.map((t: { name: string }) => t.name);
@@ -514,6 +557,23 @@ describe("every tool output is scrubbed (Task 8 fixes 3)", () => {
     const out = json({ a: { password_hash: "x", session_version: 3, ok: 1 }, list: [{ session_version: 1, url: "/s?token=zz9" }], at: new Date(0) });
     expect(JSON.parse((out.content[0] as { text: string }).text)).toEqual({ a: { ok: 1 }, list: [{ url: "/s?token=[removed]" }], at: "1970-01-01T00:00:00.000Z" });
     expect((toolError("bad link token=zz9&y").content[0] as { text: string }).text).toBe("bad link token=[removed]&y");
+  });
+});
+
+describe("partners_list is capped (Task 8 fixes 5)", () => {
+  it("at most 200 partners; limit is clamped to 1..200", async () => {
+    await sql()`
+      insert into members (username, email, name, role, status, cpp_status, clinic)
+      select 'bulkp' || g, 'bulkp' || g || '@example.test', 'Bulk Partner ' || g, 'member', 'active', 'active', 'Bulk Clinic' from generate_series(1, 205) g`;
+    const n = async (args: Record<string, unknown>) => {
+      const r = await call("partners_list", args);
+      expect(r.isError, r.text).toBeFalsy();
+      return [r.data.count, (r.data.partners as unknown[]).length];
+    };
+    expect(await n({})).toEqual([200, 200]);
+    expect(await n({ limit: 5000 })).toEqual([200, 200]);
+    expect(await n({ limit: 0 })).toEqual([1, 1]);
+    expect(await n({ limit: 7 })).toEqual([7, 7]);
   });
 });
 

@@ -19,7 +19,7 @@ import { DESTRUCTIVE, fromResult, json, propose, READ, tool, toolError, WRITE, t
 // admin's own address. Sending to an audience is only possible from /admin/email; no tool here can.
 // Previews use the fixed preview unsubscribe link, so no real per-person link is ever returned.
 
-const CAMPAIGN_ID = z.string().uuid().describe("Campaign id from campaigns_list.");
+const CAMPAIGN_ID = z.string().max(64).uuid().describe("Campaign id from campaigns_list.");
 // The lists /admin/email offers when composing (main's SEND_AUDIENCES). "High priority" is only ever sent on purpose.
 const AUDIENCE = z.enum(SEND_AUDIENCES as [(typeof SEND_AUDIENCES)[number], ...(typeof SEND_AUDIENCES)[number][]]);
 const AUDIENCE_HELP = SEND_AUDIENCES.map((a) => `${a} (${AUDIENCES[a].label})`).join("; ");
@@ -117,9 +117,9 @@ export function register(server: McpServer, ctx: AdminCtx, opts: ServerOpts): vo
       input: {
         id: CAMPAIGN_ID.optional().describe("Leave out to create a new draft."),
         audience: AUDIENCE.describe(`Who it is for: ${AUDIENCE_HELP}.`),
-        subject: z.string().describe("Subject line, up to 200 characters (60 or less reads best)."),
-        preheader: z.string().optional().describe("Preview text shown after the subject, up to 200 characters."),
-        html: z.string().describe("The email body HTML, or a complete HTML email."),
+        subject: z.string().max(1000).describe("Subject line, up to 200 characters (60 or less reads best)."),
+        preheader: z.string().max(1000).optional().describe("Preview text shown after the subject, up to 200 characters."),
+        html: z.string().max(900_000, "The email HTML is too large (900 KB max). Host images online instead of embedding them.").describe("The email body HTML, or a complete HTML email."),
         wrap: z.boolean().describe("true to put the body inside the Labb email frame (logo header)."),
       },
       annotations: WRITE,

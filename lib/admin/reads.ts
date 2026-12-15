@@ -18,6 +18,14 @@ import * as an from "@/lib/analytics";
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const isBigId = (v: unknown): v is string => typeof v === "string" && /^\d{1,18}$/.test(v);
 
+/** Active CPP members a lead can be passed to (lib/leadQuery partnerOptions' filter and order), at most 200. */
+export async function listPartners(limit?: number) {
+  return sql()<{ id: string; name: string; clinic: string | null; email: string }[]>`
+    select id, name, clinic, email from members where role = 'member' and status <> 'disabled' and cpp_status = 'active'
+    order by lower(coalesce(clinic, name)), id
+    limit ${clampLimit(limit, 200)}`;
+}
+
 export const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export type QuoteSummary = {

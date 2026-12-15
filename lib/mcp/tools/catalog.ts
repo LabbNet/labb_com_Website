@@ -29,7 +29,7 @@ import { DESTRUCTIVE, fromResult, json, propose, READ, tool, toolError, WRITE } 
 // `expect`), so approval refuses if the record changed in between.
 
 const NEEDS_APPROVAL = "Nothing changes until the admin opens the returned approval_url and approves it.";
-const ID = z.union([z.number().int().positive(), z.string().regex(/^\d{1,18}$/)]);
+const ID = z.union([z.number().int().positive(), z.string().max(18).regex(/^\d{1,18}$/)]);
 const enumOf = <T extends string>(values: readonly T[]) => z.enum(values as [T, ...T[]]);
 const CENTS = z.number().int().min(0);
 const OPT_CENTS = CENTS.nullable().optional();
@@ -162,7 +162,7 @@ export function register(server: McpServer, ctx: AdminCtx): void {
         "price are saved right away. Changing the status or price returns an approval_url instead; " +
         NEEDS_APPROVAL,
       input: {
-        slug: z.string().regex(/^[a-z0-9-]{1,60}$/).describe("Course slug from courses_list."),
+        slug: z.string().max(60).regex(/^[a-z0-9-]{1,60}$/).describe("Course slug from courses_list."),
         title: z.string().max(160).optional(),
         short: z.string().max(80).optional().describe("Short name."),
         type: enumOf(Object.keys(COURSE_TYPES) as (keyof typeof COURSE_TYPES)[]).optional(),
@@ -201,7 +201,7 @@ export function register(server: McpServer, ctx: AdminCtx): void {
         "Ask to enroll someone in a course. A new email gets a learner account and a setup email; an existing account is emailed. " +
         `Requires email to be set up. ${NEEDS_APPROVAL}`,
       input: {
-        course: z.string().regex(/^[a-z0-9-]{1,60}$/).describe("Course slug from courses_list."),
+        course: z.string().max(60).regex(/^[a-z0-9-]{1,60}$/).describe("Course slug from courses_list."),
         name: z.string().min(1).max(120),
         email: z.string().min(3).max(160),
       },

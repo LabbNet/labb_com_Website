@@ -19,7 +19,7 @@ export function register(server: McpServer, ctx: AdminCtx): void {
       description:
         "Whether a change that needed approval is still waiting, was approved (and what happened), cancelled, failed or expired. " +
         "Pass the id at the end of the approval_url.",
-      input: { id: z.string().uuid().describe("The id at the end of the approval_url.") },
+      input: { id: z.string().max(64).uuid().describe("The id at the end of the approval_url.") },
       annotations: READ,
     },
     async (a) => {

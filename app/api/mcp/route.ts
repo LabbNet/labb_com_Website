@@ -24,6 +24,28 @@ function unauthorized(): Response {
   });
 }
 
+const tooLarge = () =>
+  new Response(JSON.stringify({ error: "Request too large." }), { status: 413, headers: { "Content-Type": "application/json" } });
+
+/** The body as text, or null once more than max bytes have arrived (the rest is not read). */
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 function rpcError(status: number, code: number, message: string): Response {
   return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }), {
     status,
@@ -67,14 +89,15 @@ export async function POST(req: Request): Promise<Response> {
 
   if (!allowMcpCall(auth.tokenId)) return tooMany();
 
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) {
-    return new Response(JSON.stringify({ error: "Request too large." }), { status: 413, headers: { "Content-Type": "application/json" } });
-  }
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return tooLarge();
 
-  // Read the body here so a JSON-RPC batch never reaches the transport (MCP 2025-06 dropped batching).
+  // Read the body here, counting the bytes actually received (a chunked body has no content-length),
+  // so a JSON-RPC batch never reaches the transport (MCP 2025-06 dropped batching).
+  const text = await readCapped(req, MAX_BODY);
+  if (text === null) return tooLarge();
   let body: unknown;
   try {
-    body = JSON.parse(await req.text());
+    body = JSON.parse(text);
   } catch {
     return rpcError(400, -32700, "Parse error: Invalid JSON");
   }

@@ -9,8 +9,8 @@ import { DESTRUCTIVE, json, propose, READ, tool, toolError, WRITE } from "@/lib/
 // password, changes admin access or returns a setup/reset link. Invites only go out by email.
 // Labb admin and reader accounts are never found by these tools (lib/admin/members hides them).
 
-const MEMBER_ID = z.string().uuid().describe("Member id from members_search.");
-const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-03-31.");
+const MEMBER_ID = z.string().max(64).uuid().describe("Member id from members_search.");
+const DAY = z.string().max(10).regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-03-31.");
 
 const NEEDS_APPROVAL = "Nothing changes until the admin opens the returned approval_url and approves it.";
 
