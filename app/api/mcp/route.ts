@@ -24,6 +24,13 @@ function unauthorized(): Response {
   });
 }
 
+function rpcError(status: number, code: number, message: string): Response {
+  return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 function bearer(req: Request): string | null {
   const m = /^Bearer ([\x21-\x7e]+)$/i.exec(req.headers.get("authorization") ?? "");
   return m ? m[1] : null;
@@ -45,6 +52,15 @@ export async function POST(req: Request): Promise<Response> {
     return new Response(JSON.stringify({ error: "Request too large." }), { status: 413, headers: { "Content-Type": "application/json" } });
   }
 
+  // Read the body here so a JSON-RPC batch never reaches the transport (MCP 2025-06 dropped batching).
+  let body: unknown;
+  try {
+    body = JSON.parse(await req.text());
+  } catch {
+    return rpcError(400, -32700, "Parse error: Invalid JSON");
+  }
+  if (Array.isArray(body)) return rpcError(400, -32600, "Batch requests are not supported");
+
   const ip = clientIp(req.headers);
   const ctx = {
     actor: { id: auth.member.id, name: auth.member.name, email: auth.member.email },
@@ -55,7 +71,7 @@ export async function POST(req: Request): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {
-    return await transport.handleRequest(req);
+    return await transport.handleRequest(req, { parsedBody: body });
   } finally {
     void server.close();
   }

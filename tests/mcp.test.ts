@@ -251,6 +251,29 @@ describe("/api/mcp protocol", () => {
     expect((await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, await mint(await makeAdmin()))).status).toBe(200);
   });
 
+  it("a JSON-RPC batch (array body) is refused with 400 before the transport; nothing in it runs (Task 8 fixes 1)", async () => {
+    const lead = await makeLead();
+    const batch = [
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lead_set_status", arguments: { leadId: lead.id, status: "won" } } },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    ];
+    for (const body of [batch, [batch[1]], []]) {
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "Batch requests are not supported" }, id: null });
+    }
+    expect((await sql()`select status from leads where id = ${lead.id}`)[0].status).toBe("new");
+    // A single message still works, and a body that isn't JSON is a parse error.
+    expect((await post({ jsonrpc: "2.0", id: 3, method: "tools/list" })).status).toBe(200);
+    const bad = await POST(new Request(URL_MCP, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` },
+      body: "{not json",
+    }));
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error.code).toBe(-32700);
+  });
+
   it("tools/list returns exactly the plan's tools, none of the forbidden ones, with annotations", async () => {
     const { tools } = await rpc("tools/list");
     const names = tools.map((t: { name: string }) => t.name);
