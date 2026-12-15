@@ -521,6 +521,37 @@ describe("lead output is an allow-list (Task 8 fixes A)", () => {
       }
     }
   });
+
+  it("secret-named keys are dropped at every depth of data and utm (Task 8 fixes 2, item 1)", async () => {
+    const partner = await cppPartner();
+    // The public lead form stores whatever UTM keys it is sent; LeadRow types them as strings.
+    const utm = { source: "fair", reset_token: "utm_reset_val_41a", nested: { campaign: "spring", Session_Secret: "utm_deep_val_52b" } };
+    const lead = await makeLead({
+      utm: utm as unknown as Record<string, string>,
+      data: {
+        fleet: "12 trucks",
+        meta: { api_token: "data_api_val_63c", ref: "flyer" },
+        details: { book_token: "data_book_val_74d", rows: [{ seat: 1, password: "data_arr_val_85e" }] },
+      },
+    });
+    const s = await call("leads_search", {});
+    const g = await call("lead_get", { leadId: lead.id });
+    const prop = await call("lead_pass_to_partner", { leadId: lead.id, partnerId: partner.id });
+    const pend = await call("pending_action_get", { id: approvalId(prop) });
+    for (const r of [s, g, prop, pend]) expect(r.isError, r.text).toBeFalsy();
+
+    const l = g.data.lead as Record<string, unknown>;
+    expect(l.utm).toEqual({ source: "fair", nested: { campaign: "spring" } });
+    expect(l.data).toEqual({ fleet: "12 trucks", meta: { ref: "flyer" }, details: { rows: [{ seat: 1 }] } });
+    for (const t of outputs) {
+      for (const bad of [
+        "reset_token", "utm_reset_val_41a", "Session_Secret", "utm_deep_val_52b", "api_token", "data_api_val_63c",
+        "book_token", "data_book_val_74d", "data_arr_val_85e",
+      ]) {
+        expect(t, bad).not.toContain(bad);
+      }
+    }
+  });
 });
 
 const LEAD_FIELDS = [

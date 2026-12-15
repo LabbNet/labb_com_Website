@@ -30,7 +30,8 @@ function begin<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
 /**
  * A lead as Claude gets it: an explicit allow-list of columns. Left out on purpose: book_token (the
  * /meet/{token} booking secret), passed_by, accepted_by and meeting_host (internal member ids), the
- * submitter IP (data.ip), and any form field whose name looks like a token, secret or password.
+ * submitter IP (data.ip), and any form field or UTM key, at any depth, whose name looks like a token,
+ * secret or password.
  */
 export type PublicLead = Pick<
   LeadRow,
@@ -47,10 +48,24 @@ export type PublicLead = Pick<
 
 const SECRET_KEY = /token|secret|password|session_version/i;
 
+/**
+ * A copy of public form JSON (data, utm) without any key, at any depth (inside nested objects and
+ * arrays too), whose name looks like a token, secret, password or session version.
+ */
+function withoutSecretKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutSecretKeys);
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) if (!SECRET_KEY.test(k)) out[k] = withoutSecretKeys(x);
+    return out;
+  }
+  return v;
+}
+
 function publicLead(row: LeadRow): PublicLead {
   const data: Record<string, unknown> = {};
   for (const [k, v] of Object.entries((row.data || {}) as Record<string, unknown>)) {
-    if (k !== "ip" && !SECRET_KEY.test(k)) data[k] = v;
+    if (k !== "ip" && !SECRET_KEY.test(k)) data[k] = withoutSecretKeys(v);
   }
   return {
     id: row.id,
@@ -71,7 +86,7 @@ function publicLead(row: LeadRow): PublicLead {
     resource: row.resource,
     page: row.page,
     referrer: row.referrer,
-    utm: row.utm,
+    utm: withoutSecretKeys(row.utm) as LeadRow["utm"],
     data,
     owner: row.owner,
     partner_id: row.partner_id,
