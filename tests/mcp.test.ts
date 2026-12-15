@@ -211,6 +211,25 @@ describe("/api/mcp auth", () => {
     }
   });
 
+  it("60 failed auths a minute from one IP: the next request from that IP is 429, even with a valid token; other IPs are not affected (Task 8 fixes 2)", async () => {
+    const from = (ip: string, bearer: string | null) =>
+      POST(new Request(URL_MCP, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "cf-connecting-ip": ip, ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }));
+    // Successful requests are never counted against the IP.
+    for (let i = 0; i < 70; i++) expect((await from("198.51.100.1", token)).status).toBe(200);
+    for (let i = 0; i < 60; i++) expect((await from("198.51.100.1", i % 2 ? "bad-token" : null)).status, String(i)).toBe(401);
+    for (const bearer of ["bad-token", token]) {
+      const res = await from("198.51.100.1", bearer);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("60");
+    }
+    expect((await from("198.51.100.2", token)).status).toBe(200);
+    expect((await from("198.51.100.2", "bad-token")).status).toBe(401);
+  });
+
   it("GET and DELETE are 405 (stateless server)", async () => {
     expect((await GET()).status).toBe(405);
     expect((await DELETE()).status).toBe(405);
