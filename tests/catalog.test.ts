@@ -240,6 +240,22 @@ describe("setTradeShowStatus", () => {
   });
 });
 
+describe("setTradeShowStatus never reaches a staff-owned request through Claude (Task 8 fixes B)", () => {
+  it("Claude: not found, nothing changes and no audit row, even with the note given (no pre-read); the web still updates", async () => {
+    for (const role of ["admin", "reader"]) {
+      await resetDb();
+      const a = await makeAdmin();
+      const staff = await makeMember({ role });
+      const [{ id }] = await sql()<{ id: string }[]>`insert into trade_show_requests (member_id, show_name, show_city, show_state, start_date)
+        values (${staff.id}, 'Staff Expo', 'Austin', 'TX', '2027-03-01') returning id`;
+      expect(await setTradeShowStatus(claude(a), id, "approved", "Note"), role).toEqual({ ok: false, error: "Trade show request not found." });
+      expect((await sql()`select status, admin_note from trade_show_requests where id = ${id}`)[0]).toEqual({ status: "requested", admin_note: null });
+      expect(await audits()).toEqual([]);
+      expect(await setTradeShowStatus(web(a), id, "approved", null)).toEqual({ ok: true, message: "Staff Expo: Approved." });
+    }
+  });
+});
+
 describe("settings", () => {
   it("notify with a bad email → 'Not a valid email: x'", async () => {
     const admin = await makeAdmin();

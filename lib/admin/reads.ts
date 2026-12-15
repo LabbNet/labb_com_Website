@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { isQuoteStatus, QUOTE_STATUSES, quoteStatusLabel, type QuoteItem } from "@/lib/quotes";
 import { clampLimit } from "@/lib/admin/leads";
+import { STAFF_ROLES } from "@/lib/admin/context";
 import { listCourses as allCourses, type CourseStatus, type CourseType } from "@/lib/courses";
 import { isPriceCategory, money, PRICE_CATEGORIES } from "@/lib/cppPricing";
 import { mailProviders } from "@/lib/mail";
@@ -41,7 +42,7 @@ type QuoteRow = Omit<QuoteSummary, "member" | "lead" | "total" | "status_label">
   lead_id: string; lead_name: string; lead_company: string | null;
 };
 
-/** Quotes newest first, as /admin/quotes lists them. Throws on an unknown status or a bad member id. */
+/** Quotes newest first, as /admin/quotes lists them, without quotes owned by Labb staff accounts. Throws on an unknown status or a bad member id. */
 export async function searchQuotes(s: QuoteSearch = {}): Promise<QuoteSummary[]> {
   const q = (s.q ?? "").trim().toLowerCase().slice(0, 80);
   const status = s.status ?? "";
@@ -56,7 +57,8 @@ export async function searchQuotes(s: QuoteSearch = {}): Promise<QuoteSummary[]>
       m.id as member_id, m.name as member_name, m.clinic as member_clinic,
       l.id::text as lead_id, trim(coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')) as lead_name, l.company as lead_company
     from member_quotes q join members m on m.id = q.member_id join leads l on l.id = q.lead_id
-    where (${status} = '' or q.status = ${status})
+    where m.role <> all(${STAFF_ROLES})
+      and (${status} = '' or q.status = ${status})
       and (${memberId} = '' or q.member_id::text = ${memberId})
       and (${q} = '' or lower(m.name) like ${like} or lower(coalesce(m.clinic, '')) like ${like}
         or lower(coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')) like ${like}
@@ -85,7 +87,7 @@ export type QuoteDetail = Omit<QuoteSummary, "items" | "member" | "lead"> & {
   items: (Omit<QuoteItem, "monthly_volume"> & { monthly_volume: number | null; line_cents: number; unit_price: string; line_total: string })[];
 };
 
-/** One quote with its line items, totals in cents and dollars, and who it is for. Null when not found. */
+/** One quote with its line items, totals in cents and dollars, and who it is for. Null when not found or owned by a staff account. */
 export async function getQuote(id: string): Promise<QuoteDetail | null> {
   if (!isBigId(id)) return null;
   const db = sql();
@@ -96,7 +98,7 @@ export async function getQuote(id: string): Promise<QuoteDetail | null> {
       l.id::text as lead_id, trim(coalesce(l.first_name, '') || ' ' || coalesce(l.last_name, '')) as lead_name, l.company as lead_company,
       l.email as lead_email
     from member_quotes q join members m on m.id = q.member_id join leads l on l.id = q.lead_id
-    where q.id = ${id}`;
+    where q.id = ${id} and m.role <> all(${STAFF_ROLES})`;
   if (!r) return null;
   const { segment, notes, member_email, lead_email, ...row } = r;
   const items = await db<QuoteItem[]>`
@@ -128,6 +130,7 @@ export async function getQuote(id: string): Promise<QuoteDetail | null> {
 export type AnalyticsRange = "7" | "30" | "90" | "365";
 export type AnalyticsTraffic = an.Traffic;
 export type AnalyticsFilter = { range: AnalyticsRange; staff?: boolean; traffic?: AnalyticsTraffic };
+export type SignedInFilter = { range: AnalyticsRange; traffic?: AnalyticsTraffic; limit?: number };
 export const ANALYTICS_RANGES = Object.keys(an.RANGES) as AnalyticsRange[];
 export const ANALYTICS_TRAFFIC = Object.keys(an.TRAFFIC) as AnalyticsTraffic[];
 export const BREAKDOWNS = ["referrer", "device", "browser", "os", "utm_campaign", "utm_source"] as const;
@@ -209,12 +212,17 @@ export async function analyticsLive() {
 }
 
 /**
- * Signed-in people in the range, as the page's "Signed-in activity" table lists them. Traffic defaults to
- * all here: a signed-in visit is a customer visit, so the page's default "prospects" would always be empty.
+ * Signed-in people in the range, as the page's "Signed-in activity" table lists them, never Labb admins or
+ * readers (by their role now, not the role recorded with the view). Traffic defaults to all here: a
+ * signed-in visit is a customer visit, so the page's default "prospects" would always be empty.
  */
-export async function analyticsSignedIn(f: AnalyticsFilter & { limit?: number }) {
-  const x = filter(f, "all");
-  const rows = await an.signedIn(x, clampLimit(f.limit, 50));
+export async function analyticsSignedIn(f: SignedInFilter) {
+  const x = filter({ range: f.range, traffic: f.traffic }, "all");
+  const limit = clampLimit(f.limit, 50);
+  // lib/analytics is main's shared query; ask for enough extra rows to cover every staff account, then drop them.
+  const [{ n }] = await sql()<{ n: number }[]>`select count(*)::int as n from members where role = any(${STAFF_ROLES})`;
+  const all = await an.signedIn({ ...x, staff: false }, limit + n);
+  const rows = all.filter((r) => !STAFF_ROLES.includes(r.role)).slice(0, limit);
   return {
     range: f.range,
     traffic: x.traffic,
@@ -254,7 +262,7 @@ export type LearnerRow = {
   created_at: Date; amount_cents: number | null; member: { id: string; name: string; email: string; clinic: string | null; role: string; status: string };
 };
 
-/** Course enrollments newest first, as /admin/learners lists them. At most 200. */
+/** Course enrollments newest first, as /admin/learners lists them, without Labb admin and reader accounts. At most 200. */
 export async function listLearners(s: { course?: string; q?: string; limit?: number } = {}): Promise<LearnerRow[]> {
   const course = (s.course ?? "").trim();
   const q = (s.q ?? "").trim().toLowerCase().slice(0, 80);
@@ -263,7 +271,8 @@ export async function listLearners(s: { course?: string; q?: string; limit?: num
     select e.id::text as id, e.course, e.source, e.chapters_done, e.started_at, e.completed_at, e.cert_id, e.created_at, e.amount_cents,
       m.id as member_id, m.name, m.email, m.clinic, m.role, m.status
     from course_enrollments e join members m on m.id = e.member_id
-    where (${course} = '' or e.course = ${course})
+    where m.role <> all(${STAFF_ROLES})
+      and (${course} = '' or e.course = ${course})
       and (${q} = '' or lower(m.name) like ${like} or lower(m.email) like ${like} or lower(coalesce(m.clinic, '')) like ${like})
     order by e.created_at desc, e.id desc
     limit ${clampLimit(s.limit)}`;
@@ -303,7 +312,7 @@ export type TradeShowRow = {
   member: { id: string; name: string; clinic: string | null; email: string };
 };
 
-/** Trade show requests by show date, as /admin/trade-shows lists them ("open" = requested or approved). At most 200. */
+/** Trade show requests by show date, as /admin/trade-shows lists them ("open" = requested or approved), without staff-owned requests. At most 200. */
 export async function listTradeShows(s: { status?: string } = {}): Promise<TradeShowRow[]> {
   const f = s.status ?? "open";
   if (!(TRADE_SHOW_FILTERS as readonly string[]).includes(f)) throw new Error(`status must be one of: ${TRADE_SHOW_FILTERS.join(", ")}.`);
@@ -319,7 +328,8 @@ export async function listTradeShows(s: { status?: string } = {}): Promise<Trade
       (select count(*)::int from trade_show_requests x where x.member_id = t.member_id and x.status <> 'declined' and x.id <> t.id) as prior_requests,
       m.id as member_id, m.name, m.clinic, m.email
     from trade_show_requests t join members m on m.id = t.member_id
-    where (${f} = 'all' or (${f} = 'open' and t.status in ('requested', 'approved')) or t.status = ${f})
+    where m.role <> all(${STAFF_ROLES})
+      and (${f} = 'all' or (${f} = 'open' and t.status in ('requested', 'approved')) or t.status = ${f})
     order by t.start_date asc, t.id desc
     limit 200`;
   return rows.map(({ ship_name, ship_line1, ship_line2, ship_city, ship_state, ship_zip, member_id, name, clinic, email, ...r }) => ({
@@ -330,10 +340,11 @@ export async function listTradeShows(s: { status?: string } = {}): Promise<Trade
   }));
 }
 
-/** A trade show request's current note, so a status change that leaves the note out keeps it. Undefined when not found. */
+/** A trade show request's current note, so a status change that leaves the note out keeps it. Undefined when not found or staff-owned. */
 export async function tradeShowNote(id: string): Promise<string | null | undefined> {
   if (!isBigId(id)) return undefined;
-  const [r] = await sql()<{ admin_note: string | null }[]>`select admin_note from trade_show_requests where id = ${id}`;
+  const [r] = await sql()<{ admin_note: string | null }[]>`
+    select t.admin_note from trade_show_requests t join members m on m.id = t.member_id where t.id = ${id} and m.role <> all(${STAFF_ROLES})`;
   return r ? r.admin_note : undefined;
 }
 

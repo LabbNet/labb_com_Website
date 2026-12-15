@@ -800,6 +800,65 @@ describe("catalog tools", () => {
   });
 });
 
+describe("staff accounts are left out of every member-identifying read (Task 8 fixes B)", () => {
+  it("analytics_signed_in has no staff option and leaves out admins and readers by their current role", async () => {
+    const m = await cppPartner("Mia Member");
+    const promoted = await makeAdmin({ name: "Pam Promoted" });
+    const reader = await makeMember({ name: "Rita Reader", role: "reader" });
+    // All three were recorded as members when they browsed; two are staff now.
+    for (const who of [m, promoted, reader]) {
+      await sql()`insert into page_views (path, visitor, session, member_id, role, device, ts)
+        values ('/members/home', ${"v-" + who.id}, ${"s-" + who.id}, ${who.id}, 'member', 'desktop', now() - interval '1 hour')`;
+    }
+    const { tools } = await rpc("tools/list");
+    const si = tools.find((t: { name: string }) => t.name === "analytics_signed_in");
+    expect(Object.keys(si.inputSchema.properties ?? {})).not.toContain("staff");
+    expect(si.description).not.toMatch(/admin/i);
+    const r = await call("analytics_signed_in", { range: "30" });
+    expect((r.data.people as { name: string }[]).map((p) => p.name)).toEqual(["Mia Member"]);
+    const one = await call("analytics_signed_in", { range: "30", limit: 1 });
+    expect((one.data.people as { name: string }[]).map((p) => p.name)).toEqual(["Mia Member"]);
+  });
+
+  it("learners_list, quotes_search, quote_get, lead_get quotes and trade shows leave out admin- and reader-owned rows", async () => {
+    const m = await cppPartner("Mia Member");
+    const other = await makeAdmin({ name: "Otto Admin" });
+    const reader = await makeMember({ name: "Rita Reader", role: "reader" });
+    await seedCourse();
+    for (const who of [m, other, reader]) {
+      await sql()`insert into course_enrollments (member_id, course, source, amount_cents) values (${who.id}, 'clinic-owners', 'admin', 0)`;
+    }
+    const names = (rows: unknown) => (rows as { member: { name: string } }[]).map((r) => r.member.name).sort();
+    expect(names((await call("learners_list", { limit: 200 })).data.learners)).toEqual(["Mia Member"]);
+    expect(names((await call("learners_list", { q: "otto" })).data.learners)).toEqual([]);
+
+    const lead = await makeLead({ company: "Quoted Co" });
+    const quote = async (memberId: string) =>
+      String((await sql()`insert into member_quotes (lead_id, member_id, status, state, total_cents) values (${lead.id}, ${memberId}, 'sent', 'TX', 500) returning id`)[0].id);
+    const qm = await quote(m.id);
+    const qa = await quote(other.id);
+    const qr = await quote(reader.id);
+    expect(names((await call("quotes_search", { limit: 200 })).data.quotes)).toEqual(["Mia Member"]);
+    expect((await call("quotes_search", { memberId: other.id })).data.count).toBe(0);
+    expect((await call("quote_get", { quoteId: qm })).isError).toBeFalsy();
+    for (const id of [qa, qr]) expect((await call("quote_get", { quoteId: id })).text).toBe("Quote not found.");
+    const g = await call("lead_get", { leadId: lead.id });
+    expect((g.data.quotes as { id: string }[]).map((x) => x.id)).toEqual([qm]);
+
+    const tm = await seedTradeShow(m.id);
+    const ta = await seedTradeShow(other.id);
+    const tr = await seedTradeShow(reader.id);
+    const ts = await call("trade_shows_list", { status: "all" });
+    expect((ts.data.requests as { id: string }[]).map((x) => x.id)).toEqual([tm]);
+    for (const id of [ta, tr]) {
+      expect((await call("trade_show_set_status", { id, status: "approved" })).text).toBe("Trade show request not found.");
+      expect((await call("trade_show_set_status", { id, status: "approved", note: "x" })).text).toBe("Trade show request not found.");
+    }
+    expect(await sql()`select 1 from trade_show_requests where id in (${ta}, ${tr}) and status <> 'requested'`).toHaveLength(0);
+    expect((await call("trade_show_set_status", { id: tm, status: "approved" })).isError).toBeFalsy();
+  });
+});
+
 describe("read tools never leak links or secrets", () => {
   it("every read tool on seeded data, including an invited member with a live invite token", async () => {
     const webCtx: AdminCtx = { actor: { id: admin.id, name: admin.name, email: admin.email }, channel: "web", ip: null };
@@ -876,7 +935,7 @@ describe("new read tools never leak links or secrets", () => {
       ["analytics_entry_pages", { range: "90" }],
       ...["referrer", "device", "browser", "os", "utm_campaign", "utm_source"].map((by): [string, Record<string, unknown>] => ["analytics_breakdown", { by, range: "30" }]),
       ["analytics_live", {}],
-      ["analytics_signed_in", { range: "30", staff: true }],
+      ["analytics_signed_in", { range: "30" }],
       ["campaigns_list", {}],
       ["campaign_get", { id: campaignId }],
       ["campaign_review", { id: campaignId }],

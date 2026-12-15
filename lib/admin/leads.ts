@@ -7,7 +7,7 @@ import { emailPartner, leadName, logLeadEvent, tagOtherLeads, type LeadRow } fro
 import { mailProviders } from "@/lib/mail";
 import { quotesFor, type Quote } from "@/lib/quotes";
 import { LEAD_STATUSES, isSegment, isStatus, segmentLabel, statusLabel } from "@/lib/segments";
-import { audit, fail, leadActor, ok, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
+import { audit, fail, leadActor, ok, STAFF_ROLES, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
 import type { Executor } from "@/lib/pending";
 
 // Lead reads and writes shared by the web admin (app/api/admin/leads) and the MCP tools.
@@ -166,18 +166,21 @@ export async function getLead(id: string): Promise<{ lead: PublicLead; contacts:
   const [lead] = await db<LeadRow[]>`
     select l.*, m.name as partner_name, m.clinic as partner_clinic from leads l left join members m on m.id = l.partner_id where l.id = ${id}`;
   if (!lead) return null;
-  const [contacts, events, quotes] = await Promise.all([
+  const [contacts, events, quotes, staff] = await Promise.all([
     contactsFor([id]),
     db<LeadEventView[]>`
       select event, detail, coalesce(actor_name, 'System') as actor_name, created_at
       from lead_events where lead_id = ${id} order by created_at desc, id desc`,
     quotesFor({ leadIds: [id] }),
+    // Quotes owned by a Labb admin or reader account are left out.
+    db<{ id: string }[]>`select m.id from members m join member_quotes q on q.member_id = m.id where q.lead_id = ${id} and m.role = any(${STAFF_ROLES})`,
   ]);
+  const staffIds = new Set(staff.map((r) => r.id));
   return {
     lead: publicLead(lead),
     contacts: contacts.map(({ id, first_name, last_name, title, email, phone, created_at }) => ({ id, first_name, last_name, title, email, phone, created_at })),
     events: [...events],
-    quotes,
+    quotes: quotes.filter((q) => !staffIds.has(q.member_id)),
   };
 }
 

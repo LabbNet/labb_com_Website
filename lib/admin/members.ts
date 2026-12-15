@@ -7,7 +7,7 @@ import { quotesFor, type Quote } from "@/lib/quotes";
 import { absoluteUrl } from "@/lib/site";
 import { clampLimit } from "@/lib/admin/leads";
 import { CHANGED } from "@/lib/admin/catalog";
-import { audit, fail, memberEvent, ok, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
+import { audit, fail, memberEvent, ok, STAFF_ROLES, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
 import type { Executor } from "@/lib/pending";
 
 // Member reads and writes shared by the web admin (app/api/admin/members, .../members/cpp) and the
@@ -54,7 +54,7 @@ const isCppStatus = (v: unknown): v is CppStatus => typeof v === "string" && (CP
 const isFee = (v: unknown): v is FeeStatus => typeof v === "string" && (FEE_STATUSES as readonly string[]).includes(v);
 
 /** Roles never reachable through this module (main excludes them from /admin/members). */
-const HIDDEN_ROLES = ["admin", "reader"];
+const HIDDEN_ROLES = STAFF_ROLES;
 
 export type MemberSummary = {
   id: string; username: string; email: string; name: string; clinic: string | null;

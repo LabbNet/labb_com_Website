@@ -111,11 +111,11 @@ export function register(server: McpServer): void {
     {
       title: "Signed-in activity",
       description:
-        "Signed-in members, learners and admins seen in the range: views, visits, site areas, most viewed page and last seen. " +
-        "All traffic by default (signed-in visits are customer visits).",
-      input: { range: RANGE, staff: STAFF, traffic: TRAFFIC("all"), limit: LIMIT(50) },
+        "Signed-in CPP members, sales reps and learners seen in the range: views, visits, site areas, most viewed page and last seen. " +
+        "Labb staff accounts are never listed. All traffic by default (signed-in visits are customer visits).",
+      input: { range: RANGE, traffic: TRAFFIC("all"), limit: LIMIT(50) },
       annotations: READ,
     },
-    async (a) => json(await analyticsSignedIn({ range: a.range, staff: a.staff, traffic: a.traffic, limit: a.limit })),
+    async (a) => json(await analyticsSignedIn({ range: a.range, traffic: a.traffic, limit: a.limit })),
   );
 }

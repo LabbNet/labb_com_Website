@@ -10,6 +10,12 @@ export type AdminCtx = {
   ip: string | null;
 };
 
+/**
+ * Labb staff roles. Claude never acts on these accounts, and member-identifying output (members,
+ * learners, quotes, trade shows, signed-in analytics) leaves them out.
+ */
+export const STAFF_ROLES = ["admin", "reader"];
+
 export type Result<T = undefined> = { ok: true; message: string; data?: T } | { ok: false; error: string };
 
 export const ok = <T>(message: string, data?: T): Result<T> =>

@@ -7,7 +7,7 @@ import { DEFAULT_NOTIFY } from "@/lib/leads";
 import { mailProviders } from "@/lib/mail";
 import { QT_DEFAULT_PRICING, type QtPricing } from "@/lib/quickTest";
 import { isTsStatus, tsStatusLabel } from "@/lib/tradeShows";
-import { audit, fail, ok, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
+import { audit, fail, ok, STAFF_ROLES, type AdminCtx, type Db, type Result } from "@/lib/admin/context";
 import { NO_MAIL } from "@/lib/admin/members";
 import type { Executor } from "@/lib/pending";
 
@@ -171,7 +171,6 @@ const ACCOUNT_STATES: readonly string[] = ["new", "invited", "active"];
  * Claude never enrolls a Labb admin or reader account: enrolling an invited one would email it a setup
  * link, and main keeps those accounts out of every member action. The web can still enroll them.
  */
-const STAFF_ROLES = ["admin", "reader"];
 const staffMsg = (name: string) => `${name} is a Labb admin or reader account. Enroll them from /admin/learners instead.`;
 
 const stateOf = (m: { status: string } | undefined): AccountState | "disabled" =>
@@ -424,15 +423,22 @@ export async function deletePriceItem(ctx: AdminCtx, id: string): Promise<Result
 
 // ---- Trade shows ----
 
-/** Sets a trade show request's status and the note the member sees (null clears it). */
+/**
+ * Sets a trade show request's status and the note the member sees (null clears it). Through Claude, a
+ * request owned by a Labb admin or reader account is "not found", checked in the update itself.
+ */
 export async function setTradeShowStatus(ctx: AdminCtx, id: string, status: string, note: string | null): Promise<Result> {
   if (typeof id !== "string" || !/^\d{1,18}$/.test(id)) return fail(TRADE_SHOW_NOT_FOUND);
   if (!isTsStatus(status)) return fail("Choose a status: requested, approved, shipped or declined.");
   const n = optText(ctx, note);
   if ((n ?? "").length > 500) return fail(tooLong("The note", 500));
   return begin(async (tx) => {
+    const anyOwner = ctx.channel !== "claude";
     const [r] = await tx<{ id: string; show_name: string }[]>`
-      update trade_show_requests set status = ${status}, admin_note = ${n}, updated_at = now() where id = ${id} returning id, show_name`;
+      update trade_show_requests t set status = ${status}, admin_note = ${n}, updated_at = now()
+      from members m
+      where t.id = ${id} and m.id = t.member_id and (${anyOwner} or m.role <> all(${STAFF_ROLES}))
+      returning t.id, t.show_name`;
     if (!r) return fail(TRADE_SHOW_NOT_FOUND);
     await audit(ctx, "trade_show", r.id, "status", status, tx);
     return ok(`${r.show_name}: ${tsStatusLabel(status)}.`);
