@@ -15,14 +15,30 @@ export type ServerOpts = { tokenId: string };
 
 // ---- Output scrub ----
 // Stored text (lead messages, notes, page paths) is written by the public and could carry a live link
-// such as /account/setup?token=... Every tool's output goes through this: token= values become
-// [removed], and password_hash / session_version keys are dropped wherever an object carries them.
+// such as /account/setup?token=... Every tool's output goes through this: token= values (and their
+// percent-encoded form token%3D, as in a ?next= link) become [removed], and keys that name a password
+// hash, session version, token, secret or password are dropped wherever an object carries them.
 
 const TOKEN_PARAM = /(token=)[^&\s"'<>]+/gi;
-const DROPPED_KEYS = new Set(["password_hash", "session_version"]);
+// The encoded value runs until an encoded (%26) or plain &, so the rest of the link stays readable.
+// "[removed]" itself never matches, so scrubbing twice changes nothing more.
+const TOKEN_PARAM_ENCODED = /token%3d(?!\[removed\])(?:(?!%26)[^&\s"'<>])+/gi;
 
-/** Replaces the value after every token= in a piece of text. */
-export const scrubText = (text: string): string => text.replace(TOKEN_PARAM, "$1[removed]");
+/** Keys dropped in any case: password_hash, session_version, and any token / secret / password name. */
+const DROPPED_KEY = /^(password_hash|session_version)$|(^|_)(token|secret|password)(_|$)|_token$|token_/i;
+/**
+ * Output keys that match DROPPED_KEY but are known to be safe. Empty on purpose: every tool's output
+ * was checked (the full test suite, logging each key the pattern matches, plus a source scan of
+ * lib/admin, lib/mcp/tools and lib/pending), and no legitimate key matches. Add one here only with a
+ * reason.
+ */
+const SAFE_KEYS = new Set<string>();
+
+const dropKey = (k: string) => DROPPED_KEY.test(k) && !SAFE_KEYS.has(k);
+
+/** Replaces the value after every token= (and token%3D) in a piece of text. */
+export const scrubText = (text: string): string =>
+  text.replace(TOKEN_PARAM, "$1[removed]").replace(TOKEN_PARAM_ENCODED, "token%3D[removed]");
 
 const isPlain = (v: object) => {
   const proto = Object.getPrototypeOf(v);
@@ -30,7 +46,7 @@ const isPlain = (v: object) => {
 };
 
 /**
- * A copy of a value with every string (and key) scrubbed and the dropped keys removed. Done on values
+ * A copy of a value with every string (and key) scrubbed and the dropped keys removed at any depth. Done on values
  * before JSON.stringify, never on the JSON text, so a hostile quote or backslash can't break the JSON.
  * Dates and other non-plain objects pass through to their own toJSON.
  */
@@ -39,7 +55,7 @@ export function scrubValue(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(scrubValue);
   if (v && typeof v === "object" && isPlain(v)) {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) if (!DROPPED_KEYS.has(k)) out[scrubText(k)] = scrubValue(x);
+    for (const [k, x] of Object.entries(v)) if (!dropKey(k)) out[scrubText(k)] = scrubValue(x);
     return out;
   }
   return v;

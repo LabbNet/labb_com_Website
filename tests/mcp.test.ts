@@ -148,6 +148,7 @@ const leakFree = () => {
   for (const t of outputs) {
     // Every token= in a tool output is followed by [removed] (the output scrub).
     expect(t).not.toMatch(/token=(?!\[removed\])/i);
+    expect(t).not.toMatch(/token%3d(?!\[removed\])/i);
     let parsed: unknown;
     try {
       parsed = JSON.parse(t);
@@ -588,6 +589,51 @@ describe("every tool output is scrubbed (Task 8 fixes 3)", () => {
     const out = json({ a: { password_hash: "x", session_version: 3, ok: 1 }, list: [{ session_version: 1, url: "/s?token=zz9" }], at: new Date(0) });
     expect(JSON.parse((out.content[0] as { text: string }).text)).toEqual({ a: { ok: 1 }, list: [{ url: "/s?token=[removed]" }], at: "1970-01-01T00:00:00.000Z" });
     expect((toolError("bad link token=zz9&y").content[0] as { text: string }).text).toBe("bad link token=[removed]&y");
+  });
+
+  const helperText = (r: ReturnType<typeof json>) => (r.content[0] as { text: string }).text;
+
+  it("percent-encoded token%3D values are removed in every spelling (Task 8 fixes 2, item 2)", () => {
+    const cases: [string, string][] = [
+      ["next=%2Fsetup%3Ftoken%3Dabc123", "next=%2Fsetup%3Ftoken%3D[removed]"],
+      ["next=%2Fsetup%3Ftoken%3dabc123", "next=%2Fsetup%3Ftoken%3D[removed]"],
+      ["next=%2Fsetup%3FTOKEN%3Dabc123", "next=%2Fsetup%3Ftoken%3D[removed]"],
+      ["next=%2Fsetup%3FToKeN%3dabc123 then", "next=%2Fsetup%3Ftoken%3D[removed] then"],
+      // The value stops at an encoded or plain &, so the rest of the link stays readable.
+      ["r=%2Fs%3Ftoken%3Dabc123%26x%3D1", "r=%2Fs%3Ftoken%3D[removed]%26x%3D1"],
+      ["r=%2Fs%3Ftoken%3Dabc123&x=1", "r=%2Fs%3Ftoken%3D[removed]&x=1"],
+      // Scrubbing twice changes nothing more.
+      ["token%3D[removed]", "token%3D[removed]"],
+    ];
+    for (const [input, want] of cases) {
+      expect(JSON.parse(helperText(json({ url: input }))).url, input).toBe(want);
+      expect(helperText(toolError(input)), input).toBe(want);
+      expect(helperText(toolError(want)), want).toBe(want);
+    }
+  });
+
+  it("a stored lead page with an encoded setup link reads token%3D[removed] through lead_get and leads_search (Task 8 fixes 2, item 2)", async () => {
+    const lead = await makeLead({ page: "/login?next=%2Faccount%2Fsetup%3Ftoken%3Dqq777zz", message: "see /x?next=%2Fs%3FTOKEN%3dww888" });
+    const g = await call("lead_get", { leadId: lead.id });
+    const s = await call("leads_search", {});
+    expect((g.data.lead as { page: string }).page).toBe("/login?next=%2Faccount%2Fsetup%3Ftoken%3D[removed]");
+    for (const r of [g, s]) for (const v of ["qq777zz", "ww888"]) expect(r.text, v).not.toContain(v);
+  });
+
+  it("password_hash and session_version keys are dropped in any case, and token, secret and password keys by name (Task 8 fixes 2, item 2)", () => {
+    const out = JSON.parse(helperText(json({
+      Password_Hash: "a", PASSWORD_HASH: "b", Session_Version: 1, SESSION_VERSION: 2,
+      nested: { password_Hash: "c", list: [{ session_VERSION: 3, keep: 1 }] },
+      token: "d", Token: "e", secret: "f", SECRET: "g", password: "h", reset_token: "i", Reset_Token: "j", token_x: "k",
+      x_password_y: "l", api_secret: "m", deep: [{ book_token: "n", inner: { TOKEN_AT: "o", ok: true } }],
+      // Near misses that are not token, secret or password names stay.
+      tokens: 1, apiToken: 2, tokenized: 3, secretary: 4, passwordless: 5, name: "Ada",
+    })));
+    expect(out).toEqual({
+      nested: { list: [{ keep: 1 }] },
+      deep: [{ inner: { ok: true } }],
+      tokens: 1, apiToken: 2, tokenized: 3, secretary: 4, passwordless: 5, name: "Ada",
+    });
   });
 });
 
