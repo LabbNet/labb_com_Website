@@ -67,16 +67,31 @@ const tooMany = () =>
 type Auth = NonNullable<Awaited<ReturnType<typeof verifyAccessToken>>>;
 
 /**
+ * The caller's IP, or null when it can't be determined: no client-IP header (clientIp's "unknown"), or
+ * a header whose value is empty or literally "unknown".
+ *
+ * The per-IP failure limit relies on Cloudflare setting cf-connecting-ip on every request (clientIp
+ * reads it first). Off Cloudflare that header is whatever the client sends, so a caller could rotate it
+ * to dodge the limit; with no header at all the limit is skipped rather than putting every headerless
+ * caller, a legitimate admin included, into one shared bucket.
+ */
+function knownIp(req: Request): string | null {
+  const ip = clientIp(req.headers).trim();
+  return !ip || ip.toLowerCase() === "unknown" ? null : ip;
+}
+
+/**
  * The bearer token's admin, or the response to send instead. An IP with 60 failed authentications in
- * the last minute is refused before its token is even looked at; only failures are recorded.
+ * the last minute is refused before its token is even looked at; only failures are recorded. When the
+ * IP can't be determined (see knownIp) the per-IP limit is not applied at all.
  */
 async function authenticate(req: Request): Promise<{ auth: Auth } | { refuse: Response }> {
-  const ip = clientIp(req.headers);
-  if (authBlocked(ip)) return { refuse: tooMany() };
+  const ip = knownIp(req);
+  if (ip && authBlocked(ip)) return { refuse: tooMany() };
   const token = bearer(req);
   const auth = token ? await verifyAccessToken(token) : null;
   if (!auth) {
-    recordAuthFailure(ip);
+    if (ip) recordAuthFailure(ip);
     return { refuse: unauthorized() };
   }
   return { auth };
@@ -103,11 +118,10 @@ export async function POST(req: Request): Promise<Response> {
   }
   if (Array.isArray(body)) return rpcError(400, -32600, "Batch requests are not supported");
 
-  const ip = clientIp(req.headers);
   const ctx = {
     actor: { id: auth.member.id, name: auth.member.name, email: auth.member.email },
     channel: "claude" as const,
-    ip: ip === "unknown" ? null : ip,
+    ip: knownIp(req),
   };
   const server = buildMcpServer(ctx, { tokenId: auth.tokenId });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

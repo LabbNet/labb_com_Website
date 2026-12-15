@@ -235,6 +235,25 @@ describe("/api/mcp auth", () => {
     expect((await from("198.51.100.2", "bad-token")).status).toBe(401);
   });
 
+  it("with no usable client IP the failure limit does not apply: 70 failures, then a valid token is 200 (Task 8 fixes 2, item 4)", async () => {
+    const send = (ipHeader: Record<string, string>, bearer: string | null) =>
+      POST(new Request(URL_MCP, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...ipHeader, ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }));
+    const headerless: Record<string, string>[] = [{}, { "cf-connecting-ip": "unknown" }, { "cf-connecting-ip": "Unknown" }, { "cf-connecting-ip": " " }, { "x-forwarded-for": "unknown" }];
+    for (const ipHeader of headerless) {
+      resetMcpLimits();
+      for (let i = 0; i < 70; i++) expect((await send(ipHeader, i % 2 ? "bad-token" : null)).status, `${JSON.stringify(ipHeader)} ${i}`).toBe(401);
+      expect((await send(ipHeader, token)).status, JSON.stringify(ipHeader)).toBe(200);
+    }
+    // A real IP is still limited after 60.
+    resetMcpLimits();
+    for (let i = 0; i < 60; i++) await send({ "cf-connecting-ip": "198.51.100.3" }, null);
+    expect((await send({ "cf-connecting-ip": "198.51.100.3" }, token)).status).toBe(429);
+  });
+
   it("GET and DELETE check the bearer first (401 like POST), then are 405 (stateless server) (Task 8 fixes 4)", async () => {
     for (const handler of [GET, DELETE]) {
       const req = (bearer: string | null) =>
