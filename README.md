@@ -43,3 +43,90 @@ TEST_DATABASE_URL=postgres://labb:labbtest@127.0.0.1:55433/labb_lc_test npm test
 - `lib/http.ts`: shared request helpers: `go()` and `safePath()` (same-site redirects only), `clientIp()` and `RateLimiter`.
 - `content/`: generated content (drug profiles, news articles).
 - `redirects.ts`: every old Shopify URL mapped to its new page.
+
+## Admin MCP for Claude
+
+### What it is
+
+Labb admins can use the labb.com admin from inside Claude. Claude can look up leads, quotes and members, read analytics, and draft and review email campaigns. It uses the same rules and the same audit history as `/admin`.
+
+Tools, grouped by area:
+
+- **Leads:** `leads_search`, `lead_get`, `lead_set_status`, `lead_add_note`, `lead_set_segment`, `lead_archive`, `lead_unarchive`, `partners_list`, `lead_pass_to_partner`, `lead_return`
+- **Quotes (read only):** `quotes_search`, `quote_get`
+- **Members and CPP partners:** `members_search`, `member_get`, `member_create`, `member_resend_invite`, `member_disable`, `member_enable`, `member_set_cpp_program`
+- **Analytics:** `analytics_summary`, `analytics_daily`, `analytics_top_pages`, `analytics_entry_pages`, `analytics_breakdown`, `analytics_live`, `analytics_signed_in`
+- **Campaigns (no sending to a list):** `campaigns_list`, `campaign_get`, `campaign_review`, `campaign_save`, `campaign_duplicate`, `campaign_send_test`, `audience_counts`, `campaign_delete`
+- **Courses, learners, pricing, trade shows and settings:** `courses_list`, `course_update`, `learners_list`, `learner_enroll`, `price_items_list`, `price_item_save`, `price_item_delete`, `trade_shows_list`, `trade_show_set_status`, `settings_get`, `settings_set_notify_emails`, `settings_set_qt_pricing`
+- **Approvals:** `pending_action_get` (did a requested change get approved?)
+
+List tools return at most 200 rows per call.
+
+### Connecting
+
+The connector URL is exactly `https://labb.com/api/mcp`.
+
+**Claude app:**
+1. Go to Settings → Connectors → Add custom connector.
+2. Name it (for example "Labb admin") and paste `https://labb.com/api/mcp`.
+3. Click Connect. A labb.com page opens. Sign in with your admin account if asked, then click Allow.
+
+**Claude Code:**
+1. Run `claude mcp add --transport http labb https://labb.com/api/mcp`.
+2. In Claude Code, run `/mcp`, pick `labb` and sign in. A browser opens the same labb.com sign-in and Allow page.
+
+Only active Labb admins can sign in. Readers, reps and members are refused.
+
+### What Claude can do right away
+
+Reads of everything above, lead status, notes, segment, archive and unarchive, campaign drafts and edits, a test email to yourself, trade show status, and course edits that don't change the course's status or price.
+
+### What needs a human Approve
+
+These tools change nothing on their own. Claude gets an approval link, and the change only happens after you click Approve in Admin → Settings → Claude approvals (`/admin/approvals`):
+
+- `lead_pass_to_partner`, `lead_return`
+- `member_create`, `member_resend_invite`, `member_disable`, `member_enable`, `member_set_cpp_program`
+- `learner_enroll`
+- `course_update` when it changes the course's status or price
+- `price_item_save`, `price_item_delete`
+- `settings_set_notify_emails`, `settings_set_qt_pricing`
+- `campaign_delete`
+
+Approval links expire after 30 minutes. Only the admin who asked Claude can approve, while signed in to labb.com in the browser. The request is checked again when you approve, so if the lead or member changed in the meantime, it may be refused.
+
+Invites go out by email only. If email isn't set up, the invite tools refuse and point you to `/admin/members`.
+
+### What Claude can never do
+
+- Send a campaign or start a sequence to a list. A human sends from `/admin/email`.
+- Reset a password.
+- Change who has admin access.
+- Terminate a CPP member. Do that from the member's page in `/admin/members`.
+- Export leads in bulk. The CSV export stays in the web admin.
+- See staff accounts (admins and readers), tokens, or invite, setup and sign-in links.
+
+A test email (`campaign_send_test`) goes only to the signed-in admin's own address.
+
+### Revoking
+
+Go to Settings → Connected Claude sessions (`/admin/settings#claude`) and click Revoke. You can only revoke your own sessions.
+
+Disabling an admin or changing their password ends their Claude access on the next request.
+
+### Activity
+
+Every change Claude makes is logged in `admin_events` with channel `claude`. Changes from the web admin are logged there with channel `web`. Lead history shows the admin's name followed by "(via Claude)", and member history adds "(via Claude)" to the entry.
+
+### Deploy notes
+
+- Migration `137_admin_mcp.sql` is additive: it only creates new tables (`admin_events`, `oauth_clients`, `oauth_codes`, `oauth_tokens`, `admin_pending_actions`).
+- `NEXT_PUBLIC_SITE_URL` must match the live host (`https://labb.com`). The sign-in metadata and approval links are built from it.
+- The per-IP limit on failed sign-ins relies on Cloudflare setting `cf-connecting-ip`. Requests with no usable client IP skip that limit; the per-token limit (120 calls a minute) still applies.
+- Rate limits are kept in memory, per instance, and reset on restart.
+
+### Developer notes
+
+- Tests need a local Docker Postgres. Either use `labb-lc-test-pg` on `127.0.0.1:55433/labb_lc_test` (the default), or use `labb-mcp-test-pg` on `127.0.0.1:55432/labb_mcp_test` by setting `TEST_DATABASE_URL`. `tests/dbGuard.ts` refuses anything else.
+- `npm test` needs Node 22.12 or newer. `npm run build` runs on Node 20–22.
+- Code: `app/api/mcp/route.ts` (endpoint), `lib/mcp/` (tools), `lib/oauth.ts` (sign-in), `lib/pending.ts` (approvals), `lib/admin/` (services shared with the web admin).

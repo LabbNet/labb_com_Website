@@ -1,7 +1,7 @@
 # labb.com admin MCP server — design
 
 Date: 2026-12-05
-Status: draft for approval (builder check done)
+Status: implemented 2026-12-14 on branch `admin-mcp` (not merged or deployed). The migration shipped as `137_admin_mcp.sql`, not `018`; see "Changes after the rebase onto main" at the end.
 
 ## Intent
 
@@ -145,3 +145,16 @@ Many web writes have no audit row today (campaign save/duplicate/delete, setting
 - Exact tool input schemas and pagination shape.
 - Token lifetimes within the ranges above; table column details.
 - Test approach (the repo has none today; add focused tests for OAuth/PKCE, admin gate, and the "no send" guarantee at minimum).
+
+## Changes after the rebase onto main
+
+The branch was rebased onto a much newer `main` before it was finished. What changed from the design above:
+
+- **Migration number.** All five tables (`admin_events`, `oauth_clients`, `oauth_codes`, `oauth_tokens`, `admin_pending_actions`) are in one additive migration, `db/migrations/137_admin_mcp.sql`. Every `018` above means `137`.
+- **The services follow main's behavior.** The shared `lib/admin/*` services were brought up to date with what main's admin routes do now (for example existing-client leads, pass and return clearing the acceptance, CPP fee status). The web admin behaves as on main, apart from the accepted differences below.
+- **Terminate is refused for Claude.** `member_set_cpp_program` with status `terminated` returns an error pointing to the member's page in `/admin/members`. On main, terminating disables the member's login and emails them a notice, so it stays web-only. The web form is unchanged.
+- **Staff accounts are hidden.** Admin and reader accounts never appear in Claude's output: not in member, learner, quote or trade show reads, not in `analytics_signed_in` (its `staff` option was removed), and a lead's partner is named only while that account is a CPP member. `trade_show_set_status` on a staff-owned request returns "not found".
+- **Accepted web differences** (approved, no code change; from the Task 8 fix round, section C):
+  1. **Malformed partner id.** Passing a lead with a malformed partner id flashes "Choose an active CPP member." Main returns a 500.
+  2. **No CPP edit on staff ids.** The members/cpp `program` form on an admin or reader id redirects to /admin/members and changes nothing. Main would save it, but main's member page 404s those accounts.
+  3. **Impossible dates.** An impossible CPP start date (for example 2026-02-30) is refused with "Enter the start date as a full date.", on the member create form and the members/cpp `program` form. Main passes it to Postgres, which fails with a 500. Claude's `leads_search` likewise refuses impossible `from`/`to` dates.

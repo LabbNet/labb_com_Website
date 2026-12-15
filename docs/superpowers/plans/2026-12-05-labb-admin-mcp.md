@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-05-labb-admin-mcp-design.md`
 
+**Status (2026-12-14):** Tasks 1–9 done on branch `admin-mcp` (local, not merged or deployed). After the rebase onto main the migration is `db/migrations/137_admin_mcp.sql`; every `018_admin_mcp.sql` below means `137_admin_mcp.sql`.
+
 ## Global Constraints
 
 - Hosted inside the site at `/api/mcp`; the DB stays private (`ipAllowList: []`).
@@ -77,12 +79,12 @@
   - `oauth_tokens(id bigserial pk, token_hash text unique not null, kind text check (kind in ('access','refresh')), client_id text references oauth_clients on delete cascade, member_id uuid references members on delete cascade, session_version int not null, family uuid not null, expires_at timestamptz not null, revoked_at timestamptz, last_used_at timestamptz, created_at timestamptz default now())`, index on `(member_id)`.
   - `admin_pending_actions(id uuid pk default gen_random_uuid(), actor_id uuid not null references members on delete cascade, tool text not null, input jsonb not null, summary text not null, status text not null default 'pending' check (status in ('pending','approved','cancelled','failed','expired')), result text, created_at timestamptz default now(), expires_at timestamptz not null, decided_at timestamptz)`.
 
-- [ ] **Step 1:** `git checkout -b admin-mcp`; install the deps above.
-- [ ] **Step 2: Write failing test** `tests/migration.test.ts`: `it("creates the MCP tables")` asserts `select to_regclass(x)` is non-null for each of the 5 tables.
-- [ ] **Step 3:** Run `npm test` → FAIL (`to_regclass` null).
-- [ ] **Step 4:** Write `018_admin_mcp.sql`, the vitest config (alias `server-only` → `tests/server-only-stub.ts`, `@` → repo root, `setupFiles: tests/setup.ts`, `fileParallelism: false`) and helpers.
-- [ ] **Step 5:** `npm test` → PASS; `npm run lint` → no errors.
-- [ ] **Step 6:** Commit `"Add test harness and admin MCP migration"`.
+- [x] **Step 1:** `git checkout -b admin-mcp`; install the deps above.
+- [x] **Step 2: Write failing test** `tests/migration.test.ts`: `it("creates the MCP tables")` asserts `select to_regclass(x)` is non-null for each of the 5 tables.
+- [x] **Step 3:** Run `npm test` → FAIL (`to_regclass` null).
+- [x] **Step 4:** Write `018_admin_mcp.sql`, the vitest config (alias `server-only` → `tests/server-only-stub.ts`, `@` → repo root, `setupFiles: tests/setup.ts`, `fileParallelism: false`) and helpers.
+- [x] **Step 5:** `npm test` → PASS; `npm run lint` → no errors.
+- [x] **Step 6:** Commit `"Add test harness and admin MCP migration"`.
 
 ---
 
@@ -104,8 +106,8 @@
   export async function webCtx(admin: Member): Promise<AdminCtx>; // channel web, ip from clientIp(await headers())
   ```
 
-- [ ] **Step 1: Failing tests:** `leadActor` claude → `"Ann Admin (via Claude)"`, web → `"Ann Admin"`; `audit` inserts one `admin_events` row with the given channel, entity, action; `memberEvent` with claude channel stores detail `"emailed (via Claude)"` and `actor_id`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS, lint clean. **Step 5:** Commit `"Admin context and audit helpers"`.
+- [x] **Step 1: Failing tests:** `leadActor` claude → `"Ann Admin (via Claude)"`, web → `"Ann Admin"`; `audit` inserts one `admin_events` row with the given channel, entity, action; `memberEvent` with claude channel stores detail `"emailed (via Claude)"` and `actor_id`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS, lint clean. **Step 5:** Commit `"Admin context and audit helpers"`.
 
 ---
 
@@ -133,7 +135,7 @@
 - `verifyAccessToken`: hash lookup, kind access, not revoked or expired, member active admin with the same `session_version`; updates `last_used_at`.
 - Register and the first token exchange log `member_events` (`claude_connected`, detail = client name).
 
-- [ ] **Step 1: Failing tests** (one `it` each):
+- [x] **Step 1: Failing tests** (one `it` each):
   - `redirectAllowed`: true for both Claude callbacks, `http://localhost:33418/callback`, `http://127.0.0.1:9/x`; false for `https://claude.ai.evil.com/api/mcp/auth_callback`, `http://localhost.evil.com/cb`, `https://localhost/cb`, `javascript:alert(1)`, `https://claude.ai/other`.
   - `registerClient` with a bad URI returns `{ error }` and inserts nothing.
   - full flow: create code with challenge from verifier `"v".repeat(43)` → `exchangeCode` succeeds → `verifyAccessToken` returns the admin.
@@ -141,7 +143,7 @@
   - `verifyAccessToken` returns null after: `session_version` bump, role set to `member`, status `disabled`, `revokeFamily`.
   - `refresh` rotates; reusing the old refresh token → `invalid_grant` and the new access token is then rejected.
   - a code issued to a non-admin member → `exchangeCode` → `invalid_grant`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS, lint. **Step 5:** Commit `"OAuth core: clients, PKCE codes, rotating tokens"`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS, lint. **Step 5:** Commit `"OAuth core: clients, PKCE codes, rotating tokens"`.
 
 ---
 
@@ -161,10 +163,10 @@
 - `/api/oauth/token`: form-encoded `grant_type` `authorization_code` or `refresh_token`. Response `Cache-Control: no-store`. Errors are RFC 6749 JSON (`invalid_grant`, `invalid_request`, `unsupported_grant_type`) with status 400.
 - Rate limit register and token per IP with the existing `RateLimiter` (20 a minute).
 
-- [ ] **Step 1: Failing tests:** both metadata routes return the exact fields above. Register POST with a valid Claude callback → 201 with `client_id`; with an evil URI → 400 `invalid_redirect_uri`. Token POST with a bad grant → 400 `invalid_grant`, and with a valid code → 200 with `token_type: "Bearer"` and `Cache-Control: no-store`. Call the route handlers directly with `new Request(...)`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement routes, consent page and Settings section. **Step 4:** Run → PASS, lint.
-- [ ] **Step 5: Manual check:** `npm run dev`, sign in as admin, open `/oauth/authorize?...` with a registered client. The consent text shows. Allow redirects with `code`. Settings lists the session after the token exchange and Revoke removes it.
-- [ ] **Step 6:** Commit `"OAuth endpoints, consent page, Claude sessions on Settings"`.
+- [x] **Step 1: Failing tests:** both metadata routes return the exact fields above. Register POST with a valid Claude callback → 201 with `client_id`; with an evil URI → 400 `invalid_redirect_uri`. Token POST with a bad grant → 400 `invalid_grant`, and with a valid code → 200 with `token_type: "Bearer"` and `Cache-Control: no-store`. Call the route handlers directly with `new Request(...)`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement routes, consent page and Settings section. **Step 4:** Run → PASS, lint.
+- [x] **Step 5: Manual check:** `npm run dev`, sign in as admin, open `/oauth/authorize?...` with a registered client. The consent text shows. Allow redirects with `code`. Settings lists the session after the token exchange and Revoke removes it. *(Done as a curl / `next start` live check against the local test DB instead of a browser or Claude Code; see that task's handoff.)*
+- [x] **Step 6:** Commit `"OAuth endpoints, consent page, Claude sessions on Settings"`.
 
 ---
 
@@ -187,7 +189,7 @@
 - `decidePending` approve: atomically claims (`update … set status='approved' where id=… and status='pending' and expires_at > now() and actor_id = admin.id returning *`). If nothing is claimed, it fails with "This request was already decided, has expired, or belongs to another admin." Then it re-runs `validate`; if that fails, it sets `failed` and returns the error. Then `run` with ctx `{actor: admin, channel: "claude", ip}`, and stores `result` (message) or sets `failed`. Expired rows read as `expired`.
 - The `[id]` page shows the summary, the requesting admin, time left, the tool name and pretty-printed input, with Approve and Cancel buttons (form post plus `sameOrigin`). For other admins it shows "Only <name> can approve this."
 
-- [ ] **Step 1: Failing tests** with a test executor `"test_tool"` whose `run` increments a counter:
+- [x] **Step 1: Failing tests** with a test executor `"test_tool"` whose `run` increments a counter:
   - propose → row pending, URL ends in `/admin/approvals/<id>`
   - approve by the same admin → counter 1, status `approved`
   - approve twice → second fails, counter stays 1
@@ -195,7 +197,7 @@
   - approve after `expires_at` in the past → fails, counter 0
   - `validate` that fails at approval time → status `failed`, counter 0
   - cancel → `cancelled`, counter 0
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement lib and pages. **Step 4:** Run → PASS, lint. **Step 5:** Commit `"Pending actions and approvals page"`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement lib and pages. **Step 4:** Run → PASS, lint. **Step 5:** Commit `"Pending actions and approvals page"`.
 
 ---
 
@@ -221,7 +223,7 @@
 - Success messages are the same strings as today's flash text. Each write also calls `audit(ctx, "lead", id, <action>, detail)`. `searchLeads` adds `from` and `to` (ISO dates, `created_at` range) and `type` to the existing `findLeads` SQL. Extend `findLeads` with optional params rather than duplicating the query.
 - Route: keeps form parsing, `sameOrigin`, flash, redirect. It calls `webCtx(admin)` and then the service, and flashes `r.message` or `r.error`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - status change writes `lead_events` status with "New to Contacted"-style detail and actor `"Ann Admin (via Claude)"` under the claude ctx
   - an invalid status → `fail`
   - `passLead` to a disabled member → `fail("Choose an active CPP member.")`
@@ -230,9 +232,9 @@
   - `searchLeads({ limit: 5000 })` returns at most 200 (seed 205 leads)
   - `searchLeads({ from, to })` filters by date
   - each write adds one `admin_events` row
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement and refactor the route. **Step 4:** Run → PASS, lint.
-- [ ] **Step 5: Manual check:** in `npm run dev`, change a lead's status, add a note and pass a lead in `/admin/leads/<id>`. The flash messages are the same as before.
-- [ ] **Step 6:** Commit `"Lead services shared by web admin and MCP"`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement and refactor the route. **Step 4:** Run → PASS, lint.
+- [x] **Step 5: Manual check:** in `npm run dev`, change a lead's status, add a note and pass a lead in `/admin/leads/<id>`. The flash messages are the same as before. *(Done as a curl / `next start` live check against the local test DB instead of a browser or Claude Code; see that task's handoff.)*
+- [x] **Step 6:** Commit `"Lead services shared by web admin and MCP"`.
 
 ---
 
@@ -290,7 +292,7 @@
   The `course_update` gate lives in the MCP tool (Task 8): it goes through `proposeAction` only when status or price changes; otherwise it calls `updateCourse` directly.
 - Validation messages are the same strings the routes flash today. Every write calls `audit`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `members.test.ts`:
     - create with a duplicate email → fail message naming the existing member
     - create with no mail env → `emailed: false` and a `setupLink` present
@@ -312,8 +314,8 @@
     - trade-show status with an invalid status → fail
     - price item with a non-numeric price → "Enter prices as numbers, for example 12.50."
   - `no-send.test.ts`: read every file under `lib/mcp/` and `lib/pending.ts` recursively and assert none contains `sendCampaign`, `campaignSend` or `sendToAudience`. Also assert `lib/admin/campaigns.ts` doesn't import `sendCampaign`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement services, then make each route a thin wrapper. **Step 4:** Run → PASS, lint.
-- [ ] **Step 5: Manual check** in dev, one action per admin page:
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement services, then make each route a thin wrapper. **Step 4:** Run → PASS, lint.
+- [x] **Step 5: Manual check** in dev, one action per admin page: *(Done as a curl / `next start` live check against the local test DB instead of a browser or Claude Code; see that task's handoff.)*
   - create a member (no mail env → setup link flash, as today)
   - save, test and duplicate a campaign, and send one to a list of 1 seeded subscriber via the web
   - save a course
@@ -323,7 +325,7 @@
   - save the notify emails and the QT pricing
 
   Flash text is unchanged.
-- [ ] **Step 6:** Commit `"Member, campaign, catalog and settings services"` (split into two commits if the diff is large: members+campaigns, then catalog+settings).
+- [x] **Step 6:** Commit `"Member, campaign, catalog and settings services"` (split into two commits if the diff is large: members+campaigns, then catalog+settings).
 
 ---
 
@@ -369,7 +371,7 @@
   - Creates `new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })`, connects `buildMcpServer(ctx)` and returns `transport.handleRequest(req)`.
   - GET and DELETE return 405 in stateless mode.
 
-- [ ] **Step 1: Failing tests** (`tests/mcp.test.ts`, driving `POST` from `app/api/mcp/route.ts` with JSON-RPC bodies and a real token from Task 3's flow):
+- [x] **Step 1: Failing tests** (`tests/mcp.test.ts`, driving `POST` from `app/api/mcp/route.ts` with JSON-RPC bodies and a real token from Task 3's flow):
   - no token → 401 with a `WWW-Authenticate` header containing `resource_metadata=`
   - `tools/list` returns every name above, and none of `campaign_send`, `member_reset_password`, `member_promote`, `leads_export`, `settings_send_test`
   - `leads_search` with `limit: 1000` returns at most 200 items
@@ -380,12 +382,12 @@
   - call every read tool against seeded data, plus `member_get` for an invited member with a live invite token; no output text matches `/token=/`
   - `course_update` changing only the overview applies directly; changing the price returns `approval_url`
   - a token whose admin was then disabled → 401
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS, lint, and `npm run build` succeeds.
-- [ ] **Step 5: Manual check with Claude Code** against `npm run dev` exposed on localhost:
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS, lint, and `npm run build` succeeds.
+- [x] **Step 5: Manual check with Claude Code** against `npm run dev` exposed on localhost: *(Done as a curl / `next start` live check against the local test DB instead of a browser or Claude Code; see that task's handoff.)*
   - `claude mcp add --transport http labb-local http://localhost:3000/api/mcp`
   - complete the OAuth sign-in
   - ask for "the last 5 leads", "set lead N to contacted", "pass lead N to <partner>" (open the approval link, approve, then `pending_action_get` shows approved) and "review campaign X"
-- [ ] **Step 6:** Commit `"MCP server with admin tools at /api/mcp"`.
+- [x] **Step 6:** Commit `"MCP server with admin tools at /api/mcp"`.
 
 ---
 
@@ -393,6 +395,6 @@
 
 **Files:** Modify `README.md` (an "Admin MCP for Claude" section: the connector URL `https://labb.com/api/mcp`, how to connect in the Claude app and Claude Code, what needs approval, how to revoke on Settings); Modify the spec's Status line to "implemented".
 
-- [ ] **Step 1:** Write the README section.
-- [ ] **Step 2:** `npm test && npm run lint && npm run build` → all pass.
-- [ ] **Step 3:** Commit `"Document the admin MCP"`. Don't push or merge to `main`. Report the branch to Stephen; deploying is his call.
+- [x] **Step 1:** Write the README section.
+- [x] **Step 2:** `npm test && npm run lint && npm run build` → all pass. *(2026-12-14: 39 files, 651 tests passed; lint clean; Node 20 build exit 0.)*
+- [x] **Step 3:** Commit `"Document the admin MCP"` *(committed as "Task 9: README section for the admin MCP; spec marked implemented")*. Don't push or merge to `main`. Report the branch to Stephen; deploying is his call.
