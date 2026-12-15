@@ -9,6 +9,7 @@ import { mailProviders } from "@/lib/mail";
 import { createCode, exchangeCode, registerClient } from "@/lib/oauth";
 import { decidePending } from "@/lib/pending";
 import { resetMcpLimits } from "@/lib/mcp/limits";
+import { json, toolError } from "@/lib/mcp/util";
 import { DELETE, GET, POST } from "@/app/api/mcp/route";
 import { makeAdmin, makeLead, makeMember, resetDb } from "./helpers";
 
@@ -145,7 +146,8 @@ function keysOf(v: unknown, out: string[] = []): string[] {
 
 const leakFree = () => {
   for (const t of outputs) {
-    expect(t).not.toMatch(/token=/);
+    // Every token= in a tool output is followed by [removed] (the output scrub).
+    expect(t).not.toMatch(/token=(?!\[removed\])/i);
     let parsed: unknown;
     try {
       parsed = JSON.parse(t);
@@ -473,6 +475,37 @@ const LEAD_FIELDS = [
   "interest", "message", "resource", "page", "referrer", "utm", "data", "owner", "partner_id", "partner_name", "partner_clinic",
   "passed_at", "accepted_at", "status", "archived", "existing_client", "notified", "created_at", "updated_at",
 ];
+
+describe("every tool output is scrubbed (Task 8 fixes 3)", () => {
+  it("a stored lead with a setup link, password_hash text and a broken quote: token=[removed], never the value, and still valid JSON", async () => {
+    const lead = await makeLead({
+      message: 'Go to https://labb.com/account/setup?token=abc123&x=1 now. password_hash: scrypt$zzz. Also TOKEN=ghi789 and token=jkl"\\ end',
+      page: "/quote?token=def456",
+      data: { note: "reset?token=mno000" },
+    });
+    const outs = [await call("leads_search", {}), await call("lead_get", { leadId: lead.id })];
+    const note = await call("lead_add_note", { leadId: lead.id, note: "Customer pasted token=pqr111 in chat" });
+    expect(note.isError, note.text).toBeFalsy();
+    outs.push(await call("lead_get", { leadId: lead.id }));
+    for (const r of outs) {
+      expect(r.isError, r.text).toBeFalsy();
+      expect(() => JSON.parse(r.text)).not.toThrow();
+      expect(r.text).toContain("token=[removed]");
+      for (const v of ["abc123", "def456", "ghi789", "jkl", "mno000", "pqr111"]) expect(r.text, v).not.toContain(v);
+    }
+    const got = outs[1].data.lead as { message: string; page: string; data: { note: string } };
+    expect(got.message).toContain("setup?token=[removed]&x=1");
+    expect(got.message).toContain("password_hash: scrypt$zzz");
+    expect(got.page).toBe("/quote?token=[removed]");
+    expect(got.data.note).toBe("reset?token=[removed]");
+  });
+
+  it("the json and toolError helpers strip password_hash and session_version keys at any depth and scrub token= in text", () => {
+    const out = json({ a: { password_hash: "x", session_version: 3, ok: 1 }, list: [{ session_version: 1, url: "/s?token=zz9" }], at: new Date(0) });
+    expect(JSON.parse((out.content[0] as { text: string }).text)).toEqual({ a: { ok: 1 }, list: [{ url: "/s?token=[removed]" }], at: "1970-01-01T00:00:00.000Z" });
+    expect((toolError("bad link token=zz9&y").content[0] as { text: string }).text).toBe("bad link token=[removed]&y");
+  });
+});
 
 describe("member tools", () => {
   it("member_create with no mail configured refuses and stores nothing", async () => {

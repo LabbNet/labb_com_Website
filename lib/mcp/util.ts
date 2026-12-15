@@ -13,9 +13,58 @@ export type Shape = ZodRawShapeCompat;
 /** Per-request facts a tool may need beyond the admin context (the token, for per-token limits). */
 export type ServerOpts = { tokenId: string };
 
-export const json = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }] });
+// ---- Output scrub ----
+// Stored text (lead messages, notes, page paths) is written by the public and could carry a live link
+// such as /account/setup?token=... Every tool's output goes through this: token= values become
+// [removed], and password_hash / session_version keys are dropped wherever an object carries them.
 
-export const toolError = (message: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: message }] });
+const TOKEN_PARAM = /(token=)[^&\s"'<>]+/gi;
+const DROPPED_KEYS = new Set(["password_hash", "session_version"]);
+
+/** Replaces the value after every token= in a piece of text. */
+export const scrubText = (text: string): string => text.replace(TOKEN_PARAM, "$1[removed]");
+
+const isPlain = (v: object) => {
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+/**
+ * A copy of a value with every string (and key) scrubbed and the dropped keys removed. Done on values
+ * before JSON.stringify, never on the JSON text, so a hostile quote or backslash can't break the JSON.
+ * Dates and other non-plain objects pass through to their own toJSON.
+ */
+export function scrubValue(v: unknown): unknown {
+  if (typeof v === "string") return scrubText(v);
+  if (Array.isArray(v)) return v.map(scrubValue);
+  if (v && typeof v === "object" && isPlain(v)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) if (!DROPPED_KEYS.has(k)) out[scrubText(k)] = scrubValue(x);
+    return out;
+  }
+  return v;
+}
+
+export const json = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(scrubValue(data), null, 2) }] });
+
+export const toolError = (message: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: scrubText(message) }] });
+
+/** The last line of defense in tool(): every text item of a result, JSON re-scrubbed as values, anything else as text. */
+function scrubResult(r: CallToolResult): CallToolResult {
+  return {
+    ...r,
+    content: r.content.map((c) => {
+      if (c.type !== "text") return c;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(c.text);
+      } catch {
+        return { ...c, text: scrubText(c.text) };
+      }
+      return { ...c, text: JSON.stringify(scrubValue(parsed), null, 2) };
+    }),
+  };
+}
 
 /** A Result from a lib/admin service as a tool result. */
 export function fromResult(r: Result<unknown>): CallToolResult {
@@ -51,7 +100,7 @@ export function tool<S extends Shape>(
     { title: config.title, description: config.description, inputSchema: config.input, annotations: { title: config.title, ...config.annotations } },
     (async (args: ShapeOutput<S>) => {
       try {
-        return await handler(args);
+        return scrubResult(await handler(args));
       } catch (e) {
         if (!(e instanceof Error && e.constructor === Error && !("code" in e))) {
           console.error(`[mcp] ${name} failed:`, e instanceof Error ? `${e.name} ${(e as { code?: string }).code ?? ""}` : typeof e);
