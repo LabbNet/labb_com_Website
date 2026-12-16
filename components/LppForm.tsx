@@ -6,7 +6,7 @@ const LOCATION = ["Drug testing clinic", "Collection site", "Not sure yet"];
 const OPENING = ["Within 3 months", "3 to 6 months", "6 to 12 months", "More than 12 months", "Already open"];
 const STAGE = ["Just exploring the idea", "Business plan in progress", "Location secured", "Build-out underway"];
 
-// Labb Partner Program lead form: two steps, saved as its own lead type ("lpp") so these requests stand out.
+// Labb Premier Partner Program lead form: two steps, saved as its own lead type ("lpp") so these requests stand out.
 export function LppForm() {
   const started = useRef(Date.now());
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -61,7 +61,7 @@ export function LppForm() {
       city: val("city"),
       state: val("state"),
       message: val("message"),
-      details: { source: "Labb Partner Program", locationType: val("locationType"), plannedOpening: val("plannedOpening"), planStage: val("planStage") || undefined },
+      details: { source: "Labb Premier Partner Program", locationType: val("locationType"), plannedOpening: val("plannedOpening"), planStage: val("planStage") || undefined },
       website: val("website"),
       page: window.location.pathname,
       referrer: document.referrer,
@@ -151,7 +151,7 @@ export function LppForm() {
           <button type="submit" className="btn btn-primary" disabled={sending}>{sending ? "Sending..." : "Contact Labb"}</button>
         </div>
       </div>
-      <p className="fine" style={{ textAlign: "left", marginTop: 14 }}>By submitting, you agree to be contacted by Labb about the Labb Partner Program.</p>
+      <p className="fine" style={{ textAlign: "left", marginTop: 14 }}>By submitting, you agree to be contacted by Labb about the Labb Premier Partner Program.</p>
     </form>
   );
 }

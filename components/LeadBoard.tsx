@@ -49,7 +49,7 @@ export function LeadBoard({ lanes, cards: initial, endpoint = "/api/admin/leads/
                 {list.map((c) => (
                   <article key={c.id} className="lb-card" draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}>
                     <a href={`${hrefBase}${c.id}`} className="lb-name">{c.name}</a>
-                    {c.lpp && <span className="lpp-tag" title="Labb Partner Program request">LPP</span>}
+                    {c.lpp && <span className="lpp-tag" title="Labb Premier Partner Program request">Premier Partner</span>}
                     {c.company && c.company !== c.name && <span className="lb-co">{c.company}</span>}
                     <span className="lb-meta">{c.segment}{c.source ? ` · ${c.source}` : ""}</span>
                     {c.meeting && <span className="lb-mtg">Call {c.meeting}</span>}

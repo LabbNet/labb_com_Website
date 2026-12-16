@@ -134,7 +134,7 @@ export default async function AdminLeads({ searchParams }: { searchParams: Promi
                     <td className="mg-col"><input type="checkbox" name="ids" value={l.id} aria-label={`Select ${leadName(l)} to merge`} data-name={`#${l.id} ${leadName(l)}${l.email ? ` (${l.email})` : ""}`} data-created={new Date(l.created_at).getTime()} /></td>
                     <th scope="row">
                       <Link href={`/admin/leads/${l.id}`}>{leadName(l)}</Link>
-                      {isLpp(l) && <span className="lpp-tag" title="Labb Partner Program request: a new or soon-to-open clinic" style={{ marginLeft: 8 }}>LPP</span>}
+                      {isLpp(l) && <span className="lpp-tag" title="Labb Premier Partner Program request: a new or soon-to-open clinic" style={{ marginLeft: 8 }}>Premier Partner</span>}
                       {l.archived && <span className="tag plain" style={{ marginLeft: 8 }}>Archived</span>}
                       {l.existing_client && l.status !== "existing-client" && <span className="tag plain client-tag" style={{ marginLeft: 8 }}>Existing client</span>}
                       {forms(l) > 1 && <span className="form-count" title={`${forms(l)} forms completed by this person`} aria-label={`${forms(l)} forms completed`}>{forms(l)}</span>}

@@ -127,7 +127,7 @@ export async function tagOtherLeads(lead: { id: string; email: string }, actor: 
   return rows.map((r) => String(r.id));
 }
 
-// A Labb Partner Program request (new or soon-to-open clinic), including people whose request was folded into an earlier lead.
+// A Labb Premier Partner Program request (new or soon-to-open clinic), including people whose request was folded into an earlier lead.
 export const isLpp = (l: { type: string; data?: unknown }) => l.type === "lpp" || (l.data as { lpp?: boolean } | null)?.lpp === true;
 
 // ---- Rendering ----
@@ -290,7 +290,7 @@ export async function deliverLead(lead: Lead, existingId?: string) {
       : lead.type === "cpp-application"
       ? `CPP application${lead.wantsAgreement ? " (SEND AGREEMENT)" : ""}: ${lead.company} (${[lead.city, lead.state].filter(Boolean).join(", ")})`
       : lead.type === "lpp"
-      ? `LABB PARTNER PROGRAM request: ${name}${lead.city || lead.state ? ` (${[lead.city, lead.state].filter(Boolean).join(", ")})` : ""}${lead.details?.plannedOpening ? `, opening ${lead.details.plannedOpening.toLowerCase()}` : ""}`
+      ? `LABB PREMIER PARTNER PROGRAM request: ${name}${lead.city || lead.state ? ` (${[lead.city, lead.state].filter(Boolean).join(", ")})` : ""}${lead.details?.plannedOpening ? `, opening ${lead.details.plannedOpening.toLowerCase()}` : ""}`
       : lead.type === "software-quote"
       ? `Software quote (${lead.details?.recommended || "platform"}): ${name}${lead.city || lead.state ? ` (${[lead.city, lead.state].filter(Boolean).join(", ")})` : ""}`
       : `${repeatOf ? "Repeat submission" : `New ${segmentLabel(lead.segment).toLowerCase()} lead`}: ${name}${lead.details?.stage?.startsWith("Step 1") ? " (contact details; program details may follow)" : ""}`;

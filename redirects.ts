@@ -19,6 +19,7 @@ const kitPages: [string, string][] = [
 
 export const redirects: R[] = [
   // Pages
+  r("/labb-partner-program", "/labb-premier-partner-program"),
   r("/pages/labb-station", "/labb-station"),
   r("/pages/labbhr", "/labbhr"),
   r("/pages/platforms", "/platforms"),

@@ -5,13 +5,13 @@ import { PageHero } from "@/components/PageHero";
 import { LppForm } from "@/components/LppForm";
 
 export const metadata: Metadata = {
-  title: "Labb Partner Program | Open Your Clinic or Collection Site with Labb",
+  title: "Labb Premier Partner Program | Open Your Clinic or Collection Site with Labb",
   description:
-    "Planning to open a drug testing clinic or collection site? The Labb Partner Program gives you a branded website, Labb Partner signage, marketing, and a launch plan so you open with customers. No royalties. No territories.",
-  alternates: { canonical: "/labb-partner-program" },
+    "Opening a drug testing clinic or collection site, or recently opened? The Labb Premier Partner Program gives you top Labb support and assistance: a branded website, Labb SEO, a pre-launch market analysis and prospect list, marketing, and a launch plan. No royalties. No territories.",
+  alternates: { canonical: "/labb-premier-partner-program" },
 };
 
-const PROMISE = ["No royalties", "No geographic territories", "Labb team support and consulting", "Marketing assistance", "Business development"];
+const PROMISE = ["Top Labb support and assistance", "No royalties", "No geographic territories", "Marketing assistance", "Business development"];
 
 const I = {
   web: <><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M3 8h18M8 21h8M12 18v3" /></>,
@@ -25,6 +25,9 @@ const I = {
   head: <><path d="M3 12a9 9 0 0 1 18 0v4a2 2 0 0 1-2 2h-1v-6h3M3 12v4a2 2 0 0 0 2 2h1v-6H3" /></>,
   grow: <><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
+  box: <><path d="M21 8l-9-5-9 5 9 5 9-5z" /><path d="M3 8v8l9 5 9-5V8M12 13v8" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.5-4.5" /></>,
+  target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
 };
 const Icon = ({ d }: { d: React.ReactNode }) => (
   <span className="lpp-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{d}</svg></span>
@@ -32,8 +35,10 @@ const Icon = ({ d }: { d: React.ReactNode }) => (
 
 const PACKAGE = [
   { i: I.web, t: "Branded Labb website", b: "A professional website for your location, built and hosted by Labb, so customers can find you and book from day one." },
-  { i: I.sign, t: "Labb Partner logo for your signs", b: "Show customers you're backed by Labb. Use the Labb Partner logo on your storefront, signage and print materials." },
+  { i: I.sign, t: "Labb Premier Partner logo for your signs", b: "Show customers you're backed by Labb. Use the Labb Premier Partner logo on your storefront, signage and print materials." },
   { i: I.mega, t: "Labb marketing", b: "Pre-launch campaigns, open house promotion and ongoing marketing to help bring employers and new clients to your door." },
+  { i: I.search, t: "Labb SEO", b: "Search optimization designed to help drive walk-in customers and more, so people searching for drug testing near you find your location." },
+  { i: I.target, t: "Market segment analysis and prospect list", b: "Before you open, Labb completes a market segment analysis of your area and builds an extensive list of prospects to target." },
   { i: I.plan, t: "Labb launch plan", b: "A 12-month roadmap that starts six months before you open, with clear milestones at every stage." },
   { i: I.cap, t: "Training", b: "Training starts six months before opening, so you and your team know Labb technology and products before your first customer walks in." },
   { i: I.team, t: "Support, consulting and business development", b: "A Labb team in your corner for consulting, client presentations and business development as you grow." },
@@ -41,7 +46,7 @@ const PACKAGE = [
 
 const ROADMAP = [
   { when: "6 months pre-opening", t: "Training begins", b: "You and your team start training on Labb technology, products and operations, well ahead of opening day." },
-  { when: "90 days pre-opening", t: "Pre-launch marketing", b: "Labb marketing goes to work showcasing the technology and your new location, and builds invitations to your open house." },
+  { when: "90 days pre-opening", t: "Pre-launch marketing", b: "A pre-launch marketing campaign, created and managed by Labb, goes to work on your prospect list, showcasing the technology and your new location and building invitations to your open house." },
   { when: "Launch week", t: "Open house", b: "Your clinic hosts a lunch and a short presentation of Labb technology for local employers and prospects, turning opening week into your first sales event.", launch: true },
   { when: "90 days post-opening", t: "Heavy marketing and new client presentations", b: "Labb ramps up marketing and supports presentations to new clients to build steady volume in your first quarter." },
   { when: "6 months post-opening", t: "Launch regulated testing", b: "With your operation established, you add regulated testing to serve a wider range of employers." },
@@ -49,9 +54,10 @@ const ROADMAP = [
 ];
 
 const WHY = [
+  { i: I.head, t: "Top Labb support and assistance", b: "A Labb team you can call, with consulting and hands-on help from people who have been in drug testing since 1997." },
+  { i: I.box, t: "Partner-only products", b: "Some new Labb products will only be available to branded Labb Premier Partners." },
   { i: I.noroy, t: "No royalties", b: "Labb doesn't take a percentage of your revenue." },
   { i: I.map, t: "No geographic territories", b: "No assigned territory limits on where you do business." },
-  { i: I.head, t: "Strong Labb team support", b: "Consulting and hands-on help from a team that has been in drug testing since 1997." },
   { i: I.mega, t: "Marketing assistance", b: "Campaigns, collateral and open house support to build awareness." },
   { i: I.grow, t: "Business development", b: "Help with client presentations and growing your account base." },
   { i: I.plus, t: "And more", b: "Access to Labb technology, training resources and partner-only tools as your business grows." },
@@ -74,13 +80,13 @@ const FIT = [
 
 const Check = () => <span className="lpp-chk" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3.5" /></svg></span>;
 
-export default function LabbPartnerProgram() {
+export default function LabbPremierPartnerProgram() {
   return (
     <>
       <PageHero
-        eyebrow="Labb Partner Program"
-        title={<>Opening a clinic or collection site? <span className="em">Open with customers.</span></>}
-        lede="Labb gives you a branded website, the Labb Partner logo for your signs, Labb marketing, and a step-by-step launch plan. You hit the ground running with customers the day you open."
+        eyebrow="Labb Premier Partner Program"
+        title={<>Opening a clinic or collection site? <span className="em">Labb is with you every step.</span></>}
+        lede="Clinics in the Labb Premier Partner Program get top support and assistance from Labb, from six months before opening through the first year and beyond: a branded website, Labb SEO, a pre-launch market analysis and prospect list, Labb marketing, training and a step-by-step launch plan."
         primary={{ href: "#contact", label: "Contact Labb for details" }}
         secondary={{ href: "#roadmap", label: "See the launch plan" }}
         art={false}
@@ -90,14 +96,14 @@ export default function LabbPartnerProgram() {
           <ul>{PROMISE.map((p) => <li key={p}><Check />{p}</li>)}</ul>
         </div>
       </div>
-      <Breadcrumbs items={[{ name: "Testing professionals", href: "/testing-professionals" }, { name: "Labb Partner Program", href: "/labb-partner-program" }]} />
+      <Breadcrumbs items={[{ name: "Testing professionals", href: "/testing-professionals" }, { name: "Labb Premier Partner Program", href: "/labb-premier-partner-program" }]} />
 
       <section className="section">
         <div className="wrap split" style={{ alignItems: "center" }}>
           <div>
-            <span className="eyebrow">Need help getting started?</span>
-            <h2>You focus on opening your doors. Labb helps fill them.</h2>
-            <p className="intro" style={{ marginBottom: 0 }}>Most new clinics open and then start looking for customers. Labb Partners start building their customer base months before opening day, with Labb technology, Labb marketing, and a Labb team behind them the whole way.</p>
+            <span className="eyebrow">Top support and assistance</span>
+            <h2>You focus on opening your doors. Labb is right beside you.</h2>
+            <p className="intro" style={{ marginBottom: 0 }}>Most new clinics open on their own and then start looking for customers. Labb Premier Partners get a Labb team behind them the whole way: consulting, training, marketing and business development, starting months before opening day.</p>
           </div>
           <div className="lpp-callout">
             <p><strong>No royalties. No territories.</strong> Your revenue stays your revenue, and you&apos;re free to grow wherever your business takes you, with strong Labb team support, consulting, marketing and business development when you need it.</p>
@@ -109,10 +115,25 @@ export default function LabbPartnerProgram() {
         <div className="wrap">
           <span className="eyebrow">What&apos;s in the package</span>
           <h2>Everything you need to launch strong</h2>
-          <p className="intro">A high-level look at what Labb Partners receive. Contact Labb for full program details.</p>
-          <div className="lpp-grid">
+          <p className="intro">A high-level look at what Labb Premier Partners receive. Contact Labb for full program details.</p>
+          <div className="lpp-grid g4">
             {PACKAGE.map((c) => <div key={c.t} className="lpp-card"><Icon d={c.i} /><h3>{c.t}</h3><p>{c.b}</p></div>)}
           </div>
+        </div>
+      </section>
+
+      <section className="lpp-prelaunch">
+        <div className="wrap lpp-prelaunch-grid">
+          <div>
+            <span className="eyebrow">Done for you before opening day</span>
+            <h2>Labb builds your market before you open</h2>
+            <p>Most new clinics open and hope customers find them. Labb Premier Partners start with a plan for exactly who to reach.</p>
+          </div>
+          <ol>
+            <li><strong>Market segment analysis</strong><span>Labb studies the employers and other customer segments in your area before launch, so you know where the volume is.</span></li>
+            <li><strong>An extensive prospect list</strong><span>Labb builds the list of local businesses and organizations to target, ready before your doors open.</span></li>
+            <li><strong>A pre-launch marketing campaign</strong><span>Created and managed by Labb, aimed at your prospect list and your open house.</span></li>
+          </ol>
         </div>
       </section>
 
@@ -120,7 +141,7 @@ export default function LabbPartnerProgram() {
         <div className="wrap">
           <span className="eyebrow">The Labb launch plan</span>
           <h2>From six months out to twelve months in</h2>
-          <p className="intro">Every Labb Partner follows a proven rollout plan, so you have momentum before opening day and keep building after it.</p>
+          <p className="intro">Every Labb Premier Partner follows a proven rollout plan, with Labb support at each step, so you have momentum before opening day and keep building after it.</p>
           <ol className="lpp-timeline">
             {ROADMAP.map((s, i) => (
               <li key={s.t} className={s.launch ? "launch" : undefined}>
@@ -140,9 +161,9 @@ export default function LabbPartnerProgram() {
         <div className="wrap">
           <span className="eyebrow">Why partner with Labb</span>
           <h2>Built for your independence</h2>
-          <p className="intro">The Labb Partner Program is designed to help you grow, not hold you back.</p>
+          <p className="intro">The Labb Premier Partner Program puts top Labb support behind you, without holding you back.</p>
           <div className="lpp-grid">
-            {WHY.map((c) => <div key={c.t} className="lpp-card"><Icon d={c.i} /><h3>{c.t}</h3><p>{c.b}</p></div>)}
+            {WHY.map((c, i) => <div key={c.t} className={`lpp-card${i === WHY.length - 1 && WHY.length % 3 === 1 ? " lpp-wide" : ""}`}><Icon d={c.i} /><h3>{c.t}</h3><p>{c.b}</p></div>)}
           </div>
         </div>
       </section>
@@ -172,6 +193,9 @@ export default function LabbPartnerProgram() {
             <p className="intro">Tell us where you are in your plans. A Labb team member will reach out to schedule a consultation and share full program details.</p>
           </div>
           <LppForm />
+        </div>
+        <div className="wrap">
+          <p className="lpp-disclaimer"><strong>Disclaimer:</strong> Labb makes no guarantees as to the success of any clinic or collection site. Labb&apos;s programs are designed with decades of experience supporting companies in the drug testing industry.</p>
         </div>
       </section>
     </>
