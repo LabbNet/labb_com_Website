@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LppBanner } from "@/components/LppBanner";
 import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand } from "@/components/ui";
@@ -31,6 +32,7 @@ export default function TestingProfessionals() {
       </section>
       <AskBanner />
       <Breadcrumbs items={[{ name: "Testing professionals", href: "/testing-professionals" }]} />
+      <LppBanner />
       <section className="band light">
         <div className="wrap">
           <div className="paths" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))" }}>

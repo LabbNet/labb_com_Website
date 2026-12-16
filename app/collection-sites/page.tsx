@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { SegmentPage } from "@/components/SegmentPage";
+import { LppBanner } from "@/components/LppBanner";
 import { currentMember } from "@/lib/auth";
 
 export const metadata: Metadata = {
@@ -40,6 +41,7 @@ export default async function CollectionSites() {
       secondary={{ href: "/find-your-platform", label: "Find your platform" }}
       image={HERO ?? undefined}
       heroAside={placeholder}
+      notice={<LppBanner />}
       problem={{
         title: "A rapid result with no proof is a liability",
         body: (

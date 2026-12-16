@@ -4,7 +4,7 @@ import { AdminBar } from "@/components/AdminBar";
 import { LeadBoard } from "@/components/LeadBoard";
 import { requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
-import { leadName, type LeadRow } from "@/lib/leads";
+import { isLpp, leadName, type LeadRow } from "@/lib/leads";
 import { BOARD_LANES } from "@/lib/leadBoard";
 import { SEGMENTS, isSegment, segmentLabel, statusLabel } from "@/lib/segments";
 
@@ -37,7 +37,7 @@ export default async function LeadSwimLanes({ searchParams }: { searchParams: Pr
   const cards = rows.map((l) => ({
     id: String(l.id), status: l.status, name: leadName(l), company: l.company, email: l.email, segment: segmentLabel(l.segment),
     received: shortDate(l.created_at), updatedDays: Math.max(0, Math.floor((now - new Date(l.updated_at ?? l.created_at).getTime()) / 86_400_000)),
-    meeting: l.next_mtg ? mtgWhen(l.next_mtg) : null, source: l.type === "meeting-request" ? "booked a call" : null,
+    lpp: isLpp(l), meeting: l.next_mtg ? mtgWhen(l.next_mtg) : null, source: l.type === "meeting-request" ? "booked a call" : null,
   }));
   const lanes = BOARD_LANES.map((v) => ({ value: v, label: statusLabel(v) }));
 

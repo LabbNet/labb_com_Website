@@ -115,6 +115,7 @@ export const FORM_LABELS: Record<string, string> = {
   newsletter: "The Labb Report",
   "quick-test": "Quick Test order",
   "cpp-application": "CPP application",
+  lpp: "Labb Partner Program",
   "partner-added": "Added by a CPP member",
 };
 

@@ -20,7 +20,7 @@ function segmentOf(body: Record<string, unknown>): Segment {
   if (isSegment(body.segment)) return body.segment;
   const type = String(body.type || "");
   const page = String(body.page || "");
-  if (type === "clinic" || type === "cpp-application" || page.startsWith("/collection-sites")) return "collection-site";
+  if (type === "clinic" || type === "cpp-application" || type === "lpp" || page.startsWith("/collection-sites")) return "collection-site";
   if (page.startsWith("/corrections") || page.startsWith("/labbpo")) return "corrections";
   if (type === "quick-test" || page.startsWith("/quick-test")) return "individual";
   if (page.startsWith("/laboratories")) return "laboratory";
@@ -99,6 +99,13 @@ export async function POST(req: Request) {
     if (!lead.city) errors.city = "Enter your city.";
     if (!lead.state) errors.state = "Enter your state.";
     if (!lead.phone) errors.phone = "Enter a 10 digit phone number.";
+  }
+  if (lead.type === "lpp") {
+    const d = lead.details || {};
+    if (!lead.city) errors.city = "Enter your city.";
+    if (!lead.state) errors.state = "Enter your state.";
+    if (!d.locationType) errors.locationType = "Choose what you're planning to open.";
+    if (!d.plannedOpening) errors.plannedOpening = "Choose when you plan to open.";
   }
   if (lead.type === "quick-test") {
     const d = lead.details || {};

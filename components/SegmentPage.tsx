@@ -30,6 +30,7 @@ export function SegmentPage(p: {
   faqs?: { q: string; a: string }[];
   pathsIntro?: { eyebrow?: string; title: React.ReactNode; lede?: React.ReactNode };
   paths?: { id: string; eyebrow: string; title: string; body: string; points: string[]; graphic?: React.ReactNode; cta: { topic: string; label: string }; more?: { href: string; label: string } }[];
+  notice?: React.ReactNode;
   form: { segment: Segment; products: string[]; title: string; intro: string; heading: string; submit: string; variant?: "demo" | "quote"; note?: string };
 }) {
   const kits = (p.kits?.slugs || []).map(getKit).filter((k): k is NonNullable<ReturnType<typeof getKit>> => Boolean(k));
@@ -37,6 +38,7 @@ export function SegmentPage(p: {
     <>
       <PageHero eyebrow={p.eyebrow} title={p.title} lede={p.lede} primary={p.primary} secondary={p.secondary} image={p.image} aside={p.heroAside} art={p.heroArt ?? true} />
       <Breadcrumbs items={[{ name: p.crumb, href: `/${p.slug}` }]} />
+      {p.notice}
 
       {p.paths && (
         <section className="band" style={{ paddingTop: 48 }}>

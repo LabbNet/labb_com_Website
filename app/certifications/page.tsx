@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LppBanner } from "@/components/LppBanner";
 import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand, Faq } from "@/components/ui";
@@ -59,6 +60,7 @@ export default async function Page() {
       </section>
       <AskBanner />
       <Breadcrumbs items={[{ name: "Training", href: "/training" }, { name: "Certifications", href: "/certifications" }]} />
+      <LppBanner />
 
       <section className="section" style={{ paddingTop: 24 }}>
         <div className="wrap">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LppBanner } from "@/components/LppBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/ui";
 import { PageHero } from "@/components/PageHero";
@@ -21,6 +22,7 @@ export default function FindYourPlatform() {
         secondary={{ href: "/compare", label: "Compare side by side" }}
       />
       <Breadcrumbs items={[{ name: "Platforms", href: "/platforms" }, { name: "Find your platform", href: "/find-your-platform" }]} />
+      <LppBanner />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <PlatformFinder />

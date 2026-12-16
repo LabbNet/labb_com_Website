@@ -11,7 +11,7 @@ import { absoluteUrl } from "@/lib/site";
 // also receives the JSON. A lead is only reported as failed if it was neither saved nor emailed.
 
 export type Lead = {
-  type: string; // quote | sample | handbook | clinic | certification-waitlist | contact | early-access | cpp-application
+  type: string; // quote | sample | handbook | clinic | certification-waitlist | contact | early-access | cpp-application | lpp
   segment: Segment;
   products?: string;
   firstName: string;
@@ -127,9 +127,12 @@ export async function tagOtherLeads(lead: { id: string; email: string }, actor: 
   return rows.map((r) => String(r.id));
 }
 
+// A Labb Partner Program request (new or soon-to-open clinic), including people whose request was folded into an earlier lead.
+export const isLpp = (l: { type: string; data?: unknown }) => l.type === "lpp" || (l.data as { lpp?: boolean } | null)?.lpp === true;
+
 // ---- Rendering ----
 // Extra structured answers from specialized forms (for example Quick Test). Only known keys are kept.
-export const DETAIL_KEYS = ["contactRequest", "topic", "backgroundScreening", "currentProgram", "improve", "costPerTest", "testingLocation", "fulfillment", "shipping", "clinicZip", "clinicName", "testType", "observation", "reason", "panel", "reportTo", "reportEmail", "address1", "address2", "city", "state", "zip", "deliverBy", "drugs", "kit", "screenFee", "shippingFee", "proctoringFee", "total", "recommended", "features", "locations", "source"] as const;
+export const DETAIL_KEYS = ["contactRequest", "topic", "backgroundScreening", "currentProgram", "improve", "costPerTest", "testingLocation", "fulfillment", "shipping", "clinicZip", "clinicName", "testType", "observation", "reason", "panel", "reportTo", "reportEmail", "address1", "address2", "city", "state", "zip", "deliverBy", "drugs", "kit", "screenFee", "shippingFee", "proctoringFee", "total", "recommended", "features", "locations", "source", "locationType", "plannedOpening", "planStage"] as const;
 export function detailsOf(v: unknown) {
   if (!v || typeof v !== "object") return undefined;
   const out: Record<string, string> = {};
@@ -141,6 +144,7 @@ export function detailsOf(v: unknown) {
 }
 
 export const DETAIL_LABELS: Record<string, string> = {
+  locationType: "Planning to open", plannedOpening: "Planned opening", planStage: "Where they are in the process",
   source: "Lead source",
   topic: "Opened from",
   stage: "Form",
@@ -217,6 +221,7 @@ export async function saveLeadDetailed(lead: Lead): Promise<{ id: string; repeat
     if (!prev) { flag(id); return { id, repeatOf: null }; }
     await mergeLeads(String(prev.id), [id], { id: null as never, name: "Website" });
     if (prev.type === "newsletter" && lead.type !== "newsletter") await db`update leads set type = ${lead.type}, segment = ${lead.segment} where id = ${prev.id}`;
+    if (lead.type === "lpp") await db`update leads set data = coalesce(data, '{}'::jsonb) || '{"lpp": true}'::jsonb where id = ${prev.id}`;
     await logLeadEvent(prev.id, "repeat", `Submitted again (${lead.type.replace(/-/g, " ")}) from ${lead.page || "the website"}; added to this record`);
     flag(String(prev.id));
     return { id: String(prev.id), repeatOf: { id: String(prev.id), owner: prev.owner, partner: prev.owner === "partner" ? prev.partner : null, accepted: !!prev.accepted_at, host: prev.host } };
@@ -236,6 +241,7 @@ async function insertLead(lead: Lead): Promise<string> {
     details: lead.details,
     wantsAgreement: lead.type === "cpp-application" ? lead.wantsAgreement : undefined,
     newsletter: lead.newsletter,
+    lpp: lead.type === "lpp" || undefined,
     ip: lead.ip,
   };
   const db = sql();
@@ -283,6 +289,8 @@ export async function deliverLead(lead: Lead, existingId?: string) {
       ? `${lead.details?.paid ? "PAID " : ""}Quick Test order: ${`${lead.firstName} ${lead.lastName}`.trim()} (${lead.details?.testType || "test"}, ${lead.details?.state || ""})`
       : lead.type === "cpp-application"
       ? `CPP application${lead.wantsAgreement ? " (SEND AGREEMENT)" : ""}: ${lead.company} (${[lead.city, lead.state].filter(Boolean).join(", ")})`
+      : lead.type === "lpp"
+      ? `LABB PARTNER PROGRAM request: ${name}${lead.city || lead.state ? ` (${[lead.city, lead.state].filter(Boolean).join(", ")})` : ""}${lead.details?.plannedOpening ? `, opening ${lead.details.plannedOpening.toLowerCase()}` : ""}`
       : lead.type === "software-quote"
       ? `Software quote (${lead.details?.recommended || "platform"}): ${name}${lead.city || lead.state ? ` (${[lead.city, lead.state].filter(Boolean).join(", ")})` : ""}`
       : `${repeatOf ? "Repeat submission" : `New ${segmentLabel(lead.segment).toLowerCase()} lead`}: ${name}${lead.details?.stage?.startsWith("Step 1") ? " (contact details; program details may follow)" : ""}`;

@@ -8,7 +8,7 @@ import { AdminBar, Flash } from "@/components/AdminBar";
 import { fmtDate, readFlash, requireAdmin } from "@/lib/admin";
 import { sql } from "@/lib/db";
 import { partnerOptions } from "@/lib/leadQuery";
-import { detailRows, duplicateLeads, leadName, type LeadRow } from "@/lib/leads";
+import { detailRows, duplicateLeads, leadName, type LeadRow, isLpp } from "@/lib/leads";
 import { leadActivity } from "@/lib/analytics";
 import { listCustom, runsForLeads, SEQUENCES, sequenceName, STEP_DAYS } from "@/lib/sequences";
 import { EMPLOYER_TYPES } from "@/lib/crm";
@@ -210,6 +210,7 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                 contacts={await contactsFor([lead.id])} />
               <p className="lp-chips">
                 <span className={`status s-${lead.status}`}>{statusLabel(lead.status)}</span>
+                {isLpp(lead) && <span className="lpp-tag" title="Labb Partner Program request: a new or soon-to-open clinic">Labb Partner Program</span>}
                 <span className="tag plain">{lead.owner === "partner" ? `CPP: ${lead.partner_clinic || lead.partner_name}` : lead.accepted_at ? `Labb${hostName ? `: ${hostName}` : ""}` : "Labb, not yet accepted"}</span>
                 {lead.existing_client && lead.status !== "existing-client" && <span className="tag plain client-tag">Existing client</span>}
                 {lead.archived && <span className="tag plain">Archived</span>}

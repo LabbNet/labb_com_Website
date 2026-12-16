@@ -33,6 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     page("/corrections", 0.9),
     page("/testing-professionals", 0.9),
     page("/collection-sites", 0.9),
+    page("/labb-partner-program", 0.9),
     page("/employers", 0.9),
     page("/employers/in-house", 0.8),
     page("/employers/clinic", 0.8),

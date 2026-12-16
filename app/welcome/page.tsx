@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LppBanner } from "@/components/LppBanner";
 import type { Metadata } from "next";
 import { Checks, CtaBand, LabbHR } from "@/components/ui";
 import { PageHero } from "@/components/PageHero";
@@ -107,6 +108,7 @@ export default function Welcome() {
         primary={{ href: "#get-started", label: "Get started" }}
         secondary={{ href: "/channel-partner-program", label: "About the CPP" }}
       />
+      <LppBanner />
 
       <section className="section" id="technology">
         <div className="wrap">
