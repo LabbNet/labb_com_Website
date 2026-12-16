@@ -45,6 +45,7 @@ export default async function Meetings({ searchParams }: { searchParams: Promise
       from lead_meetings g join members m on m.id = g.host_id join leads l on l.id = g.lead_id
       where g.status = 'booked' and g.ends_at < now() - interval '30 minutes' order by g.starts_at desc limit 100`,
   ]);
+  const surveyed = new Set((outcome.length ? await db<{ meeting_id: string }[]>`select meeting_id from meeting_surveys where meeting_id = any(${outcome.map((g) => String(g.id))})` : []).map((r) => String(r.meeting_id)));
   const pc = (k: string) => pipe.find((p) => p.kind === k) ?? { upcoming: 0, completed: 0, noshow: 0, completed30: 0 };
   const dayRange = (d: number) => hours.find((h) => h.dow === d);
   const summary = (id: string) => hosts.find((h) => h.id === id)!.hours;
@@ -71,7 +72,7 @@ export default async function Meetings({ searchParams }: { searchParams: Promise
         <div className="wrap">
           <Flash flash={flash} />
           <h1 style={{ fontSize: "1.8rem", marginBottom: 6 }}>Lead meetings</h1>
-          <p style={{ marginTop: 0 }}>Keep a lead at Labb and Labb emails the prospect a link to book a {30} minute video call with the team member you choose, or with whoever is available. To send a lead to a CPP member instead, open it and pass it; Labb emails the prospect when the member accepts.</p>
+          <p style={{ marginTop: 0 }}>Keep a lead at Labb and Labb emails the prospect a link to book a {30} minute video call with the team member you choose, or with whoever is available. To send a lead to a CPP member instead, open it and pass it; Labb emails the prospect when the member accepts. After a call, send the <Link href="/admin/surveys">feedback survey</Link> from the list below or from the lead&apos;s Meetings tab.</p>
 
           <div className="hero-card" style={{ marginTop: 20, textAlign: "left" }}>
             <h2 style={{ fontSize: "1.1rem", margin: "0 0 4px" }}>Scheduling links for your emails</h2>
@@ -103,10 +104,16 @@ export default async function Meetings({ searchParams }: { searchParams: Promise
               <h2 style={{ fontSize: "1.3rem", marginTop: 32 }}>Meetings that need an outcome ({outcome.length})</h2>
               <div className="hero-card" style={{ overflowX: "auto" }}>
                 <table className="meet-table">
-                  <thead><tr><th>When</th><th>Meeting</th><th>With whom</th><th>With</th></tr></thead>
+                  <thead><tr><th>When</th><th>Meeting</th><th>With whom</th><th>With</th><th>Feedback</th></tr></thead>
                   <tbody>{outcome.map((g) => (
                     <tr key={g.id}><td>{fmtWhen(g.starts_at)}</td><td>{g.existing_client ? "Client support call" : kindInfo(g.kind).label}</td>
-                      <td><Link href={`/admin/leads/${g.lead_id}`}>{[g.first_name, g.last_name].filter(Boolean).join(" ") || g.email}</Link>{g.company ? <span className="fine">, {g.company}</span> : null}{g.existing_client && <span className="tag plain client-tag" style={{ marginLeft: 6 }}>Existing client</span>}</td><td>{g.host_name}</td></tr>
+                      <td><Link href={`/admin/leads/${g.lead_id}`}>{[g.first_name, g.last_name].filter(Boolean).join(" ") || g.email}</Link>{g.company ? <span className="fine">, {g.company}</span> : null}{g.existing_client && <span className="tag plain client-tag" style={{ marginLeft: 6 }}>Existing client</span>}</td><td>{g.host_name}</td>
+                      <td>{surveyed.has(String(g.id)) ? <span className="fine">Survey sent</span> : (
+                        <form action="/api/admin/leads" method="post">
+                          <input type="hidden" name="id" value={g.lead_id} /><input type="hidden" name="action" value="survey" />
+                          <input type="hidden" name="meeting" value={g.id} /><input type="hidden" name="back" value="/admin/meetings" />
+                          <button className="btn btn-outline-dark btn-sm" type="submit">Send survey</button>
+                        </form>)}</td></tr>
                   ))}</tbody>
                 </table>
               </div>

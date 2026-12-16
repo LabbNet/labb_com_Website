@@ -14,6 +14,7 @@ const SECTIONS = [
       { href: "/admin/leads/new", label: "Add a lead" },
       { href: "/admin/leads/duplicates", label: "Duplicates" },
       { href: "/admin/meetings", label: "Meetings" },
+      { href: "/admin/surveys", label: "Feedback surveys" },
       { href: "/admin/calendar", label: "Calendar" },
       { href: "/admin/sales-quotes", label: "Quotes" },
       { href: "/admin/sales-quotes/contracts", label: "Contract library" },

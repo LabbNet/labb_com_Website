@@ -2926,3 +2926,26 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .cv-form input:not([type=checkbox]), .cv-form textarea { min-height: 38px; border: 1px solid #d5d8db; border-radius: 6px; padding: 6px 10px; font: inherit; }
 .cv-form .check { display: flex; gap: 8px; align-items: center; }
 .cv-form button { justify-self: start; }
+
+/* Post-call feedback survey */
+.survey-form .sv-q { border: 0; padding: 16px 0; margin: 0; border-bottom: 1px solid var(--border); }
+.survey-form .sv-q legend { font-weight: 700; font-size: 1.05rem; color: #404951; display: flex; align-items: center; gap: 10px; padding: 0; margin-bottom: 12px; }
+.survey-form .sv-num { width: 26px; height: 26px; border-radius: 50%; background: #CF743C; color: #fff; font-size: .85rem; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.survey-form .sv-scale { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.survey-form .sv-opt { position: relative; cursor: pointer; }
+.survey-form .sv-opt input { position: absolute; opacity: 0; inset: 0; }
+.survey-form .sv-opt span { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 1.5px solid var(--border); border-radius: 10px; background: #fff; transition: border-color .15s, background .15s; text-align: center; }
+.survey-form .sv-opt strong { font-size: 1.1rem; color: #404951; }
+.survey-form .sv-opt small { font-size: .72rem; color: #5f6a74; line-height: 1.2; }
+.survey-form .sv-opt:hover span { border-color: #CF743C; }
+.survey-form .sv-opt input:checked + span { border-color: #CF743C; background: #fbede4; }
+.survey-form .sv-opt input:checked + span strong { color: #CF743C; }
+.survey-form .sv-opt input:focus-visible + span { outline: 2px solid #CF743C; outline-offset: 2px; }
+.survey-form .sv-na span { background: #f6f7f8; }
+@media (max-width: 560px) { .survey-form .sv-scale { grid-template-columns: repeat(3, 1fr); } }
+.sv-avg { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.sv-avg div { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.sv-avg strong { display: block; font-size: 1.6rem; color: #CF743C; }
+.sv-avg span { font-size: .85rem; color: #5f6a74; }
+.sv-box { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin: 0 0 18px; background: #fdf8f4; }
+.sv-box select { max-width: 100%; }

@@ -12,6 +12,7 @@ import { logLeadEvent, mergeLeads, tagOtherLeads, type LeadRow } from "@/lib/lea
 import { isSegment, isStatus } from "@/lib/segments";
 import { webCtx, type Result } from "@/lib/admin/context";
 import { LEAD_NOT_FOUND, addLeadNote, passLead, returnLead, setLeadArchived, setLeadSegment, setLeadStatus } from "@/lib/admin/leads";
+import { sendSurvey } from "@/lib/surveys";
 import { sequenceName, startSequence, stopSequence } from "@/lib/sequences";
 
 // Admin actions on a lead. Nothing here deletes a lead: every change is logged in lead_events.
@@ -230,6 +231,9 @@ export async function POST(req: Request) {
     } catch (e) {
       await flash(e instanceof Error ? e.message : "The merge didn't go through.", "error");
     }
+  } else if (action === "survey") {
+    const r = await sendSurvey(lead, { meetingId: field(fd, "meeting", 20) || null, sender: { id: admin.id, name: admin.name, email: admin.email } });
+    await flash(!r.ok ? r.error : r.sent ? `Feedback survey sent to ${lead.email}.` : "The survey was created, but no email provider is set up, so it wasn't emailed.", r.ok && r.sent ? "ok" : "error");
   } else if (action === "archive" || action === "unarchive") {
     if (!(await show(await setLeadArchived(ctx, id, action === "archive")))) return go(req, "/admin/leads");
   }

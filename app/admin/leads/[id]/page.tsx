@@ -16,6 +16,7 @@ import { bookingInviteDraft, etDate, fmtWhen, kindInfo, leadMeetings, MEETING_KI
 import { dupesFor } from "@/lib/dupes";
 import { money as qMoney, QUOTE_KINDS, QUOTE_STATUS, quoteNumber, totals as qTotals, type QuoteItem } from "@/lib/salesQuotes";
 import { absoluteUrl } from "@/lib/site";
+import { SURVEY_QUESTIONS, type SurveyRow } from "@/lib/surveys";
 import { LEAD_STATUSES, SEGMENT_PATH, SEGMENTS, isSegment, segmentLabel, statusLabel } from "@/lib/segments";
 
 export const metadata: Metadata = { title: "Lead", robots: { index: false, follow: false } };
@@ -43,6 +44,8 @@ const EVENT_LABEL: Record<string, string> = {
   repeat: "Submitted again",
   "existing-client": "Existing client",
   prospect: "Prospect again",
+  survey: "Feedback survey sent",
+  "survey-answered": "Feedback survey answered",
 };
 
 const TABS = [["overview", "Overview"], ["meetings", "Meetings"], ["quotes", "Quotes"], ["emails", "Emails"], ["visits", "Website visits"], ["history", "History"]] as const;
@@ -97,6 +100,8 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
     const cur = list.find((g) => g.status === "booked") || list.find((g) => g.status === "completed") || list[0];
     return { cur, count: list.length };
   };
+  const surveys = await sql()<SurveyRow[]>`select * from meeting_surveys where lead_id = ${lead.id} order by sent_at desc`;
+  const pastMtgs = sales.filter((g) => g.status !== "cancelled" && new Date(g.starts_at).getTime() < Date.now());
   const hostName = lead.meeting_host ? hosts.find((h) => h.id === lead.meeting_host)?.name : null;
   const dups = await duplicateLeads(lead);
   const [views, [blocked]] = await Promise.all([
@@ -354,6 +359,29 @@ export default async function AdminLead({ params, searchParams }: { params: Prom
                   <div className="sm-head">
                     <h2>Sales meetings</h2>
                     <span className="fine">Invites go to {lead.email} with a calendar file, then a reminder 1 hour before and the link 10 minutes before. Times are Eastern.</span>
+                  </div>
+                  <div className="sv-box">
+                    <h3 style={{ margin: "0 0 4px", fontSize: "1.05rem" }}>Feedback survey</h3>
+                    <p className="fine" style={{ textAlign: "left", margin: "0 0 10px" }}>Emails {lead.email} a short survey after a call: the value of the call, the solution, the technology, Labb&apos;s staff and responsiveness, and depth of knowledge, with room for more detail. Answers land here and are emailed to you and info@labb.com.</p>
+                    {post("survey", <div className="sm-btns">
+                      <label className="sr-only" htmlFor="sv-mtg">Which call</label>
+                      <select id="sv-mtg" name="meeting" defaultValue={pastMtgs[0]?.id ? String(pastMtgs[0].id) : ""}>
+                        {pastMtgs.map((g) => <option key={g.id} value={g.id}>{kindInfo(g.kind).label}, {fmtWhen(g.starts_at)}, {g.host_name}</option>)}
+                        <option value="">A call that isn&apos;t on the calendar</option>
+                      </select>
+                      <button className="btn btn-primary btn-sm" type="submit">Send survey</button>
+                    </div>)}
+                    {surveys.length > 0 && (
+                      <ul className="sm-list" style={{ marginTop: 12 }}>
+                        {surveys.map((v) => (
+                          <li key={v.id}>
+                            <div className="sm-row"><span>Sent {fmtDate(v.sent_at)} ET{v.host_name ? ` · call with ${v.host_name}` : ""} · <strong>{v.submitted_at ? `Answered ${fmtDate(v.submitted_at)} ET` : v.opened_at ? "Opened, not answered" : "Not opened yet"}</strong></span></div>
+                            {v.submitted_at && <p className="fine sm-note">{SURVEY_QUESTIONS.map((q) => `${q.label}: ${v[q.key] ? `${v[q.key]}/5` : "N/A"}`).join(" · ")}</p>}
+                            {v.comments && <p className="fine sm-note">&ldquo;{v.comments}&rdquo;</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
             {sales.length > 0 && (
               <ul className="sm-list">
