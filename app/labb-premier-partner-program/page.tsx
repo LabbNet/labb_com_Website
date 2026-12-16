@@ -26,6 +26,14 @@ const I = {
   grow: <><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
   box: <><path d="M21 8l-9-5-9 5 9 5 9-5z" /><path d="M3 8v8l9 5 9-5V8M12 13v8" /></>,
+  layout: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" /></>,
+  palette: <><path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5C21 6.6 17 3 12 3z" /><circle cx="7.5" cy="10.5" r="1" /><circle cx="12" cy="7.5" r="1" /><circle cx="16.5" cy="10.5" r="1" /></>,
+  rocket: <><path d="M5 15c-1.5 1.3-2 4-2 6 2 0 4.7-.5 6-2" /><path d="M9 15l-3-3c1-3.5 4.5-8 12-9-1 7.5-5.5 11-9 12z" /><circle cx="15" cy="9" r="1.5" /></>,
+  spark: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></>,
+  cart: <><circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /><path d="M2 3h3l2.7 12.4a1 1 0 0 0 1 .8h9.6a1 1 0 0 0 1-.8L21 7H6" /></>,
+  pin: <><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
+  cup: <><path d="M7 3h10l-1 18H8z" /><path d="M7.4 9h9.2" /></>,
+  shield: <><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></>,
   search: <><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.5-4.5" /></>,
   target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
 };
@@ -42,6 +50,15 @@ const PACKAGE = [
   { i: I.plan, t: "Labb launch plan", b: "A 12-month roadmap that starts six months before you open, with clear milestones at every stage." },
   { i: I.cap, t: "Training", b: "Training starts six months before opening, so you and your team know Labb technology and products before your first customer walks in." },
   { i: I.team, t: "Support, consulting and business development", b: "A Labb team in your corner for consulting, client presentations and business development as you grow." },
+];
+
+const SITE = [
+  { i: I.layout, t: "Pick from three professional designs", b: "Choose the look you like. Labb does the build." },
+  { i: I.palette, t: "Your logo, colors, services and pricing", b: "Your site is branded for your clinic, not a template that looks like everyone else's." },
+  { i: I.rocket, t: "Built, hosted and launched by Labb", b: "Labb builds the site, puts it live and keeps it hosted." },
+  { i: I.spark, t: "Edit it yourself with the AI editor", b: "Change hours, prices or pages by asking the built-in AI editor. No developer needed." },
+  { i: I.search, t: "SEO friendly", b: "Built with Labb SEO to help drive walk-in customers and more." },
+  { i: I.cart, t: "Online store add-on", b: "Add eCommerce when you want to sell tests online." },
 ];
 
 const ROADMAP = [
@@ -85,7 +102,7 @@ export default function LabbPremierPartnerProgram() {
     <>
       <PageHero
         eyebrow="Labb Premier Partner Program"
-        title={<>Opening a clinic or collection site? <span className="em">Labb is with you every step.</span></>}
+        title={<><span className="lpp-h1-line">Opening a clinic or collection site?</span> <span className="lpp-h1-line">Open with Labb&apos;s Premier Support.</span></>}
         lede="Clinics in the Labb Premier Partner Program get top support and assistance from Labb, from six months before opening through the first year and beyond: a branded website, Labb SEO, a pre-launch market analysis and prospect list, Labb marketing, training and a step-by-step launch plan."
         primary={{ href: "#contact", label: "Contact Labb for details" }}
         secondary={{ href: "#roadmap", label: "See the launch plan" }}
@@ -118,6 +135,38 @@ export default function LabbPremierPartnerProgram() {
           <p className="intro">A high-level look at what Labb Premier Partners receive. Contact Labb for full program details.</p>
           <div className="lpp-grid g4">
             {PACKAGE.map((c) => <div key={c.t} className="lpp-card"><Icon d={c.i} /><h3>{c.t}</h3><p>{c.b}</p></div>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="section" id="website">
+        <div className="wrap lpp-site-grid">
+          <div>
+            <span className="eyebrow">Your clinic website</span>
+            <h2>A professional website, built by Labb</h2>
+            <p className="intro">Labb designs, builds and hosts your clinic&apos;s website, so customers can find you and reach you from day one.</p>
+            <ul className="lpp-site-list">
+              {SITE.map((f) => <li key={f.t}><Icon d={f.i} /><div><strong>{f.t}</strong><span>{f.b}</span></div></li>)}
+            </ul>
+          </div>
+          <div className="lpp-site-art" aria-hidden="true">
+            <div className="lpp-browser">
+              <div className="lpp-browser-bar"><i /><i /><i /><span>yourclinic.com</span></div>
+              <div className="lpp-browser-nav"><b>Your Clinic</b><span /><span /><span /><em>Book a test</em></div>
+              <div className="lpp-browser-hero">
+                <div><b>Drug testing in your city</b><span /><span className="short" /><em>Find a time</em></div>
+                <div className="lpp-browser-pic"><svg viewBox="0 0 24 24">{I.pin}</svg></div>
+              </div>
+              <div className="lpp-browser-tiles">
+                {[I.cup, I.cap, I.shield].map((d, i) => <div key={i}><svg viewBox="0 0 24 24">{d}</svg><span /><span className="short" /></div>)}
+              </div>
+              <div className="lpp-browser-ai"><svg viewBox="0 0 24 24">{I.spark}</svg>AI editor: &ldquo;Update our Saturday hours&rdquo;</div>
+            </div>
+            <div className="lpp-designs">
+              {["Design 1", "Design 2", "Design 3"].map((d, i) => (
+                <div key={d} className={`lpp-design d${i + 1}`}><div className="t" /><div className="h" /><div className="r"><span /><span /><span /></div><small>{d}</small></div>
+              ))}
+            </div>
           </div>
         </div>
       </section>

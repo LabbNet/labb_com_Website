@@ -36,9 +36,8 @@ export function SegmentPage(p: {
   const kits = (p.kits?.slugs || []).map(getKit).filter((k): k is NonNullable<ReturnType<typeof getKit>> => Boolean(k));
   return (
     <>
-      <PageHero eyebrow={p.eyebrow} title={p.title} lede={p.lede} primary={p.primary} secondary={p.secondary} image={p.image} aside={p.heroAside} art={p.heroArt ?? true} />
+      <PageHero eyebrow={p.eyebrow} title={p.title} lede={p.lede} primary={p.primary} secondary={p.secondary} image={p.image} aside={p.heroAside} art={p.heroArt ?? true} band={p.notice} />
       <Breadcrumbs items={[{ name: p.crumb, href: `/${p.slug}` }]} />
-      {p.notice}
 
       {p.paths && (
         <section className="band" style={{ paddingTop: 48 }}>

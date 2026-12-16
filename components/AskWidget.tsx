@@ -7,6 +7,9 @@ import { usePathname } from "next/navigation";
 // (the same flow as the Ask Labb page: instant answer when Labb's content covers it, otherwise reviewed).
 const HIDE = ["/admin", "/members", "/reads", "/learn", "/ask", "/meet", "/schedule", "/login", "/admin-login", "/forgot-password", "/reset-password", "/contract", "/account"];
 
+// Clinic pages that show the new clinic offer (LppBanner) in place of Ask Labb: no floating button there either.
+const OFFER_PAGES = ["/collection-sites", "/testing-professionals", "/welcome", "/find-your-platform", "/certifications"];
+
 export function AskWidget() {
   const path = usePathname() || "/";
   const [open, setOpen] = useState(false);
@@ -22,7 +25,7 @@ export function AskWidget() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (HIDE.some((p) => path === p || path.startsWith(`${p}/`))) return null;
+  if (HIDE.some((p) => path === p || path.startsWith(`${p}/`)) || OFFER_PAGES.includes(path)) return null;
 
   return (
     <div className={`askw${open ? " open" : ""}`}>

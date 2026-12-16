@@ -107,8 +107,8 @@ export default function Welcome() {
         lede="Technology to run and grow your testing business, test products you can trust, and programs that bring you customers and keep your team trained."
         primary={{ href: "#get-started", label: "Get started" }}
         secondary={{ href: "/channel-partner-program", label: "About the CPP" }}
+        band={<LppBanner />}
       />
-      <LppBanner />
 
       <section className="section" id="technology">
         <div className="wrap">

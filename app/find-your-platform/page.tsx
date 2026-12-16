@@ -20,9 +20,9 @@ export default function FindYourPlatform() {
         lede="Check the features you want. We'll show you the platform that covers them, and you can request a quote in the same step."
         primary={{ href: "#pf-features", label: "Choose features" }}
         secondary={{ href: "/compare", label: "Compare side by side" }}
+        band={<LppBanner />}
       />
       <Breadcrumbs items={[{ name: "Platforms", href: "/platforms" }, { name: "Find your platform", href: "/find-your-platform" }]} />
-      <LppBanner />
       <section className="section" style={{ paddingTop: 32 }}>
         <div className="wrap">
           <PlatformFinder />

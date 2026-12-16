@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { LppBanner } from "@/components/LppBanner";
-import { AskBanner } from "@/components/AskBanner";
 import type { Metadata } from "next";
 import { Breadcrumbs, CtaBand } from "@/components/ui";
 import { GraphicSlot } from "@/components/visual/GraphicSlot";
@@ -30,9 +29,8 @@ export default function TestingProfessionals() {
           <GraphicSlot src="/graphics/pros/labb-station-tablet-etest-cups-oral-swabs-drug-testing.webp" alt="Labb Station tablet reading a UA:13A eTest Cup, with Labb UA Series urine cups and OR Series oral fluid swabs" label="Hero: Labb Station and test kits" w={1879} h={1304} priority />
         </div>
       </section>
-      <AskBanner />
-      <Breadcrumbs items={[{ name: "Testing professionals", href: "/testing-professionals" }]} />
       <LppBanner />
+      <Breadcrumbs items={[{ name: "Testing professionals", href: "/testing-professionals" }]} />
       <section className="band light">
         <div className="wrap">
           <div className="paths" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))" }}>

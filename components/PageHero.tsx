@@ -20,6 +20,7 @@ export function PageHero({
   tone,
   art = true,
   ask = true,
+  band,
 }: {
   eyebrow: string;
   title: React.ReactNode;
@@ -31,6 +32,7 @@ export function PageHero({
   tone?: "po" | "md";
   art?: boolean;
   ask?: boolean; // the Ask Labb band under the hero (off on the Ask Labb page itself)
+  band?: React.ReactNode; // replaces the Ask Labb band under the hero (clinic pages show the new clinic offer there)
 }) {
   if (!image && !aside && !tone && art) image = READER;
   const side = aside || image;
@@ -58,7 +60,7 @@ export function PageHero({
         ) : null}
       </div>
     </section>
-    {ask && <AskBanner />}
+    {band ?? (ask && <AskBanner />)}
     </>
   );
 }

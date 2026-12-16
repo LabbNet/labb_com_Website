@@ -2951,15 +2951,15 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .sv-box select { max-width: 100%; }
 
 /* Labb Partner Program (LPP): banner on clinic pages + the /labb-partner-program lead page */
-.lpp-banner-band { padding: 18px 0 6px; }
-.lpp-banner { display: flex; align-items: center; gap: 18px; padding: 18px 22px; border-radius: 14px; background: #FAF1EC; border: 2px solid var(--orange); color: var(--dark); text-decoration: none; box-shadow: 0 8px 24px rgba(207,116,60,.15); transition: transform .15s, box-shadow .15s; }
-.lpp-banner:hover { transform: translateY(-1px); box-shadow: 0 12px 30px rgba(207,116,60,.22); }
-.lpp-banner-tag { flex: none; background: var(--orange); color: #fff; font-weight: 700; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; padding: 6px 12px; border-radius: 999px; }
+.lpp-banner-band { background: #FAF1EC; border-top: 1px solid #f0d9c8; border-bottom: 3px solid var(--orange); padding: 16px 0; }
+.lpp-banner { display: flex; align-items: center; gap: 18px; color: var(--dark); text-decoration: none; }
+.lpp-banner:hover .lpp-banner-go { background: var(--orange-hover); }
+.lpp-banner-tag { flex: none; background: var(--orange); color: #fff; font-weight: 700; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; padding: 5px 12px; border-radius: 999px; }
 .lpp-banner-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .lpp-banner-text strong { font-size: 1.15rem; line-height: 1.3; }
 .lpp-banner-text span { font-size: .95rem; color: #5f6a74; }
-.lpp-banner-go { flex: none; background: var(--orange); color: #fff; font-weight: 600; padding: 11px 20px; border-radius: 999px; white-space: nowrap; }
-@media (max-width: 700px) { .lpp-banner { flex-direction: column; align-items: flex-start; } }
+.lpp-banner-go { flex: none; background: var(--orange); color: #fff; font-weight: 600; padding: 11px 20px; border-radius: 999px; white-space: nowrap; transition: background .15s; }
+@media (max-width: 700px) { .lpp-banner { flex-direction: column; align-items: flex-start; gap: 10px; } }
 .lpp-tag { display: inline-block; background: var(--orange); color: #fff; font-size: .72rem; font-weight: 700; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; vertical-align: middle; }
 .lb-card .lpp-tag { align-self: flex-start; }
 
@@ -3040,3 +3040,54 @@ tr.lead-won .status.s-won { background: #1c7a37; color: #fff; }
 .lpp-disclaimer { margin: 36px 0 0; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.18); font-size: .85rem; color: #c8d3d3; max-width: 900px; }
 .lpp-disclaimer strong { color: #fff; }
 .lpp-card.lpp-wide { grid-column: 1 / -1; }
+.lpp-h1-line { display: block; }
+@media (min-width: 760px) { .lpp-h1-line { white-space: nowrap; } }
+/* LPP: clinic website section */
+.lpp-site-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 52px; align-items: center; }
+.lpp-site-list { list-style: none; margin: 22px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 22px; }
+.lpp-site-list li { display: flex; gap: 12px; align-items: flex-start; }
+.lpp-site-list .lpp-icon { width: 40px; height: 40px; border-radius: 10px; margin: 0; flex: none; }
+.lpp-site-list .lpp-icon svg { width: 20px; height: 20px; }
+.lpp-site-list strong { display: block; font-size: .98rem; line-height: 1.3; }
+.lpp-site-list span { font-size: .88rem; color: #5f6a74; }
+.lpp-site-art { position: relative; }
+.lpp-browser { background: #fff; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 44px rgba(64,73,81,.14); overflow: hidden; }
+.lpp-browser-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; background: #f3f5f6; border-bottom: 1px solid var(--border); }
+.lpp-browser-bar i { width: 10px; height: 10px; border-radius: 50%; background: #c8d3d3; }
+.lpp-browser-bar span { margin-left: 12px; flex: 1; background: #fff; border-radius: 999px; font-size: .75rem; color: #7a858d; padding: 3px 12px; }
+.lpp-browser-nav { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid #eef1f2; }
+.lpp-browser-nav b { font-size: .9rem; margin-right: auto; }
+.lpp-browser-nav span { width: 34px; height: 6px; border-radius: 3px; background: #dfe5e5; }
+.lpp-browser-nav em { font-style: normal; font-size: .72rem; font-weight: 700; color: #fff; background: var(--orange); padding: 5px 10px; border-radius: 999px; }
+.lpp-browser-hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; padding: 22px 18px; background: #FAF1EC; }
+.lpp-browser-hero b { display: block; font-size: 1.05rem; margin-bottom: 10px; line-height: 1.25; }
+.lpp-browser-hero span { display: block; height: 7px; border-radius: 4px; background: #e9d6c8; margin-bottom: 7px; }
+.lpp-browser-hero span.short { width: 60%; }
+.lpp-browser-hero em { display: inline-block; margin-top: 8px; font-style: normal; font-size: .72rem; font-weight: 700; color: #fff; background: var(--dark); padding: 6px 12px; border-radius: 999px; }
+.lpp-browser-pic { border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center; min-height: 96px; }
+.lpp-browser-pic svg { width: 40px; height: 40px; fill: none; stroke: var(--orange); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lpp-browser-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 16px 18px; }
+.lpp-browser-tiles div { border: 1px solid #eef1f2; border-radius: 10px; padding: 10px; }
+.lpp-browser-tiles svg { width: 22px; height: 22px; fill: none; stroke: var(--orange); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 6px; }
+.lpp-browser-tiles span { display: block; height: 6px; border-radius: 3px; background: #dfe5e5; margin-bottom: 5px; }
+.lpp-browser-tiles span.short { width: 55%; }
+.lpp-browser-ai { display: flex; align-items: center; gap: 8px; margin: 0 18px 16px; padding: 9px 12px; border-radius: 10px; background: var(--dark); color: #fff; font-size: .8rem; }
+.lpp-browser-ai svg { width: 16px; height: 16px; fill: none; stroke: #f0b48f; stroke-width: 2; stroke-linejoin: round; flex: none; }
+.lpp-designs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+.lpp-design { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+.lpp-design .t { height: 6px; border-radius: 3px; background: #dfe5e5; margin-bottom: 6px; }
+.lpp-design .h { height: 30px; border-radius: 6px; margin-bottom: 6px; }
+.lpp-design .r { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.lpp-design .r span { height: 14px; border-radius: 4px; background: #eef1f2; }
+.lpp-design small { display: block; text-align: center; font-size: .72rem; font-weight: 600; color: #5f6a74; margin-top: 6px; }
+.lpp-design.d1 .h { background: var(--orange); }
+.lpp-design.d2 .h { background: var(--dark); }
+.lpp-design.d2 .r { grid-template-columns: 2fr 1fr; }
+.lpp-design.d2 .r span:last-child { display: none; }
+.lpp-design.d3 .h { background: linear-gradient(90deg, #FAF1EC 50%, #f0d9c8 50%); }
+.lpp-design.d3 .r { grid-template-columns: 1fr; }
+.lpp-design.d3 .r span:nth-child(n+2) { display: none; }
+@media (max-width: 900px) { .lpp-site-grid { grid-template-columns: 1fr; gap: 32px; } }
+@media (max-width: 560px) { .lpp-site-list { grid-template-columns: 1fr; } }
+.lpp-browser-nav em, .lpp-browser-nav b { white-space: nowrap; }
+@media (max-width: 560px) { .lpp-browser-nav span { display: none; } }
