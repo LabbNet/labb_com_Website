@@ -4,12 +4,12 @@ import { sql } from "@/lib/db";
 // Logs account state, sign-in events, reset tokens and email delivery events. No passwords, hashes or tokens.
 export async function runLoginCheck2() {
   const db = sql();
-  const key = "login_check_mclannen_2026_12_21";
+  const key = "login_check_mclannen2_2026_12_21";
   const [claim] = await db`update site_settings set value = 'running', updated_at = now() where key = ${key} and value = 'pending' returning key`;
   if (!claim) return;
   const L = "[mclannen check]";
   try {
-    const pats = ["%lannen%", "%lanen%", "%lennan%", "%lanan%", "%clannan%", "%lannon%"];
+    const pats = ["john%", "% john%", "jmc%", "j.mc%", "%mcl%", "%mac l%"];
     const ms = await db<{ id: string; username: string | null; email: string; name: string; clinic: string | null; role: string; status: string; has_pw: boolean; created_at: Date; last_login_at: Date | null; parent: string | null; parent_status: string | null; cpp_status: string | null; cpp_billing_status: string | null; cpp_terminated_at: Date | null; alts: string[] | null }[]>`
       select m.id, m.username, m.email, m.name, m.clinic, m.role, m.status, m.password_hash is not null as has_pw, m.created_at, m.last_login_at,
         p.name as parent, p.status as parent_status, m.cpp_status, m.cpp_billing_status, m.cpp_terminated_at,
@@ -36,6 +36,11 @@ export async function runLoginCheck2() {
       const sp = await db<{ email: string; audience: string; reason: string | null }[]>`select email, audience, reason from email_suppressions where email = any(${emails})`;
       for (const s of sp) console.log(`${L}   suppression ${s.email} audience=${s.audience} reason=${s.reason || "-"}`);
     }
+    const recent = await db<{ created_at: Date; event: string; detail: string | null; username: string | null; email: string; name: string; status: string }[]>`
+      select e.created_at, e.event, e.detail, m.username, m.email, m.name, m.status from member_events e join members m on m.id = e.member_id
+      where e.event in ('login_failed', 'reset_requested', 'password_reset', 'password_changed') and e.created_at > now() - interval '3 days' order by e.created_at desc limit 60`;
+    console.log(`${L} ${recent.length} failed sign-ins or reset events in 3 days`);
+    for (const r of recent) console.log(`${L} recent ${r.created_at.toISOString()} ${r.event} ${r.username || "-"} <${r.email}> "${r.name}" status=${r.status} ${r.detail || ""}`);
     await db`update site_settings set value = 'done', updated_at = now() where key = ${key}`;
   } catch (e) {
     console.error(`${L} failed`, e);
