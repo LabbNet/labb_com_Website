@@ -18,7 +18,7 @@ const errors: Record<string, string> = {
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; signed_out?: string }> }) {
   const { next = "/members", error, signed_out } = await searchParams;
-  if (dbConfigured && (await currentMember())) redirect(safePath(next, "/members"));
+  if (dbConfigured && (await currentMember())) redirect(next === "/members" ? "/members/home" : safePath(next, "/members/home"));
   return (
     <AuthCard title="Member sign in">
       <p className="form-sub">Sign in to your CPP member account for guidebooks, data sheets and member resources.</p>

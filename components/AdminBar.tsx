@@ -74,7 +74,7 @@ export async function AdminBar({ title, current }: { title: string; current: str
           </div>
           <div className="ab-util">
             {(x?.superadmin || x?.reads) && <Link href="/reads">Reads schedule</Link>}
-            <Link href="/members">Member area</Link>
+            <Link href="/members/home">Member area</Link>
             <form action="/api/auth/logout" method="post"><button type="submit" className="linkish">Sign out</button></form>
           </div>
         </div>
