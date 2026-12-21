@@ -9,7 +9,7 @@ import { MEMBER_LEAD_SEGMENTS, segmentLabel } from "@/lib/segments";
 import { isStatus, statusLabel } from "@/lib/segments";
 import { addContact, makePrimary, readContact, removeContact, updateContact } from "@/lib/leadContacts";
 import { emailBookingInvite, emailPartnerIntro, newToken } from "@/lib/meetings";
-import { CPP_SEQUENCES, sequenceName, startSequence, stopSequence } from "@/lib/sequences";
+import { cppSequenceOptions, sequenceName, startSequence, stopSequence } from "@/lib/sequences";
 import { EMPLOYER_TYPES } from "@/lib/crm";
 
 // A CPP member updates a lead Labb passed to them. Logged in the lead's history with their name.
@@ -149,12 +149,12 @@ async function addLead(req: Request, m: Mem, fd: FormData) {
 
 type Mem = { id: string; name: string; email: string; clinic: string | null; role: string };
 
-// A CPP member starts an employer guidebook sequence for one of their leads. Replies come to the member.
+// A CPP member starts an email sequence (Labb follow-up or guidebook) for one of their leads. Replies come to the member.
 async function memberSequence(req: Request, m: Mem, id: string, seq: string) {
   const flash = (msg: string, kind: "ok" | "error" = "ok") => setFlash(msg, kind, undefined, "/members");
   if (!/^\d+$/.test(id)) return go(req, "/members/leads");
-  if (!CPP_SEQUENCES.some((q) => q.id === seq)) {
-    await flash("Choose an employer guidebook.", "error");
+  if (!(await cppSequenceOptions()).some((q) => q.id === seq)) {
+    await flash("Choose an email sequence.", "error");
     return go(req, "/members/leads");
   }
   const [lead] = await sql()<LeadRow[]>`select * from leads where id = ${id} and partner_id = ${m.id} and owner = 'partner'`;

@@ -27,8 +27,8 @@ export default async function EditSequence({ params, searchParams }: { params: P
   if (!c || c.seq.archived) notFound();
   const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "emails";
   const flash = await readFlash();
-  const footer = sampleFooter(c.seq.footer_why);
-  const varsBy = Object.fromEntries([["Not known (default)", sampleVars(null)], ...["Construction", "Manufacturing", "Logistics and warehousing", "Healthcare", "Hospitality"].map((i) => [i, sampleVars(i)])]);
+  const footer = sampleFooter(c.seq.footer_why, c.seq.cpp);
+  const varsBy = Object.fromEntries([["Not known (default)", sampleVars(null, c.seq.cpp)], ...["Construction", "Manufacturing", "Logistics and warehousing", "Healthcare", "Hospitality"].map((i) => [i, sampleVars(i, c.seq.cpp)])]);
   const href = (t: string) => `/admin/sequences/${slug}?tab=${t}`;
   const thanks = c.steps.filter((x) => x.kind !== "email");
 
@@ -39,7 +39,7 @@ export default async function EditSequence({ params, searchParams }: { params: P
         <div className="wrap">
           <p className="fine" style={{ textAlign: "left", margin: "0 0 6px" }}><Link href="/admin/sequences">← Email sequences</Link></p>
           <h1 style={{ fontSize: "1.8rem", margin: "0 0 4px" }}>{c.seq.name}</h1>
-          <p style={{ margin: "0 0 14px", color: "var(--muted)" }}>From <strong>{c.seq.from_name}</strong>, replies to {c.seq.reply_to} · {c.emails.length} {c.emails.length === 1 ? "email" : "emails"} on days {c.emails.map((e) => e.day).join(", ")}</p>
+          <p style={{ margin: "0 0 14px", color: "var(--muted)" }}>{c.seq.cpp && <span className="tag plain" style={{ marginRight: 8 }}>CPP members</span>}From <strong>{c.seq.from_name}</strong>{c.seq.cpp ? " (or the member's clinic via Labb)" : ""}, replies to {c.seq.reply_to}{c.seq.cpp ? " (or the member)" : ""} · {c.emails.length} {c.emails.length === 1 ? "email" : "emails"} on days {c.emails.map((e) => e.day).join(", ")}</p>
           <form action="/api/admin/sequences" method="post" className={`seq-pause${c.seq.paused ? " on" : ""}`}>
             <input type="hidden" name="action" value={c.seq.paused ? "resume" : "pause"} /><input type="hidden" name="slug" value={slug} /><input type="hidden" name="back" value={href(tab)} />
             {c.seq.paused
@@ -103,6 +103,10 @@ export default async function EditSequence({ params, searchParams }: { params: P
                   <div className="field"><label htmlFor="st-reply">Replies go to</label><input id="st-reply" name="reply_to" type="email" defaultValue={c.seq.reply_to} required maxLength={160} /></div>
                 </div>
                 <div className="field"><label htmlFor="st-why">Footer line</label><input id="st-why" name="footer_why" defaultValue={c.seq.footer_why || ""} maxLength={300} /><span className="fine">Why the reader is getting this. The company address and unsubscribe link are always added.</span></div>
+                <label className="check" style={{ margin: "4px 0 14px", display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <input type="checkbox" name="cpp" defaultChecked={c.seq.cpp} />
+                  <span><strong>Available to CPP members</strong><br /><span className="fine">Members can start it for their own leads from Leads in the CPP portal. Their emails go out as &ldquo;Their clinic via Labb&rdquo;, replies go to the member, and the member merge fields fill in with their name, clinic, contact details and booking page. The preview shows a sample member.</span></span>
+                </label>
                 <button className="btn btn-primary" type="submit">Save settings</button>
               </form>
               {slug !== CAMPAIGN && (

@@ -5,7 +5,7 @@ import { listFooter, oneClickUrl, toText, unsubUrl } from "@/lib/broadcast";
 import { getResource } from "@/lib/resources";
 import { site } from "@/lib/site";
 import { linkToken, tagLinks } from "@/lib/visitors";
-import { emailShell, fill, guideRoute, renderBody, varsFor } from "@/lib/seqRender";
+import { emailShell, fill, guideRoute, renderBody, varsFor, type SeqMember, type SeqVars } from "@/lib/seqRender";
 
 // Guidebook promotional sequences: five emails over about two and a half weeks that deliver a guidebook
 // and then feature the News articles written for it. Labb admins can start any sequence for a lead.
@@ -36,6 +36,20 @@ export const SEQUENCES = DEFS.map((d) => {
   return { ...d, name: d.name ?? r!.shortTitle, title: d.title ?? r!.title };
 });
 export const CPP_SEQUENCES = SEQUENCES.filter((s) => s.cpp);
+// What a CPP member can start for a lead: Labb-written follow-up sequences marked for the CPP (Admin > Sequences),
+// then the guidebook sequences.
+export type CppSequenceOption = { id: string; name: string; group: "follow-up" | "guidebook"; emails: number; days: number };
+export async function cppSequenceOptions(): Promise<CppSequenceOption[]> {
+  const custom = await sql()<{ slug: string; name: string; emails: number; days: number }[]>`
+    select s.slug, s.name, count(t.id)::int as emails, coalesce(max(t.day), 0)::int as days
+    from email_sequences s join sequence_steps t on t.sequence = s.slug and t.kind = 'email'
+    where s.cpp and not s.archived group by s.slug, s.name, s.created_at order by s.created_at`.catch(() => []);
+  for (const c of custom) customNames.set(c.slug, c.name);
+  return [
+    ...custom.map((c) => ({ id: c.slug, name: c.name, group: "follow-up" as const, emails: c.emails, days: c.days })),
+    ...CPP_SEQUENCES.map((q) => ({ id: q.id, name: q.name, group: "guidebook" as const, emails: STEP_DAYS.length, days: STEP_DAYS[STEP_DAYS.length - 1] })),
+  ];
+}
 export const isSequence = (id: string) => SEQUENCES.some((s) => s.id === id);
 // Names of sequences made in the editor (kept current by listCustom and getCustom).
 const customNames = new Map<string, string>([["employer-campaign", "Employer guidebook campaign"]]);
@@ -50,7 +64,7 @@ type LeadLite = { id: string; email: string; first_name: string | null; last_nam
 
 export async function startSequence(seq: string, lead: Omit<LeadLite, "id"> & { id: string | null }, by: Starter | null, asPartner: boolean, opts: { dispatch?: boolean; startAt?: Date } = {}) {
   const custom = await getCustom(seq);
-  const def = custom ? { name: custom.seq.name, cpp: false } : SEQUENCES.find((s) => s.id === seq);
+  const def = custom ? { name: custom.seq.name, cpp: custom.seq.cpp } : SEQUENCES.find((s) => s.id === seq);
   if (!def || custom?.seq.archived) return { ok: false as const, error: "Choose a sequence." };
   if (custom && !custom.emails.length) return { ok: false as const, error: `${def.name} has no emails yet.` };
   if (asPartner && (!def.cpp || !by)) return { ok: false as const, error: "That sequence isn't available to CPP members." };
@@ -83,13 +97,14 @@ export async function stopSequence(runId: string) {
 
 export type RunRow = {
   id: string; sequence: string; lead_id: string | null; email: string; status: string; created_at: Date;
-  partner_id: string | null; starter_name: string | null; sent: number; next_due: Date | null;
+  partner_id: string | null; starter_name: string | null; sent: number; total: number; next_due: Date | null;
 };
 export async function runsForLeads(leadIds: string[]) {
   if (!leadIds.length) return [];
   return sql()<RunRow[]>`
     select r.id, r.sequence, r.lead_id, r.email, r.status, r.created_at, r.partner_id, m.name as starter_name,
       (select count(*)::int from sequence_sends s where s.run_id = r.id and s.status = 'sent') as sent,
+      (select count(*)::int from sequence_sends s where s.run_id = r.id and s.status <> 'canceled') as total,
       (select min(due_at) from sequence_sends s where s.run_id = r.id and s.status = 'queued') as next_due
     from sequence_runs r left join members m on m.id = r.started_by
     where r.lead_id = any(${leadIds}) order by r.created_at desc`;
@@ -281,7 +296,7 @@ export async function previewSequence(seq: SequenceId, asPartner: Partner | null
 // start date. A run ends early, with a thank-you, when the person downloads a guidebook or asks for a quote, and
 // quietly when a rep moves the lead along. The employer guidebook campaign is the first of these.
 export const CAMPAIGN_AUTO_KEY = "employer_campaign_auto";
-export type CustomSeq = { slug: string; name: string; description: string | null; from_name: string; reply_to: string; footer_why: string | null; archived: boolean; paused: boolean; paused_at: Date | null };
+export type CustomSeq = { slug: string; name: string; description: string | null; from_name: string; reply_to: string; footer_why: string | null; archived: boolean; paused: boolean; paused_at: Date | null; cpp: boolean; stop_on: string[] | null };
 export type Step = { id: number; sequence: string; kind: "email" | "thanks-download" | "thanks-quote"; day: number; subject: string; preheader: string | null; body: string };
 
 export async function listCustom() {
@@ -310,22 +325,28 @@ async function industryFor(email: string, leadId?: string | null) {
 }
 
 const seqUtm = (seq: string, step: number | string) => `utm_source=email&utm_medium=sequence&utm_campaign=${seq}&utm_content=email-${step}`;
-const customFooter = (unsub: string, why: string | null) => listFooter("sequences", unsub, why || undefined);
+const customFooter = (unsub: string, why: string | null, v?: SeqVars) => listFooter("sequences", unsub, (why && v ? fill(why, v) : why) || undefined);
 const logo = () => `${site.url}/brand/labb-logo-white.png`;
 
 export function renderStep(step: Pick<Step, "subject" | "preheader" | "body">, v: ReturnType<typeof varsFor>, footer: string) {
   const subject = fill(step.subject, v);
   return { subject, preheader: step.preheader ? fill(step.preheader, v) : null, html: emailShell({ subject, preheader: step.preheader ? fill(step.preheader, v) : null, body: renderBody(step.body, v), footer, logo: logo() }) };
 }
-export const sampleFooter = (why: string | null) => customFooter("#", why);
-export const sampleVars = (industry: string | null) => varsFor({ name: "Alex Sample", company: "Sample Co", industry, siteUrl: site.url });
+export const SAMPLE_MEMBER: SeqMember = { name: "Jane Smith", email: "jane@sampleclinic.com", clinic: "Sample Testing Clinic", phone: "(555) 555-0100", booking_slug: "sample-testing" };
+export const sampleFooter = (why: string | null, cpp = false) => customFooter("#", why, cpp ? sampleVars(null, true) : sampleVars(null));
+export const sampleVars = (industry: string | null, cpp = false) => varsFor({ name: "Alex Sample", company: "Sample Co", industry, siteUrl: site.url, member: cpp ? SAMPLE_MEMBER : null });
 
 async function sendCustomStep(run: Run, seq: CustomSeq, step: Step, tag: string) {
-  const v = varsFor({ name: run.name, company: run.company, industry: await industryFor(run.email, run.lead_id), siteUrl: site.url, utm: seqUtm(seq.slug, tag) });
-  const m = renderStep(step, v, customFooter(unsubUrl(run.email, "sequences"), seq.footer_why));
+  // Started by a CPP member: sent from their clinic via Labb, replies to them, signed with their details.
+  const [member] = run.partner_id
+    ? await sql()<SeqMember[]>`select name, email, clinic, phone, booking_slug from members where id = ${run.partner_id}`
+    : [null];
+  const v = varsFor({ name: run.name, company: run.company, industry: await industryFor(run.email, run.lead_id), siteUrl: site.url, utm: seqUtm(seq.slug, tag), member });
+  const m = renderStep(step, v, customFooter(unsubUrl(run.email, "sequences"), seq.footer_why, v));
   const html = tagLinks(m.html, linkToken(run.email));
+  const fromName = member ? `${member.clinic || member.name} via Labb` : seq.from_name;
   return sendMail(run.email, m.subject, html, toText(html), {
-    replyTo: seq.reply_to || "info@labb.com", from: `${seq.from_name.replace(/[<>"]/g, "")} <info@mail.labb.com>`,
+    replyTo: member?.email || seq.reply_to || "info@labb.com", from: `${fromName.replace(/[<>"]/g, "")} <info@mail.labb.com>`,
     headers: { "List-Unsubscribe": `<${oneClickUrl(run.email, "sequences")}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     track: { sequence_run: String(run.id), step: tag },
   });
@@ -336,7 +357,8 @@ export async function sendTestStep(slug: string, stepId: number, to: string, ind
   const c = await getCustom(slug);
   const step = c?.steps.find((x) => x.id === stepId);
   if (!c || !step) return false;
-  const m = renderStep(step, varsFor({ name: "Alex Sample", company: "Sample Co", industry, siteUrl: site.url }), customFooter("#", c.seq.footer_why));
+  const v = varsFor({ name: "Alex Sample", company: "Sample Co", industry, siteUrl: site.url, member: c.seq.cpp ? SAMPLE_MEMBER : null });
+  const m = renderStep(step, v, customFooter("#", c.seq.footer_why, v));
   return sendMail(to, `[Test] ${m.subject}`, m.html, toText(m.html), { replyTo: c.seq.reply_to, from: `${c.seq.from_name.replace(/[<>"]/g, "")} <info@mail.labb.com>` });
 }
 
@@ -347,13 +369,13 @@ async function stopCustom(runId: string, reason: string, sendId?: string) {
 }
 
 // A rep moving the lead along (or marking the CRM record not interested) ends the run quietly.
-async function customStopReason(run: Run) {
+async function customStopReason(run: Run, stopOn: string[] | null = null) {
   const db = sql();
   const [l] = await db<{ status: string; existing_client: boolean; archived: boolean }[]>`
     select status, existing_client, archived from leads where ${run.lead_id ? db`id = ${run.lead_id}` : db`lower(email) = ${run.email.toLowerCase()}`} order by created_at desc limit 1`;
   if (l) {
     if (l.existing_client) return "Became a client";
-    if (["quote-requested", "quote-sent", "won", "existing-client", "not-qualified", "lost"].includes(l.status)) return `Lead marked ${l.status.replace(/-/g, " ")}`;
+    if ((stopOn ?? ["quote-requested", "quote-sent", "won", "existing-client", "not-qualified", "lost"]).includes(l.status)) return `Lead marked ${l.status.replace(/-/g, " ")}`;
   }
   const [c] = await db<{ stage: string }[]>`select stage from crm_people where key = ${run.email.toLowerCase()}`;
   if (c && ["not-interested", "customer"].includes(c.stage)) return `CRM stage ${c.stage.replace(/-/g, " ")}`;
@@ -370,7 +392,7 @@ async function sendCustom(sendRow: { id: string; step: number; run_id: string },
     if (!left) await db`update sequence_runs set status = 'completed', updated_at = now() where id = ${run.id} and status = 'active'`;
   };
   if (!c || !step) return finish("canceled", "Step removed from the sequence");
-  const reason = await customStopReason(run);
+  const reason = await customStopReason(run, c.seq.stop_on);
   if (reason) return stopCustom(run.id, reason, sendRow.id);
   const ok = await sendCustomStep(run, c.seq, step, String(step.id));
   await finish(ok ? "sent" : "failed", ok ? null : "Mail not sent (check the mail settings)");

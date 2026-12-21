@@ -48,7 +48,7 @@ export async function POST(req: Request) {
     const name = field(fd, "name", 120).trim(), from = field(fd, "from_name", 80).trim(), reply = field(fd, "reply_to", 160).trim().toLowerCase();
     if (name.length < 3 || !from || !EMAIL_RE.test(reply)) { await flash("Enter a name, a sender name and a valid reply-to email.", "error"); return go(req, page("settings")); }
     await db`update email_sequences set name = ${name}, description = ${field(fd, "description", 400).trim() || null}, from_name = ${from}, reply_to = ${reply},
-      footer_why = ${field(fd, "footer_why", 300).trim() || null}, updated_at = now() where slug = ${slug}`;
+      footer_why = ${field(fd, "footer_why", 300).trim() || null}, cpp = ${fd.get("cpp") === "on"}, updated_at = now() where slug = ${slug}`;
     await flash("Sequence settings saved.");
     return go(req, page("settings"));
   }

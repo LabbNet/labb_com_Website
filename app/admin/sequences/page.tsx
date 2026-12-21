@@ -53,7 +53,7 @@ export default async function Sequences({ searchParams }: { searchParams: Promis
                   <tbody>
                     {custom.map((c) => (
                       <tr key={c.slug}>
-                        <td><Link href={`/admin/sequences/${c.slug}`}><strong>{c.name}</strong></Link>{c.paused && <span className="status s-lost" style={{ marginLeft: 8 }}>Paused</span>}{c.description && <span className="bg-note">{c.description}</span>}</td>
+                        <td><Link href={`/admin/sequences/${c.slug}`}><strong>{c.name}</strong></Link>{c.paused && <span className="status s-lost" style={{ marginLeft: 8 }}>Paused</span>}{c.cpp && <span className="tag plain" style={{ marginLeft: 8 }}>CPP members</span>}{c.description && <span className="bg-note">{c.description}</span>}</td>
                         <td>{c.from_name}</td>
                         <td>{c.steps} {c.steps === 1 ? "email" : "emails"}<span className="bg-note">Days {(days.find((d) => d.sequence === c.slug)?.days || []).join(", ")}</span></td>
                         <td>{c.active}</td>

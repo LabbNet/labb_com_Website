@@ -13,7 +13,7 @@ import { PRICE_CATEGORIES } from "@/lib/cppPricing";
 import { QuoteForm, type QuoteProduct } from "@/components/QuoteForm";
 import { QuoteList } from "@/components/QuoteList";
 import { EMPLOYER_TYPES } from "@/lib/crm";
-import { CPP_SEQUENCES, runsForLeads, sequenceName, STEP_DAYS } from "@/lib/sequences";
+import { cppSequenceOptions, runsForLeads, sequenceName, type CppSequenceOption } from "@/lib/sequences";
 
 export const metadata: Metadata = { title: "My leads", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -26,6 +26,7 @@ export default async function MemberLeads() {
     readFlash(),
   ]);
   const runs = await runsForLeads(rows.map((l) => String(l.id)));
+  const seqs = await cppSequenceOptions();
   const extras = rows.length ? await sql()<{ key: string; industry: string | null; title: string | null; website: string | null; employees: string | null; locations: string | null }[]>`
     select key, industry, title, website, employees, locations from crm_people where key = any(${rows.map((l) => l.email.toLowerCase())})` : [];
   const ex = (email: string) => extras.find((x) => x.key === email.toLowerCase());
@@ -79,12 +80,12 @@ export default async function MemberLeads() {
               <div className="field"><label htmlFor="al-vo">Estimated tests per month</label><input id="al-vo" name="volume" maxLength={60} placeholder="For example: 40" /></div>
               <div className="field full"><label htmlFor="al-pr">Interested in</label><input id="al-pr" name="products" maxLength={300} placeholder="For example: rapid urine testing, background checks, LabbHR" /></div>
               <div className="field full">
-                <label htmlFor="al-sq">Send a free guidebook (optional)</label>
+                <label htmlFor="al-sq">Start an email sequence (optional)</label>
                 <select id="al-sq" name="sequence" defaultValue="">
-                  <option value="">Don&apos;t send anything yet</option>
-                  {CPP_SEQUENCES.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+                  <option value="">Don&apos;t start one yet</option>
+                  <SeqOptions seqs={seqs} />
                 </select>
-                <span className="fine">Five emails over {STEP_DAYS[STEP_DAYS.length - 1]} days from your clinic, via Labb: the guidebook, three articles and a follow-up. Replies come to you.</span>
+                <span className="fine">A series of emails sent automatically over the next few weeks, from your clinic via Labb. Replies come to you. You can stop it any time.</span>
               </div>
               <div className="field full"><label htmlFor="al-ms">Notes</label><textarea id="al-ms" name="message" maxLength={2000} placeholder="Where the opportunity stands, decision maker, timing" /></div>
             </div>
@@ -196,24 +197,24 @@ export default async function MemberLeads() {
                 <button className="btn btn-outline-dark" type="submit" style={{ justifySelf: "start" }}>Save update</button>
               </form>
               <details className="lead-pass" open={runs.some((r) => r.lead_id === String(l.id))}>
-                <summary>Send a free guidebook</summary>
+                <summary>Start an email sequence</summary>
                 <form action="/api/members/leads" method="post" className="lead-pass-form">
                   <input type="hidden" name="action" value="sequence" />
                   <input type="hidden" name="id" value={l.id} />
-                  <label htmlFor={`sq-${l.id}`} className="sr-only">Guidebook</label>
+                  <label htmlFor={`sq-${l.id}`} className="sr-only">Email sequence</label>
                   <select id={`sq-${l.id}`} name="sequence" required defaultValue="">
-                    <option value="" disabled>Choose a guidebook</option>
-                    {CPP_SEQUENCES.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+                    <option value="" disabled>Choose an email sequence</option>
+                    <SeqOptions seqs={seqs} />
                   </select>
-                  <button className="btn btn-outline-dark" type="submit">Start emails</button>
+                  <button className="btn btn-outline-dark" type="submit">Start sequence</button>
                 </form>
-                <p className="fine">Five emails to {l.email} over {STEP_DAYS[STEP_DAYS.length - 1]} days, sent from your clinic via Labb. Replies come to you.</p>
+                <p className="fine">A series of emails to {l.email}, sent automatically from your clinic via Labb. Replies come to you. Follow-up sequences stop on their own when you mark the lead won or lost; quote follow-ups keep going while a quote is out.</p>
                 {runs.filter((r) => r.lead_id === String(l.id)).length > 0 && (
                   <ul className="seq-runs">
                     {runs.filter((r) => r.lead_id === String(l.id)).map((r) => (
                       <li key={r.id}>
                         <span><strong>{sequenceName(r.sequence)}</strong> <span className={`status s-${r.status === "active" ? "contacted" : r.status === "completed" ? "won" : "lost"}`}>{r.status}</span></span>
-                        <span className="fine">{r.sent} of {STEP_DAYS.length} sent{r.next_due ? ` · next ${fmtDate(r.next_due)}` : ""} · started {fmtDate(r.created_at)}</span>
+                        <span className="fine">{r.sent} of {r.total} sent{r.next_due ? ` · next ${fmtDate(r.next_due)}` : ""} · started {fmtDate(r.created_at)}</span>
                         {r.status === "active" && (
                           <form action="/api/members/leads" method="post">
                             <input type="hidden" name="action" value="sequence-stop" />
@@ -260,5 +261,18 @@ export default async function MemberLeads() {
         </div>
       </div>
     </section>
+  );
+}
+
+// Email sequences a member can start, grouped: Labb follow-ups first, then the guidebook sequences.
+function SeqOptions({ seqs }: { seqs: CppSequenceOption[] }) {
+  const label = (q: CppSequenceOption) => `${q.name} (${q.emails} emails over ${q.days} days)`;
+  const follow = seqs.filter((q) => q.group === "follow-up");
+  const guides = seqs.filter((q) => q.group === "guidebook");
+  return (
+    <>
+      {follow.length > 0 && <optgroup label="Follow-up sequences">{follow.map((q) => <option key={q.id} value={q.id}>{label(q)}</option>)}</optgroup>}
+      <optgroup label="Free guidebook sequences">{guides.map((q) => <option key={q.id} value={q.id}>{label(q)}</option>)}</optgroup>
+    </>
   );
 }

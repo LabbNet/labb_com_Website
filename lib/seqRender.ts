@@ -10,11 +10,14 @@
 //   [text](url)          link
 //   [[button: Label | url]]   orange button
 //   {{guidebook_button}} the reader's guidebook button ("Get the construction guidebook")
+//   {{booking_button}}   "Pick a time to talk" button to the CPP member's booking page (Labb's when Labb sends)
 //   Merge fields: {{first_name}} {{company_name}} {{industry_employers}} {{guidebook_name}} {{guidebook_url}} {{quote_url}}
+//                 {{member_name}} {{clinic_name}} {{member_contact}} {{booking_url}} (the CPP member who started it, or Labb)
 
 export type SeqVars = {
   first_name: string; company_name: string; industry_employers: string; guidebook_name: string; guidebook_url: string;
   guidebook_label: string; quote_url: string;
+  member_name: string; clinic_name: string; member_contact: string; booking_url: string;
 };
 
 export const MERGE_HELP: [string, string][] = [
@@ -25,6 +28,11 @@ export const MERGE_HELP: [string, string][] = [
   ["{{guidebook_button}}", "Button to the reader's guidebook (on its own line)"],
   ["{{guidebook_url}}", "Link to the reader's guidebook"],
   ["{{quote_url}}", "Link to request a quote"],
+  ["{{member_name}}", "CPP member who started it (\"The Labb team\" when Labb sends)"],
+  ["{{clinic_name}}", "The member's clinic (\"Labb\" when Labb sends)"],
+  ["{{member_contact}}", "The member's phone, or their email if no phone"],
+  ["{{booking_button}}", "Button to the member's booking page (on its own line)"],
+  ["{{booking_url}}", "Link to the member's booking page"],
 ];
 export const FORMAT_HELP: [string, string][] = [
   ["Blank line", "New paragraph"],
@@ -61,6 +69,7 @@ export function renderBody(text: string, v: SeqVars) {
   const blocks = String(text || "").replace(/\r/g, "").split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
   return blocks.map((b) => {
     if (/^\{\{\s*guidebook_button\s*\}\}$/.test(b)) return button(v.guidebook_url, v.guidebook_label);
+    if (/^\{\{\s*booking_button\s*\}\}$/.test(b)) return button(v.booking_url, v.booking_url.startsWith("mailto:") ? "Email me to set up a time" : "Pick a time to talk");
     const btn = b.match(/^\[\[button:\s*([^|\]]+)\|\s*([^\]]+)\]\]$/);
     if (btn) return button(fill(btn[2].trim(), v), fill(btn[1].trim(), v));
     const lines = b.split("\n").map((l) => l.trim());
@@ -92,7 +101,8 @@ export function guideRoute(industry: string | null | undefined) {
   return { slug: "employers-guidebook", label: null as string | null };
 }
 
-export function varsFor(o: { name?: string | null; company?: string | null; industry?: string | null; siteUrl: string; utm?: string }) {
+export type SeqMember = { name: string; email: string; clinic: string | null; phone: string | null; booking_slug: string | null };
+export function varsFor(o: { name?: string | null; company?: string | null; industry?: string | null; siteUrl: string; utm?: string; member?: SeqMember | null }) {
   const r = guideRoute(o.industry);
   const q = o.utm ? `?${o.utm}` : "";
   const first = String(o.name || "").trim().split(/\s+/)[0];
@@ -104,5 +114,9 @@ export function varsFor(o: { name?: string | null; company?: string | null; indu
     guidebook_url: `${o.siteUrl}/resources/${r.slug}${q}`,
     guidebook_label: r.label ? `Get the ${r.label} guidebook` : "Get the Employers Guidebook",
     quote_url: `${o.siteUrl}/get-a-quote${q}`,
+    member_name: o.member?.name || "The Labb team",
+    clinic_name: o.member?.clinic || o.member?.name || "Labb",
+    member_contact: o.member ? o.member.phone || o.member.email : "(877) 868-9967",
+    booking_url: o.member ? (o.member.booking_slug ? `${o.siteUrl}/schedule/${o.member.booking_slug}` : `mailto:${o.member.email}`) : `${o.siteUrl}/schedule`,
   } satisfies SeqVars;
 }
