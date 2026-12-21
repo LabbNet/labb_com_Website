@@ -37,6 +37,8 @@ export async function POST(req: Request) {
   await logEvent(m.id, "login");
   await startSession(m);
   // Team sign-in: Labb admins go to the admin portal, read admins to their area, anyone else to their usual home.
-  if (team) return go(req, m.role === "admin" ? "/admin/crm" : m.role === "reader" ? "/reads" : m.role === "learner" ? "/learn" : "/members");
+  // CPP members land on the portal Home (the CPP Member Guidebook) unless they were sent to a specific page.
+  if (team) return go(req, m.role === "admin" ? "/admin/crm" : m.role === "reader" ? "/reads" : m.role === "learner" ? "/learn" : m.role === "member" ? "/members/home" : "/members");
+  if (m.role === "member" && next === "/members") return go(req, "/members/home");
   return go(req, m.role === "learner" && (next === "/members" || next.startsWith("/members/")) ? "/learn" : next);
 }

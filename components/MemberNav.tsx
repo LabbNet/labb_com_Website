@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 
 // CPP member area tabs. The current page is highlighted (nested pages count toward their tab).
 const TABS = [
+  { href: "/members/home", label: "Home", d: "M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5" },
   { href: "/members", label: "Resources", exact: true, d: "M4 5a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM14 3v5h5M8 13h8M8 17h5" },
   { href: "/members/pricing", label: "Pricing", d: "M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9-9-9zM8 8h.01" },
   { href: "/members/certifications", label: "Certifications", d: "M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.5 14 7 21l5-3 5 3-1.5-7" },
