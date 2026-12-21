@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Flash } from "@/components/AdminBar";
 import { QuoteList } from "@/components/QuoteList";
+import { StartQuoteForm } from "@/components/StartQuoteForm";
 import { readFlash } from "@/lib/admin";
 import { currentAccount } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -47,36 +48,11 @@ export default async function MemberQuotes() {
           <h2>Send a quote to a client</h2>
           <p className="fine" style={{ textAlign: "left" }}>Build a quote with your prices, your company and your logo next to Labb&apos;s. Your client reviews it, changes quantities, signs and accepts online. You see your cost and margin on every line; your client never does.</p>
           <p className="mq-who"><strong>You can quote employers, treatment centers and corrections agencies.</strong> Clinics and collection sites are quoted by Labb only. You send the quote as the client&apos;s authorized Labb rep: your name, company and logo are on it, and replies come to you.</p>
-          {quotable.length > 0 && (
-            <form action="/api/members/sales-quotes" method="post" className="mq-newform">
-              <input type="hidden" name="action" value="create" />
-              <select name="lead" aria-label="Client" required defaultValue="">
-                <option value="" disabled>Choose a client from My leads</option>
-                {quotable.map((l) => <option key={l.id} value={l.id}>{l.company ? `${l.company} (${leadName(l)})` : leadName(l)}</option>)}
-              </select>
-              <select name="kind" aria-label="Quote type" defaultValue="employer">{QUOTE_KINDS.filter((k) => k.value !== "clinic").map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>
-              <button className="btn btn-primary" type="submit">Start a quote</button>
-            </form>
-          )}
-          <details className="mq-newclient" open={!quotable.length}>
-            <summary>Quote a new client</summary>
-            <form action="/api/members/sales-quotes" method="post" className="mq-clientform">
-              <input type="hidden" name="action" value="create" /><input type="hidden" name="lead" value="new" />
-              <div className="field"><label htmlFor="nc-co">Company<span className="req">*</span></label><input id="nc-co" name="company" required maxLength={160} /></div>
-              <div className="field"><label htmlFor="nc-seg">Type of client<span className="req">*</span></label>
-                <select id="nc-seg" name="segment" required defaultValue="">
-                  <option value="" disabled>Choose one</option>
-                  {SEGMENTS.filter((s) => cppCanQuote(s.value)).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select></div>
-              <div className="field"><label htmlFor="nc-fn">Contact first name<span className="req">*</span></label><input id="nc-fn" name="first_name" required maxLength={80} /></div>
-              <div className="field"><label htmlFor="nc-ln">Last name</label><input id="nc-ln" name="last_name" maxLength={80} /></div>
-              <div className="field"><label htmlFor="nc-em">Email<span className="req">*</span></label><input id="nc-em" name="email" type="email" required maxLength={200} /></div>
-              <div className="field"><label htmlFor="nc-ph">Phone</label><input id="nc-ph" name="phone" type="tel" maxLength={30} /></div>
-              <div className="field"><label htmlFor="nc-kind">Quote type</label><select id="nc-kind" name="kind" defaultValue="employer">{QUOTE_KINDS.filter((k) => k.value !== "clinic").map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select></div>
-              <div className="field" style={{ alignSelf: "end" }}><button className="btn btn-primary" type="submit">Add client and start a quote</button></div>
-            </form>
-            <p className="fine" style={{ textAlign: "left" }}>The client is added to My leads.</p>
-          </details>
+          <StartQuoteForm
+            clients={quotable.map((l) => ({ value: String(l.id), label: l.company ? `${l.company} (${leadName(l)})` : leadName(l) }))}
+            segments={SEGMENTS.filter((s) => cppCanQuote(s.value)).map((s) => ({ value: s.value, label: s.label }))}
+            kinds={QUOTE_KINDS.filter((k) => k.value !== "clinic").map((k) => ({ value: k.value, label: k.label }))}
+          />
         </div>
         {sent.length > 0 && (
           <div className="hero-card" style={{ textAlign: "left" }}>
