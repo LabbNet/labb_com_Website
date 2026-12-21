@@ -54,6 +54,9 @@ export async function register() {
   setTimeout(() => runCppBillingJobs(), 45_000);
   setInterval(() => runCppBillingJobs(), 60 * 60_000);
   // Outlook busy times for each team member's booking page, every 10 minutes.
+  const { runLoginCheck } = await import("@/lib/loginCheck");
+  setTimeout(() => runLoginCheck().catch((e) => console.error("[login check]", e)), 8_000);
+
   const { runCalendarSync } = await import("@/lib/calsync");
   setTimeout(() => runCalendarSync(), 20_000);
   setInterval(() => runCalendarSync(), 10 * 60_000);
