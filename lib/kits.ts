@@ -120,7 +120,6 @@ export const kits: Kit[] = [
       { code: "THC", name: "Marijuana", cutoff: "12" },
     ],
     image: "/kits/or-06a-etest-swab-oral-fluid-drug-test.webp",
-    dataSheet: "/data-sheets/labb-etest-swab-or06a-data-sheet-v4.00.pdf",
     gallery: [
       { src: "/kits/or-06a/or-06a-etest-swab-oral-fluid-drug-test.webp", alt: "OR:06A oral fluid cup with the swab and cap beside it", w: 1000, h: 1000 },
       { src: "/kits/or-06a/or-06a-etest-swab-oral-fluid-drug-test-closed.webp", alt: "OR:06A cup closed, ready to read", w: 1000, h: 1000 },
@@ -180,7 +179,6 @@ export const kits: Kit[] = [
       { code: "THC", name: "Marijuana", cutoff: "12" },
     ],
     image: "/kits/or-12a-etest-swab-oral-fluid-drug-test.webp",
-    dataSheet: "/data-sheets/labb-etest-swab-or12a-data-sheet-v4.00.pdf",
     gallery: [
       { src: "/kits/or-12a/or-12a-etest-swab-oral-fluid-drug-test.webp", alt: "OR:12A oral fluid cup with the swab and cap beside it", w: 1000, h: 1000 },
       { src: "/kits/or-12a/or-12a-etest-swab-oral-fluid-drug-test-closed.webp", alt: "OR:12A cup closed, ready to read", w: 1000, h: 1000 },
@@ -243,7 +241,6 @@ export const kits: Kit[] = [
       { src: "/kits/or-14a/or-14a-etest-swab-oral-fluid-drug-test-box-closed.webp", alt: "OR:14A case of 25, closed", w: 1000, h: 1000 },
       { src: "/kits/or-14a/or-14a-etest-swab-oral-fluid-drug-test-box-open.webp", alt: "OR:14A case of 25, open, showing the pouches", w: 1000, h: 1000 },
     ],
-    dataSheet: "/data-sheets/labb-etest-swab-or14a-data-sheet-v4.00.pdf",
     goodFor: ["Post-accident", "Reasonable suspicion", "Alcohol plus drugs"],
     published: true,
   },
