@@ -2,7 +2,7 @@
 // backlinks carry over. Permanent redirects (308) are treated by Google like 301s.
 // Source: Shopify Admin export of pages, products, collections, blog articles and URL redirects (Nov 10, 2026).
 
-type R = { source: string; destination: string; permanent: boolean };
+type R = { source: string; destination: string; permanent: true };
 const r = (source: string, destination: string): R => ({ source, destination, permanent: true });
 
 const kitPages: [string, string][] = [
@@ -20,10 +20,10 @@ const kitPages: [string, string][] = [
 export const redirects: R[] = [
   // Pages
   r("/labb-partner-program", "/labb-premier-partner-program"),
-  // eTest Swab v4.00 data sheets withdrawn Dec 29, 2026 (THC strip data under review). Temporary, so they can come back.
-  { source: "/data-sheets/labb-etest-swab-or06a-data-sheet-v4.00.pdf", destination: "/test-kits/or-06a-etest-swab", permanent: false },
-  { source: "/data-sheets/labb-etest-swab-or12a-data-sheet-v4.00.pdf", destination: "/test-kits/or-12a-etest-swab", permanent: false },
-  { source: "/data-sheets/labb-etest-swab-or14a-data-sheet-v4.00.pdf", destination: "/test-kits/or-14a-etest-swab", permanent: false },
+  // eTest Swab data sheets: v4.00 replaced by v4.10 (THC detection window removed), Dec 29, 2026.
+  r("/data-sheets/labb-etest-swab-or06a-data-sheet-v4.00.pdf", "/data-sheets/labb-etest-swab-or06a-data-sheet-v4.10.pdf"),
+  r("/data-sheets/labb-etest-swab-or12a-data-sheet-v4.00.pdf", "/data-sheets/labb-etest-swab-or12a-data-sheet-v4.10.pdf"),
+  r("/data-sheets/labb-etest-swab-or14a-data-sheet-v4.00.pdf", "/data-sheets/labb-etest-swab-or14a-data-sheet-v4.10.pdf"),
   r("/pages/labb-station", "/labb-station"),
   r("/pages/labbhr", "/labbhr"),
   r("/pages/platforms", "/platforms"),
